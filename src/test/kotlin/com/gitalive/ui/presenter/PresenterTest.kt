@@ -1,0 +1,381 @@
+package com.gitalive.ui.presenter
+
+import com.gitalive.domain.IntentCommand
+import com.gitalive.domain.IntentCommandCodec
+import com.gitalive.domain.IntentExtra
+import com.gitalive.domain.IntentFields
+import com.gitalive.domain.DeeplinkFields
+import com.gitalive.model.DeviceInfo
+import com.gitalive.model.KeyEventItem
+import com.gitalive.services.AdbCommands
+import com.gitalive.services.DeviceRegistry
+import com.gitalive.services.InputHistoryState
+import com.gitalive.settings.AdbToolsSettings
+import com.gitalive.ui.view.AdbToolView
+import com.gitalive.ui.view.ApplicationView
+import com.gitalive.ui.view.DeviceView
+import com.gitalive.ui.view.RemoteView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class PresenterTest {
+
+    private val device = DeviceInfo("serial-1", "Pixel")
+
+    private fun testScope() = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+
+    @Test
+    fun remotePresenterSendsTextAndRecordsHistory() {
+        val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
+        val adb = FakeAdb()
+        val history = InputHistoryState()
+        val view = FakeRemoteView()
+        val presenter = RemoteControlPresenter(
+            view, devices, adb, history, { emptyList() }, testScope(), Dispatchers.Unconfined
+        )
+
+        presenter.attach()
+        view.onTextSend?.invoke("  hello world  ")
+
+        assertEquals(listOf("text:serial-1:hello world"), adb.calls)
+        assertEquals(listOf("hello world"), history.getRecords())
+        assertEquals(listOf("hello world"), view.history)
+        assertEquals(1, view.cleared)
+        presenter.detach()
+    }
+
+    @Test
+    fun remotePresenterResolvesCompletionLabelToKeyCode() {
+        val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
+        val adb = FakeAdb()
+        val view = FakeRemoteView()
+        val presenter = RemoteControlPresenter(
+            view,
+            devices,
+            adb,
+            InputHistoryState(),
+            { listOf(KeyEventItem("KEYCODE_BACK", 4)) },
+            testScope(),
+            Dispatchers.Unconfined
+        )
+
+        presenter.attach()
+        assertEquals(listOf("KEYCODE_BACK (4)"), view.onKeyCompletionQuery?.invoke("back"))
+        view.onManualKeySend?.invoke("KEYCODE_BACK (4)")
+
+        assertEquals(listOf("key:serial-1:4"), adb.calls)
+        presenter.detach()
+    }
+
+    @Test
+    fun remotePresenterResolvesManualKeyNameAndRawCode() {
+        val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
+        val adb = FakeAdb()
+        val view = FakeRemoteView()
+        val presenter = RemoteControlPresenter(
+            view,
+            devices,
+            adb,
+            InputHistoryState(),
+            { listOf(KeyEventItem("KEYCODE_BACK", 4)) },
+            testScope(),
+            Dispatchers.Unconfined
+        )
+
+        presenter.attach()
+        view.onManualKeySend?.invoke("BACK")
+        view.onManualKeySend?.invoke("KEYCODE_BACK")
+        view.onManualKeySend?.invoke("4")
+        view.onManualKeySend?.invoke("KEYCODE_UNKNOWN")
+
+        assertEquals(
+            listOf("key:serial-1:4", "key:serial-1:4", "key:serial-1:4", "key:serial-1:KEYCODE_UNKNOWN"),
+            adb.calls
+        )
+        presenter.detach()
+    }
+
+    @Test
+    fun devicePresenterRunsShellAndBuildsDeeplink() {
+        val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
+        val adb = FakeAdb().apply { shellOutput = "hi\n" }
+        val settings = AdbToolsSettings()
+        val view = FakeDeviceView()
+        val presenter = DevicePresenter(
+            view, devices, adb, settings, testScope(), Dispatchers.Unconfined
+        )
+
+        presenter.attach()
+        view.onShellRun?.invoke("echo hi")
+        assertEquals(listOf("shell:serial-1:echo hi"), adb.calls)
+        assertEquals("$ echo hi\nhi", view.lastShellOutput)
+
+        val fields = DeeplinkFields(
+            action = "android.intent.action.VIEW",
+            scheme = "demo",
+            host = "host",
+            path = "p",
+            query = "q=1"
+        )
+        view.onDeeplinkGo?.invoke(fields)
+        assertEquals(
+            listOf("shell:serial-1:echo hi", "intent:serial-1:android.intent.action.VIEW:demo://host/p?q=1"),
+            adb.calls
+        )
+        assertEquals(
+            "am start -a android.intent.action.VIEW -d \"demo://host/p?q=1\"",
+            settings.getDeeplinkHistory().first()
+        )
+        assertEquals("Finished", view.deeplinkStatus)
+        presenter.detach()
+    }
+
+    @Test
+    fun applicationPresenterSendsIntentAndRecordsHistory() {
+        val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
+        val adb = FakeAdb().apply {
+            shellOutput = "Broadcasting: Intent { act=com.example.ACTION }\nBroadcast completed: result=0\n"
+        }
+        val settings = AdbToolsSettings()
+        val view = FakeApplicationView()
+        val presenter = ApplicationPresenter(
+            view, devices, adb, settings, testScope(), Dispatchers.Unconfined
+        )
+
+        val fields = IntentFields(
+            command = IntentCommand.BROADCAST,
+            action = "com.example.ACTION",
+            data = "x",
+            extras = listOf(IntentExtra("--es", "key", "value"))
+        )
+        presenter.attach()
+        view.onIntentSend?.invoke(fields)
+
+        val command = IntentCommandCodec.build(fields)
+        assertEquals(listOf("shell:serial-1:$command"), adb.calls)
+        assertEquals("Broadcast completed: result=0", view.lastIntentStatus)
+        assertEquals(command, settings.getIntentHistory().first())
+        presenter.detach()
+    }
+
+    @Test
+    fun applicationPresenterReportsFailedStartIntent() {
+        val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
+        val adb = FakeAdb().apply {
+            shellOutput = "Starting: Intent { act=com.example.ACTION }\nError: Activity not started, unable to resolve Intent\n"
+        }
+        val settings = AdbToolsSettings()
+        val view = FakeApplicationView()
+        val presenter = ApplicationPresenter(
+            view, devices, adb, settings, testScope(), Dispatchers.Unconfined
+        )
+
+        val fields = IntentFields(command = IntentCommand.START, action = "com.example.ACTION")
+        presenter.attach()
+        view.onIntentSend?.invoke(fields)
+
+        val command = IntentCommandCodec.build(fields)
+        assertEquals("am start -a com.example.ACTION", command)
+        assertEquals("Failed: Error: Activity not started, unable to resolve Intent", view.lastIntentStatus)
+        presenter.detach()
+    }
+
+    @Test
+    fun applicationPresenterLoadsPackagesAndUpdatesList() {
+        val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
+        val adb = FakeAdb().apply { shellOutput = "package:com.b\npackage:com.a\n" }
+        val view = FakeApplicationView()
+        val presenter = ApplicationPresenter(
+            view, devices, adb, AdbToolsSettings(), testScope(), Dispatchers.Unconfined
+        )
+
+        presenter.attach()
+        view.onLoadPackages?.invoke()
+
+        assertEquals(listOf("com.a", "com.b"), view.loadedPackages)
+        assertEquals("Found 2 packages", view.lastStatus)
+        presenter.detach()
+    }
+
+    @Test
+    fun adbToolPresenterSelectsFirstDeviceAndUnregistersOnDetach() {
+        val second = DeviceInfo("serial-2", "Tablet")
+        val devices = FakeDeviceRegistry(device, second)
+        val view = FakeToolView()
+        val presenter = AdbToolPresenter(view, devices, testScope(), Dispatchers.Unconfined)
+
+        presenter.attach()
+        assertEquals(listOf(device, second), view.renderedDevices)
+        assertEquals(device, view.selectedDevice)
+        assertEquals(1, devices.listenerCount())
+
+        view.onDeviceSelected?.invoke(second)
+        assertEquals(second, devices.getCurrentDevice())
+
+        presenter.detach()
+        assertEquals(0, devices.listenerCount())
+        presenter.detach()
+    }
+
+    private class FakeDeviceRegistry(vararg initial: DeviceInfo) : DeviceRegistry {
+        private val devices = initial.toMutableList()
+        private val listeners = mutableListOf<(List<DeviceInfo>) -> Unit>()
+        private var current: DeviceInfo? = null
+
+        override fun getDevices(): List<DeviceInfo> = devices
+
+        override fun getCurrentDevice(): DeviceInfo? = current
+
+        override fun selectDevice(device: DeviceInfo?) {
+            current = device
+        }
+
+        override fun addDeviceChangeListener(listener: (List<DeviceInfo>) -> Unit) {
+            listeners += listener
+        }
+
+        override fun removeDeviceChangeListener(listener: (List<DeviceInfo>) -> Unit) {
+            listeners -= listener
+        }
+
+        override suspend fun connectTcp(ip: String): String = ""
+
+        fun listenerCount(): Int = listeners.size
+    }
+
+    private class FakeAdb : AdbCommands {
+        val calls = mutableListOf<String>()
+        var shellOutput = ""
+        var installOutput = "Success"
+
+        override suspend fun executeShell(device: DeviceInfo, command: String): String {
+            calls += "shell:${device.serial}:$command"
+            return shellOutput
+        }
+
+        override suspend fun sendKeyEvent(device: DeviceInfo, key: String) {
+            calls += "key:${device.serial}:$key"
+        }
+
+        override suspend fun sendText(device: DeviceInfo, text: String) {
+            calls += "text:${device.serial}:$text"
+        }
+
+        override suspend fun startIntent(device: DeviceInfo, uri: String, action: String): String {
+            calls += "intent:${device.serial}:$action:$uri"
+            return "Finished"
+        }
+
+        override suspend fun uninstallApp(device: DeviceInfo, packageName: String) {
+            calls += "uninstall:${device.serial}:$packageName"
+        }
+
+        override suspend fun reboot(device: DeviceInfo): String {
+            calls += "reboot:${device.serial}"
+            return ""
+        }
+
+        override suspend fun installApk(device: DeviceInfo, apkPath: String): String {
+            calls += "install:${device.serial}:$apkPath"
+            return installOutput
+        }
+    }
+
+    private class FakeRemoteView : RemoteView {
+        override var onKeyClick: ((Int) -> Unit)? = null
+        override var onManualKeySend: ((String) -> Unit)? = null
+        override var onTextSend: ((String) -> Unit)? = null
+        override var onKeyCompletionQuery: ((String) -> List<String>)? = null
+        val history = mutableListOf<String>()
+        var cleared = 0
+
+        override fun showHistory(records: List<String>) {
+            history.clear()
+            history.addAll(records)
+        }
+
+        override fun clearTextInput() {
+            cleared++
+        }
+    }
+
+    private class FakeDeviceView : DeviceView {
+        override var onQuickCommand: ((String) -> Unit)? = null
+        override var onReboot: (() -> Unit)? = null
+        override var onDeeplinkGo: ((DeeplinkFields) -> Unit)? = null
+        override var onDeeplinkCopy: ((DeeplinkFields) -> Unit)? = null
+        override var onDeeplinkHistory: (() -> Unit)? = null
+        override var onShellRun: ((String) -> Unit)? = null
+        var deeplinkStatus = ""
+        var lastShellOutput = ""
+
+        override fun setDeeplinkStatus(message: String, tooltip: String?) {
+            deeplinkStatus = message
+        }
+
+        override fun setDeeplinkFields(fields: DeeplinkFields) = Unit
+
+        override fun setShellOutput(text: String) {
+            lastShellOutput = text
+        }
+
+        override fun copyToClipboard(text: String) = Unit
+
+        override fun showHistoryDialog(history: List<String>, onPick: (String) -> Unit) = Unit
+    }
+
+    private class FakeApplicationView : ApplicationView {
+        override var onInstall: ((String) -> Unit)? = null
+        override var onLoadPackages: (() -> Unit)? = null
+        override var onStartApp: ((String) -> Unit)? = null
+        override var onForceStopApp: ((String) -> Unit)? = null
+        override var onWipeData: ((String) -> Unit)? = null
+        override var onUninstallApp: ((String) -> Unit)? = null
+        override var onIntentSend: ((IntentFields) -> Unit)? = null
+        override var onIntentCopy: ((IntentFields) -> Unit)? = null
+        override var onIntentHistory: (() -> Unit)? = null
+        var lastStatus = ""
+        var lastIntentStatus = ""
+        val loadedPackages = mutableListOf<String>()
+
+        override fun setInstallStatus(message: String, tooltip: String?) = Unit
+
+        override fun setStatus(message: String) {
+            lastStatus = message
+        }
+
+        override fun setPackages(packages: List<String>) {
+            loadedPackages += packages
+        }
+
+        override fun clearPackages() {
+            loadedPackages.clear()
+        }
+
+        override fun setPackageHistory(history: List<String>) = Unit
+
+        override fun setIntentStatus(message: String, tooltip: String?) {
+            lastIntentStatus = message
+        }
+
+        override fun setIntentFields(fields: IntentFields) = Unit
+
+        override fun copyToClipboard(text: String) = Unit
+
+        override fun showIntentHistory(history: List<String>, onPick: (String) -> Unit) = Unit
+    }
+
+    private class FakeToolView : AdbToolView {
+        override var onDeviceSelected: ((DeviceInfo?) -> Unit)? = null
+        var renderedDevices: List<DeviceInfo> = emptyList()
+        var selectedDevice: DeviceInfo? = null
+
+        override fun renderDevices(devices: List<DeviceInfo>, selected: DeviceInfo?) {
+            renderedDevices = devices
+            selectedDevice = selected
+        }
+    }
+}

@@ -1,0 +1,89 @@
+package com.gitalive.ui
+
+import com.gitalive.MyMessageBundle
+import com.intellij.ide.util.PropertiesComponent
+import com.intellij.openapi.util.text.StringUtil
+import com.intellij.ui.TextFieldWithHistory
+import com.intellij.ui.TextFieldWithStoredHistory
+import com.intellij.ui.components.JBTextField
+import javax.swing.JTextField
+import javax.swing.plaf.basic.BasicComboBoxEditor
+
+/**
+ * Builds editable text fields with a persisted dropdown history menu.
+ * The inner editor is a [JBTextField] so placeholder hints behave like other text inputs.
+ */
+internal object HistoryFields {
+
+    object Keys {
+        const val APP_APK = "adbTools.history.app.apk"
+        const val INTENT_ACTION = "adbTools.history.intent.action"
+        const val INTENT_DATA = "adbTools.history.intent.data"
+        const val INTENT_MIME = "adbTools.history.intent.mime"
+        const val INTENT_CATEGORY = "adbTools.history.intent.category"
+        const val INTENT_COMPONENT = "adbTools.history.intent.component"
+        const val INTENT_PACKAGE = "adbTools.history.intent.package"
+        const val INTENT_FLAGS = "adbTools.history.intent.flags"
+        const val INTENT_OPTIONS = "adbTools.history.intent.options"
+        const val DEEPLINK_ACTION = "adbTools.history.deeplink.action"
+        const val DEEPLINK_SCHEME = "adbTools.history.deeplink.scheme"
+        const val DEEPLINK_HOST = "adbTools.history.deeplink.host"
+        const val DEEPLINK_PATH = "adbTools.history.deeplink.path"
+        const val DEEPLINK_QUERY = "adbTools.history.deeplink.query"
+        const val DEVICE_SHELL = "adbTools.history.device.shell"
+        const val CONNECT_IP = "adbTools.history.connect.ip"
+
+        fun intentExtraKey(index: Int): String = "adbTools.history.intent.extraKey.$index"
+        fun intentExtraValue(index: Int): String = "adbTools.history.intent.extraValue.$index"
+    }
+
+    private const val HISTORY_SIZE = 20
+    private const val PROPERTY_SEPARATOR = "\n"
+
+    private class HintComboBoxEditor : BasicComboBoxEditor() {
+        override fun createEditorComponent(): JTextField = JBTextField()
+    }
+
+    private fun applyEditor(field: TextFieldWithHistory, hintKey: String?, columns: Int) {
+        val editor = HintComboBoxEditor()
+        (editor.editorComponent as? JBTextField)?.apply {
+            this.columns = columns
+            if (hintKey != null) emptyText.text = MyMessageBundle.message(hintKey)
+        }
+        field.setEditor(editor)
+        field.setHistorySize(HISTORY_SIZE)
+    }
+
+    fun stored(historyKey: String, hintKey: String? = null, columns: Int = 20): TextFieldWithStoredHistory =
+        TextFieldWithStoredHistory(historyKey).also { field ->
+            applyEditor(field, hintKey, columns)
+        }
+
+    /**
+     * Configures an existing [TextFieldWithHistory] (e.g. the child of a browse button control)
+     * to load/persist its history in [PropertiesComponent] under [historyKey].
+     */
+    fun configureStoredInPlace(
+        field: TextFieldWithHistory,
+        historyKey: String,
+        hintKey: String? = null,
+        columns: Int = 20,
+    ) {
+        val stored = PropertiesComponent.getInstance().getValue(historyKey)
+        if (!stored.isNullOrEmpty()) {
+            field.setHistory(stored.split(PROPERTY_SEPARATOR).filter { it.isNotEmpty() })
+        }
+        applyEditor(field, hintKey, columns)
+    }
+
+    fun record(field: TextFieldWithHistory, historyKey: String? = null) {
+        if (field.text.isBlank()) return
+        field.addCurrentTextToHistory()
+        if (historyKey != null) {
+            PropertiesComponent.getInstance().setValue(
+                historyKey,
+                StringUtil.join(field.history, PROPERTY_SEPARATOR)
+            )
+        }
+    }
+}

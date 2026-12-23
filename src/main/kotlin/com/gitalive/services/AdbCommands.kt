@@ -1,0 +1,17 @@
+package com.gitalive.services
+
+import com.gitalive.domain.DeeplinkCommandCodec
+import com.gitalive.model.DeviceInfo
+
+/**
+ * Device-targeted ADB operations used by presenters.
+ */
+interface AdbCommands {
+    suspend fun executeShell(device: DeviceInfo, command: String): String
+    suspend fun sendKeyEvent(device: DeviceInfo, key: String)
+    suspend fun sendText(device: DeviceInfo, text: String)
+    suspend fun startIntent(device: DeviceInfo, uri: String, action: String = DeeplinkCommandCodec.ACTION_VIEW): String
+    suspend fun uninstallApp(device: DeviceInfo, packageName: String)
+    suspend fun reboot(device: DeviceInfo): String
+    suspend fun installApk(device: DeviceInfo, apkPath: String): String
+}

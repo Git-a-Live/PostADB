@@ -1,0 +1,64 @@
+package com.gitalive.services
+
+import com.gitalive.domain.InputTextEscaper
+import com.gitalive.model.DeviceInfo
+import com.intellij.openapi.components.Service
+import com.intellij.openapi.diagnostic.logger
+import com.intellij.openapi.project.Project
+
+/**
+ * Executes ADB commands via process invocation for maximum compatibility.
+ * Uses device serial number to target the correct device.
+ */
+@Service(Service.Level.PROJECT)
+class AdbService(private val project: Project) : AdbCommands {
+
+    companion object {
+        private val LOG = logger<AdbService>()
+    }
+
+    override suspend fun executeShell(device: DeviceInfo, command: String): String =
+        runAdb(device.serial, "shell", command)
+
+    override suspend fun sendKeyEvent(device: DeviceInfo, key: String) {
+        executeShell(device, "input keyevent $key")
+    }
+
+    override suspend fun sendText(device: DeviceInfo, text: String) {
+        val escaped = InputTextEscaper.escape(text)
+        executeShell(device, "input text \"$escaped\"")
+    }
+
+    override suspend fun startIntent(device: DeviceInfo, uri: String, action: String): String {
+        val actionPart = if (action.isBlank()) "" else "-a $action "
+        return executeShell(device, "am start ${actionPart}-d \"$uri\"")
+    }
+
+    override suspend fun uninstallApp(device: DeviceInfo, packageName: String) {
+        runAdb(device.serial, "uninstall", packageName)
+    }
+
+    override suspend fun reboot(device: DeviceInfo): String = runAdb(device.serial, "reboot")
+
+    override suspend fun installApk(device: DeviceInfo, apkPath: String): String =
+        runAdb(device.serial, "install", "-r", apkPath)
+
+    private suspend fun runAdb(serial: String, vararg args: String): String {
+        return try {
+            val adbPath = AndroidSdkLocator.adbPath(project.basePath) ?: return "ERROR: adb not found"
+            val timeoutSeconds = AdbProcessRunner.Timeouts.DEFAULT_COMMAND_SECONDS
+            val result = AdbProcessRunner.run(
+                listOf(adbPath, "-s", serial) + args.toList(),
+                timeoutSeconds
+            )
+            if (result.timedOut) {
+                "ERROR: adb command timed out after ${timeoutSeconds}s"
+            } else {
+                result.output.trim()
+            }
+        } catch (t: Throwable) {
+            LOG.warn("ADB failed: ${args.joinToString(" ")}", t)
+            "ERROR: ${t.message}"
+        }
+    }
+}

@@ -1,0 +1,49 @@
+<!-- Plugin Configuration File. Read more: https://plugins.jetbrains.com/docs/intellij/plugin-configuration-file.html -->
+<idea-plugin>
+    <!-- Unique identifier of the plugin. It should be FQN. It cannot be changed between the plugin versions. -->
+    <id>com.gitalive.adbtoolswithgui</id>
+
+    <!-- Public plugin name should be written in Title Case.
+     Guidelines: https://plugins.jetbrains.com/docs/marketplace/best-practices-for-listing.html#plugin-name -->
+    <name>ADBToolsWithGUI</name>
+
+    <!-- A displayed Vendor name or Organization ID displayed on the Plugins Page. -->
+    <vendor url="https://github.com/Git-a-Live/ADBToolsWithGUI">Git-a-Live</vendor>
+
+    <!-- Description of the plugin displayed on the Plugin Page and IDE Plugin Manager.
+         Guidelines: https://plugins.jetbrains.com/docs/marketplace/best-practices-for-listing.html#plugin-description -->
+    <description><![CDATA[
+        <p><b>ADBToolsWithGUI</b> adds a visual ADB control panel to Android Studio so you can operate connected devices and emulators without typing adb commands in a terminal.</p>
+        <ul>
+            <li><b>Remote control</b>: D-pad and system key buttons, manual key event input with KEYCODE completion loaded from the installed Android SDK, and text input with history.</li>
+            <li><b>Device tools</b>: quick actions for screen on/off, rotation, day/night mode, Wi-Fi and mobile data, layout bounds and reboot; a structured deeplink builder; and a shell command console with output.</li>
+            <li><b>Application tools</b>: install APKs by file chooser or drag and drop, list third-party packages, start, force stop, wipe data or uninstall apps, and send intents (broadcast, start activity, start service, start foreground service) with typed extras.</li>
+            <li><b>History and convenience</b>: persistent dropdown history for manual inputs, command history for intents and deeplinks, configurable history limits, and input hints.</li>
+        </ul>
+        <p>ADB commands target the device selected in the tool window. Wireless devices can be attached with Connect by IP.</p>
+        <p><b>Requirements:</b> Android Studio with the Android plugin, and Android SDK platform tools (adb) available on the machine.</p>
+    ]]></description>
+
+    <!-- Product and plugin compatibility requirements.
+         Read more: https://plugins.jetbrains.com/docs/intellij/plugin-compatibility.html -->
+    <depends>com.intellij.modules.platform</depends>
+    <depends>org.jetbrains.android</depends>
+
+    <idea-version since-build="253.29346.138"/>
+
+    <resource-bundle>messages.MyMessageBundle</resource-bundle>
+
+    <!-- Extensions defined by the plugin.
+         Read more: https://plugins.jetbrains.com/docs/intellij/plugin-extension-points.html -->
+    <extensions defaultExtensionNs="com.intellij">
+        <errorHandler
+            implementation="com.intellij.diagnostic.JetBrainsMarketplaceErrorReportSubmitter" />
+        <toolWindow id="ADB Tools" anchor="right"
+            factoryClass="com.gitalive.AdbToolWindowFactory"
+            icon="/icons/adbToolWindow.svg" />
+        <applicationConfigurable parentId="other" id="com.gitalive.ADBToolsSettings"
+            displayName="ADBToolsWithGUI"
+            instance="com.gitalive.settings.AdbToolsConfigurable" />
+    </extensions>
+
+</idea-plugin>

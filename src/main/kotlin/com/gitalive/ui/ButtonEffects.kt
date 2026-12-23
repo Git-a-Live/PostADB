@@ -1,0 +1,129 @@
+package com.gitalive.ui
+
+import com.intellij.ide.ui.laf.darcula.DarculaUIUtil
+import com.intellij.ui.JBColor
+import com.intellij.util.ui.JBUI
+import java.awt.Color
+import java.awt.Cursor
+import java.awt.Dimension
+import java.awt.Font
+import java.awt.Graphics
+import java.awt.Graphics2D
+import java.awt.RenderingHints
+import java.awt.event.MouseAdapter
+import java.awt.event.MouseEvent
+import javax.swing.JButton
+import javax.swing.border.EmptyBorder
+
+// AccentButton colors (Cancel-style: dark bg, gray border)
+private val ACCENT_BG = JBColor(Color(0x3C3F41), Color(0x3C3F41))
+private val ACCENT_HOVER = JBColor(Color(0x4C5052), Color(0x4C5052))
+private val ACCENT_PRESSED = JBColor(Color(0x2D5F8A), Color(0x2D5F8A))
+private val ACCENT_BORDER = JBColor(Color(0x6B6B6B), Color(0x6B6B6B))
+private val ACCENT_TEXT = JBColor(Color(0xDFE1E5), Color(0xDFE1E5))
+
+// PrimaryButton colors (OK-style: blue fill, blue border)
+private val PRIMARY_BG = JBColor(Color(0x3574F0), Color(0x3574F0))
+private val PRIMARY_HOVER = JBColor(Color(0x458AF5), Color(0x458AF5))
+private val PRIMARY_PRESSED = JBColor(Color(0x2560D0), Color(0x2560D0))
+private val PRIMARY_BORDER = JBColor(Color(0x5D9FFF), Color(0x5D9FFF))
+private val PRIMARY_TEXT = Color.WHITE
+
+private const val RADIUS = 6
+
+/**
+ * Dark button with gray border, matching IntelliJ dialog Cancel style.
+ * Used for remote control keys, device commands, quick links, etc.
+ */
+class AccentButton(text: String) : JButton(text) {
+    init {
+        foreground = ACCENT_TEXT
+        isContentAreaFilled = false
+        isFocusPainted = false
+        isBorderPainted = false
+        border = EmptyBorder(2, 8, 2, 8)
+        cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+        background = ACCENT_BG
+        addMouseListener(object : MouseAdapter() {
+            override fun mousePressed(e: MouseEvent) { background = ACCENT_PRESSED; repaint() }
+            override fun mouseReleased(e: MouseEvent) { background = if (contains(e.point)) ACCENT_HOVER else ACCENT_BG; repaint() }
+            override fun mouseEntered(e: MouseEvent) { background = ACCENT_HOVER; repaint() }
+            override fun mouseExited(e: MouseEvent) { background = ACCENT_BG; repaint() }
+        })
+    }
+
+    override fun paintComponent(g: Graphics) {
+        val g2 = g.create() as Graphics2D
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+        g2.color = background
+        g2.fillRoundRect(0, 0, width - 1, height - 1, RADIUS, RADIUS)
+        g2.color = ACCENT_BORDER
+        g2.drawRoundRect(0, 0, width - 1, height - 1, RADIUS, RADIUS)
+        g2.dispose()
+        super.paintComponent(g)
+    }
+}
+
+/**
+ * Blue filled button with blue border, bold text.
+ * Used adjacent to input fields. Matches ComboBox height exactly.
+ */
+class PrimaryButton(text: String) : JButton(text) {
+    init {
+        foreground = PRIMARY_TEXT
+        font = font.deriveFont(Font.BOLD)
+        isContentAreaFilled = false
+        isFocusPainted = false
+        isBorderPainted = false
+        cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+        background = PRIMARY_BG
+        addMouseListener(object : MouseAdapter() {
+            override fun mousePressed(e: MouseEvent) { background = PRIMARY_PRESSED; repaint() }
+            override fun mouseReleased(e: MouseEvent) { background = if (contains(e.point)) PRIMARY_HOVER else PRIMARY_BG; repaint() }
+            override fun mouseEntered(e: MouseEvent) { background = PRIMARY_HOVER; repaint() }
+            override fun mouseExited(e: MouseEvent) { background = PRIMARY_BG; repaint() }
+        })
+    }
+
+    companion object {
+        /**
+         * Visual inset of the painted outline from component bounds (unselected baseline).
+         * Shared with layouts that align adjacent labels to the button's visible edge.
+         */
+        fun outlineInsetPx(): Int =
+            (JBUI.scale(3) - DarculaUIUtil.LW.get() / 2).coerceAtLeast(0)
+    }
+
+    // 与 Darcula ComboBox/TextField 标准高度一致：minimumSize.height + JBUI.insets(3) 上下边距
+    private fun controlHeight(): Int =
+        JBUI.CurrentTheme.ComboBox.minimumSize().height + JBUI.scale(6)
+
+    // Darcula 边框逻辑 insets 为 3，未选中描边居中绘制，外缘距组件边界为 3 - LW/2
+    private fun outlineInset(): Int = outlineInsetPx()
+
+    override fun updateUI() {
+        super.updateUI()
+        val inset = outlineInset()
+        border = EmptyBorder(inset, JBUI.scale(10), inset, JBUI.scale(10))
+    }
+
+    private fun buttonWidth(): Int = getFontMetrics(font).stringWidth(text) + JBUI.scale(24)
+
+    override fun getPreferredSize(): Dimension = Dimension(buttonWidth(), controlHeight())
+
+    override fun getMinimumSize(): Dimension = Dimension(buttonWidth(), controlHeight())
+
+    override fun getMaximumSize(): Dimension = Dimension(Int.MAX_VALUE, controlHeight())
+
+    override fun paintComponent(g: Graphics) {
+        val inset = outlineInset()
+        val g2 = g.create() as Graphics2D
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+        g2.color = background
+        g2.fillRoundRect(inset, inset, width - 1 - inset * 2, height - 1 - inset * 2, RADIUS, RADIUS)
+        g2.color = PRIMARY_BORDER
+        g2.drawRoundRect(inset, inset, width - 1 - inset * 2, height - 1 - inset * 2, RADIUS, RADIUS)
+        g2.dispose()
+        super.paintComponent(g)
+    }
+}

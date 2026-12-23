@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 13 13">
+  <!-- Android robot glyph for the ADB Tools tool window -->
+  <g fill="#6C707E">
+    <path d="M3.7 1.7 L2.6 0.3"
+          stroke="#6C707E" stroke-width="1" stroke-linecap="round"/>
+    <path d="M9.3 1.7 L10.4 0.3"
+          stroke="#6C707E" stroke-width="1" stroke-linecap="round"/>
+    <path fill-rule="evenodd"
+          d="M1 6.4 C1 3.7 3.4 1.7 6.5 1.7 C9.6 1.7 12 3.7 12 6.4 Z
+             M4.4 3.6 C4.9 3.6 5.3 4.0 5.3 4.5 C5.3 5.0 4.9 5.4 4.4 5.4 C3.9 5.4 3.5 5.0 3.5 4.5 C3.5 4.0 3.9 3.6 4.4 3.6 Z
+             M8.6 3.6 C9.1 3.6 9.5 4.0 9.5 4.5 C9.5 5.0 9.1 5.4 8.6 5.4 C8.1 5.4 7.7 5.0 7.7 4.5 C7.7 4.0 8.1 3.6 8.6 3.6 Z"/>
+    <rect x="1.4" y="7.3" width="10.2" height="4.7" rx="1.1"/>
+  </g>
+</svg>

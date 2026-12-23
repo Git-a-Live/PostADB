@@ -1,0 +1,196 @@
+package com.gitalive.ui
+
+import com.gitalive.MyMessageBundle
+import com.gitalive.model.DeviceInfo
+import com.gitalive.services.AdbService
+import com.gitalive.services.DeviceManager
+import com.gitalive.services.InputHistoryState
+import com.gitalive.services.KeyEventCatalog
+import com.gitalive.settings.AdbToolsSettings
+import com.gitalive.ui.presenter.AdbToolPresenter
+import com.gitalive.ui.presenter.ApplicationPresenter
+import com.gitalive.ui.presenter.BasePresenter
+import com.gitalive.ui.presenter.DevicePresenter
+import com.gitalive.ui.presenter.RemoteControlPresenter
+import com.gitalive.ui.view.AdbToolView
+import com.intellij.openapi.Disposable
+import com.intellij.openapi.application.EDT
+import com.intellij.openapi.components.service
+import com.intellij.openapi.diagnostic.logger
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.ui.ComboBox
+import com.intellij.ui.components.JBLabel
+import com.intellij.ui.components.JBPanel
+import com.intellij.ui.components.JBTabbedPane
+import com.intellij.util.ui.JBUI
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import java.awt.BorderLayout
+import java.awt.Component
+import java.awt.Dimension
+import java.awt.GridBagConstraints
+import java.awt.GridBagLayout
+import java.awt.Insets
+import javax.swing.DefaultComboBoxModel
+import javax.swing.DefaultListCellRenderer
+import javax.swing.JComponent
+import javax.swing.JList
+
+/**
+ * Tool window composition root: builds tab views with presenters and owns the shared coroutine scope.
+ */
+class AdbToolPanel(private val project: Project) :
+    JBPanel<JBPanel<*>>(BorderLayout(0, PanelStyle.SECTION_GAP)), Disposable, AdbToolView {
+
+    companion object {
+        private val LOG = logger<AdbToolPanel>()
+        private const val PREFERRED_WIDTH = 480
+        private const val PREFERRED_HEIGHT = 600
+        private const val DEVICE_BAR_INSET = 2
+    }
+
+    private val deviceManager: DeviceManager = project.getService(DeviceManager::class.java)
+    private val adbService: AdbService = project.getService(AdbService::class.java)
+    private val settings: AdbToolsSettings = AdbToolsSettings.getInstance()
+    private val historyState: InputHistoryState = service()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.EDT)
+    // All ADB CLI work is serialized so rapid UI actions keep submission order and state updates stay consistent.
+    private val adbDispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)
+    private val presenters = mutableListOf<BasePresenter>()
+
+    private val deviceCombo = ComboBox<DeviceInfo>()
+    private val tabbedPane = JBTabbedPane()
+    private var updatingDevices = false
+
+    override var onDeviceSelected: ((DeviceInfo?) -> Unit)? = null
+
+    init {
+        preferredSize = Dimension(PREFERRED_WIDTH, PREFERRED_HEIGHT)
+        add(createDeviceBar(), BorderLayout.NORTH)
+        add(createTabContent(), BorderLayout.CENTER)
+        val toolPresenter = AdbToolPresenter(this, deviceManager, scope)
+        presenters += toolPresenter
+        toolPresenter.attach()
+    }
+
+    override fun renderDevices(devices: List<DeviceInfo>, selected: DeviceInfo?) {
+        updatingDevices = true
+        try {
+            val model = DefaultComboBoxModel<DeviceInfo>()
+            devices.forEach { model.addElement(it) }
+            deviceCombo.model = model
+            if (selected != null && selected in devices) {
+                deviceCombo.selectedItem = selected
+            } else if (devices.isNotEmpty()) {
+                deviceCombo.selectedIndex = 0
+            }
+        } finally {
+            updatingDevices = false
+        }
+    }
+
+    override fun dispose() {
+        presenters.forEach { presenter ->
+            try {
+                presenter.detach()
+            } catch (t: Throwable) {
+                LOG.warn("Failed to detach ADB Tools presenter", t)
+            }
+        }
+        presenters.clear()
+        scope.cancel()
+    }
+
+    private fun createDeviceBar(): JComponent {
+        val bar = JBPanel<JBPanel<*>>(GridBagLayout())
+
+        deviceCombo.renderer = object : DefaultListCellRenderer() {
+            override fun getListCellRendererComponent(
+                list: JList<*>, value: Any?, index: Int, isSelected: Boolean, cellHasFocus: Boolean
+            ): Component {
+                super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus)
+                text = if (value is DeviceInfo) value.displayName else MyMessageBundle.message("adb.status.noDevice")
+                return this
+            }
+        }
+        deviceCombo.addActionListener {
+            if (!updatingDevices) {
+                onDeviceSelected?.invoke(deviceCombo.selectedItem as? DeviceInfo)
+            }
+        }
+
+        val comboGbc = GridBagConstraints().apply {
+            gridx = 0; fill = GridBagConstraints.HORIZONTAL; weightx = 1.0
+            insets = JBUI.insets(DEVICE_BAR_INSET, DEVICE_BAR_INSET * 2)
+        }
+        bar.add(deviceCombo, comboGbc)
+
+        val connectBtn = PrimaryButton(MyMessageBundle.message("adb.device.connectIp"))
+        connectBtn.addActionListener { showConnectDialog() }
+        val btnGbc = GridBagConstraints().apply {
+            gridx = 1; fill = GridBagConstraints.VERTICAL
+            insets = JBUI.insets(
+                DEVICE_BAR_INSET,
+                DEVICE_BAR_INSET,
+                DEVICE_BAR_INSET,
+                DEVICE_BAR_INSET * 2
+            )
+        }
+        bar.add(connectBtn, btnGbc)
+
+        return bar
+    }
+
+    private fun createTabContent(): JComponent {
+        addTab("adb.tab.remote") {
+            val view = RemoteControlPanel(project)
+            val presenter = RemoteControlPresenter(
+                view = view,
+                devices = deviceManager,
+                adb = adbService,
+                history = historyState,
+                loadKeyEvents = { KeyEventCatalog.load(project) },
+                scope = scope,
+                ioDispatcher = adbDispatcher
+            )
+            presenters += presenter
+            presenter.attach()
+            view
+        }
+        addTab("adb.tab.device") {
+            val view = DevicePanel(project)
+            val presenter = DevicePresenter(view, deviceManager, adbService, settings, scope, adbDispatcher)
+            presenters += presenter
+            presenter.attach()
+            view
+        }
+        addTab("adb.tab.application") {
+            val view = ApplicationPanel(project)
+            val presenter = ApplicationPresenter(view, deviceManager, adbService, settings, scope, adbDispatcher)
+            presenters += presenter
+            presenter.attach()
+            view
+        }
+        return tabbedPane
+    }
+
+    private fun addTab(titleKey: String, create: () -> JComponent) {
+        val title = MyMessageBundle.message(titleKey)
+        val component = try {
+            create()
+        } catch (t: Throwable) {
+            LOG.warn("ADB Tools tab failed to initialize: $title", t)
+            JBPanel<JBPanel<*>>(BorderLayout()).apply {
+                add(JBLabel(MyMessageBundle.message("adb.status.tabUnavailable", title)), BorderLayout.CENTER)
+            }
+        }
+        tabbedPane.addTab(title, component)
+    }
+
+    private fun showConnectDialog() =
+        ConnectDeviceDialog(project, deviceManager, adbDispatcher).show()
+}

@@ -1,0 +1,137 @@
+import groovy.json.JsonSlurper
+import org.gradle.api.GradleException
+import org.gradle.api.provider.ValueSource
+import org.gradle.api.provider.ValueSourceParameters
+import org.jetbrains.intellij.platform.gradle.TestFrameworkType
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Properties
+import java.util.concurrent.TimeUnit
+
+plugins {
+    id("org.jetbrains.kotlin.jvm")
+    id("org.jetbrains.changelog")
+    id("org.jetbrains.intellij.platform")
+}
+
+// Date-based project version (1.yyyy.MMdd, Beijing time) exposed as a configuration-cache input via ValueSource.
+abstract class BuildDateVersionValueSource : ValueSource<String, ValueSourceParameters.None> {
+    override fun obtain(): String {
+        val date = LocalDate.now(ZoneId.of("Asia/Shanghai")).format(DateTimeFormatter.ofPattern("yyyy.MMdd"))
+        return "1.$date"
+    }
+}
+
+version = providers.of(BuildDateVersionValueSource::class) {}.get()
+
+// Resolve a local Android Studio installation:
+// explicit override -> local.properties -> JetBrains Toolbox state -> platform default install locations.
+fun findLocalAndroidStudio(): File? {
+    val localProperties = Properties().apply {
+        val localPropertiesFile = rootProject.file("local.properties")
+        if (localPropertiesFile.isFile) localPropertiesFile.inputStream().use(::load)
+    }
+    val explicitPath = providers.gradleProperty("androidStudioPath").orNull
+        ?: providers.environmentVariable("ANDROID_STUDIO_HOME").orNull
+        ?: localProperties.getProperty("androidStudioPath")?.takeIf { it.isNotBlank() }
+    if (explicitPath != null) {
+        val dir = file(explicitPath)
+        if (!dir.isDirectory) throw GradleException("Configured Android Studio path does not exist: ${dir.absolutePath}")
+        return dir
+    }
+
+    val osName = providers.systemProperty("os.name").get().lowercase()
+    val userHome = File(providers.systemProperty("user.home").get())
+    val localAppData = providers.environmentVariable("LOCALAPPDATA").orNull
+    val candidates = mutableListOf<File>()
+
+    val toolboxState = when {
+        osName.contains("win") -> localAppData?.let { File(it, "JetBrains/Toolbox/state.json") }
+        osName.contains("mac") -> File(userHome, "Library/Application Support/JetBrains/Toolbox/state.json")
+        else -> File(userHome, ".local/share/JetBrains/Toolbox/state.json")
+    }
+    if (toolboxState != null && toolboxState.isFile) {
+        val tools = (JsonSlurper().parse(toolboxState) as? Map<*, *>)?.get("tools") as? List<*>
+        tools?.filterIsInstance<Map<*, *>>()
+            ?.filter { it["toolId"] == "AndroidStudio" }
+            ?.mapNotNull { it["installLocation"] as? String }
+            ?.mapTo(candidates) { File(it) }
+    }
+
+    when {
+        osName.contains("win") -> {
+            candidates += File("C:/Program Files/Android/Android Studio")
+            localAppData?.let { candidates += File(it, "Programs/Android Studio") }
+        }
+        osName.contains("mac") -> candidates += File("/Applications/Android Studio.app")
+        else -> {
+            candidates += File("/opt/android-studio")
+            candidates += File(userHome, "android-studio")
+            candidates += File("/snap/android-studio/current/android-studio")
+        }
+    }
+
+    return candidates.firstOrNull { dir ->
+        dir.isDirectory && (File(dir, "product-info.json").isFile || File(dir, "Contents/product-info.json").isFile)
+    }
+}
+
+// Android Studio release downloaded by the IntelliJ Platform Gradle Plugin when no local installation is found.
+val fallbackAndroidStudioVersion = "2026.2.3.7"
+val localAndroidStudio: File? = findLocalAndroidStudio()
+
+// Read more: https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin.html
+dependencies {
+    testImplementation(libs.junit)
+
+    // IntelliJ Platform Gradle Plugin Dependencies Extension - read more: https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin-dependencies-extension.html
+    intellijPlatform {
+        if (localAndroidStudio != null) {
+            local(localAndroidStudio)
+        } else {
+            logger.lifecycle("No local Android Studio found; using downloaded Android Studio $fallbackAndroidStudioVersion")
+            androidStudio(fallbackAndroidStudioVersion)
+        }
+        testFramework(TestFrameworkType.Platform)
+        bundledPlugin("org.jetbrains.android")
+    }
+}
+
+// Test the plugin in a sandbox IDE
+tasks.named("runIde") {
+    // Terminate any sandbox IDE left over from a previous run; otherwise the new instance
+    // exits immediately because the sandbox config directory is still locked.
+    // Values are captured eagerly so the closure stays configuration-cache compatible.
+    val sandboxRoot = projectDir.resolve(".intellijPlatform/sandbox").invariantSeparatorsPath.lowercase()
+    val buildLog = logger
+    doFirst {
+        if (System.getProperty("os.name").lowercase().contains("win")) {
+            // ProcessHandle cannot read other processes' command lines on Windows, so query
+            // them through PowerShell (pwsh) instead.
+            val script = $$"""
+                $procs = Get-CimInstance Win32_Process | Where-Object {
+                    $_.Name -match '^(java|studio64)\.exe$' -and
+                    $_.CommandLine -and
+                    $_.CommandLine.Replace('\', '/').ToLower().Contains('$$sandboxRoot')
+                }
+                foreach ($p in $procs) {
+                    Write-Output ("Stopping stale sandbox IDE PID " + $p.ProcessId)
+                    Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+                }
+                Start-Sleep -Milliseconds 500
+            """.trimIndent()
+            val proc = ProcessBuilder("pwsh", "-NoProfile", "-NonInteractive", "-Command", script)
+                .redirectErrorStream(true)
+                .start()
+            val output = proc.inputStream.bufferedReader().use { it.readText() }
+            proc.waitFor(15, TimeUnit.SECONDS)
+            if (output.isNotBlank()) buildLog.lifecycle(output.trim())
+        }
+    }
+}
+
+// Output the distributable plugin archive to ./build/output instead of build/distributions
+tasks.named<Zip>("buildPlugin") {
+    destinationDirectory.set(layout.buildDirectory.dir("output"))
+}

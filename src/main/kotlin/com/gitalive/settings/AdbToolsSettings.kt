@@ -1,0 +1,123 @@
+package com.gitalive.settings
+
+import com.intellij.openapi.components.PersistentStateComponent
+import com.intellij.openapi.components.Service
+import com.intellij.openapi.components.State
+import com.intellij.openapi.components.Storage
+import com.intellij.openapi.components.service
+
+/**
+ * Application-level persisted settings and command history for ADB Tools.
+ */
+@State(name = "AdbToolsSettings", storages = [Storage("adbToolsSettings.xml")])
+@Service(Service.Level.APP)
+class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
+
+    companion object {
+        const val DEFAULT_MAX_HISTORY = 10
+        const val MIN_HISTORY = 1
+        const val MAX_HISTORY = 30
+        const val MAX_PACKAGE_HISTORY = 20
+
+        fun getInstance(): AdbToolsSettings = service()
+    }
+
+    /**
+     * Persisted field names retain the legacy broadcast-oriented names so existing
+     * adbToolsSettings.xml files load without migration.
+     */
+    class State {
+        var maxBroadcastHistory: Int = DEFAULT_MAX_HISTORY
+        var broadcastHistory: MutableList<String> = mutableListOf()
+        var maxDeeplinkHistory: Int = DEFAULT_MAX_HISTORY
+        var deeplinkHistory: MutableList<String> = mutableListOf()
+        var packageHistory: MutableList<String> = mutableListOf()
+    }
+
+    private var state = State()
+
+    override fun getState(): State = state
+
+    override fun loadState(loaded: State) {
+        val loadedBroadcastHistory = loaded.broadcastHistory.orEmpty()
+        val loadedDeeplinkHistory = loaded.deeplinkHistory.orEmpty()
+        state = State().apply {
+            maxBroadcastHistory = loaded.maxBroadcastHistory.coerceIn(MIN_HISTORY, MAX_HISTORY)
+            // Deduplicate identical entries (keep first occurrence) and enforce the cap.
+            broadcastHistory = loadedBroadcastHistory
+                .filter { it.isNotBlank() }
+                .distinct()
+                .take(maxBroadcastHistory)
+                .toMutableList()
+            maxDeeplinkHistory = loaded.maxDeeplinkHistory.coerceIn(MIN_HISTORY, MAX_HISTORY)
+            deeplinkHistory = loadedDeeplinkHistory
+                .filter { it.isNotBlank() }
+                .distinct()
+                .take(maxDeeplinkHistory)
+                .toMutableList()
+            packageHistory = loaded.packageHistory
+                .filter { it.isNotBlank() }
+                .distinct()
+                .take(MAX_PACKAGE_HISTORY)
+                .toMutableList()
+        }
+    }
+
+    val maxIntentHistory: Int
+        get() = state.maxBroadcastHistory.coerceIn(MIN_HISTORY, MAX_HISTORY)
+
+    fun setMaxIntentHistory(max: Int) {
+        state.maxBroadcastHistory = max.coerceIn(MIN_HISTORY, MAX_HISTORY)
+        trimHistory()
+    }
+
+    /** Records a sent intent command; an identical existing record is merged (moved to newest) instead of duplicated. */
+    fun addIntentHistory(command: String) {
+        if (command.isBlank()) return
+        state.broadcastHistory.removeAll { it == command }
+        state.broadcastHistory.add(0, command)
+        trimHistory()
+    }
+
+    fun getIntentHistory(): List<String> = state.broadcastHistory.toList()
+
+    val maxDeeplinkHistory: Int
+        get() = state.maxDeeplinkHistory.coerceIn(MIN_HISTORY, MAX_HISTORY)
+
+    fun setMaxDeeplinkHistory(max: Int) {
+        state.maxDeeplinkHistory = max.coerceIn(MIN_HISTORY, MAX_HISTORY)
+        trimHistory()
+    }
+
+    /** Records a launched deeplink command; identical records are merged (moved to newest). */
+    fun addDeeplinkHistory(command: String) {
+        if (command.isBlank()) return
+        state.deeplinkHistory.removeAll { it == command }
+        state.deeplinkHistory.add(0, command)
+        trimHistory()
+    }
+
+    fun getDeeplinkHistory(): List<String> = state.deeplinkHistory.toList()
+
+    fun getPackageHistory(): List<String> = state.packageHistory.toList()
+
+    fun addPackageHistory(packageName: String) {
+        if (packageName.isBlank()) return
+        state.packageHistory.remove(packageName)
+        state.packageHistory.add(0, packageName)
+        while (state.packageHistory.size > MAX_PACKAGE_HISTORY) {
+            state.packageHistory.removeAt(state.packageHistory.lastIndex)
+        }
+    }
+
+    private fun trimHistory() {
+        val maxIntent = maxIntentHistory
+        while (state.broadcastHistory.size > maxIntent) {
+            state.broadcastHistory.removeAt(state.broadcastHistory.lastIndex)
+        }
+        val maxDeeplink = maxDeeplinkHistory
+        while (state.deeplinkHistory.size > maxDeeplink) {
+            state.deeplinkHistory.removeAt(state.deeplinkHistory.lastIndex)
+        }
+    }
+}

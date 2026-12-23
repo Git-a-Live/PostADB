@@ -1,0 +1,153 @@
+package com.gitalive.services
+
+import com.gitalive.model.DeviceInfo
+import com.intellij.openapi.Disposable
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.components.Service
+import com.intellij.openapi.diagnostic.logger
+import com.intellij.openapi.project.Project
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.io.IOException
+import java.util.concurrent.CopyOnWriteArrayList
+
+/**
+ * Manages device discovery via the adb CLI (`adb devices -l`) instead of ddmlib.
+ * Device enumeration runs exclusively in a coroutine poller; listeners are
+ * notified on the EDT only when the device list actually changes.
+ */
+@Service(Service.Level.PROJECT)
+class DeviceManager(private val project: Project) : Disposable, DeviceRegistry {
+
+    companion object {
+        private val LOG = logger<DeviceManager>()
+        private val WHITESPACE = Regex("\\s+")
+        private const val DEVICES_HEADER = "List of devices"
+        private const val DAEMON_PREFIX = "*"
+        private const val DEVICE_STATE_ONLINE = "device"
+        private const val MODEL_PREFIX = "model:"
+    }
+
+    private val listeners = CopyOnWriteArrayList<(List<DeviceInfo>) -> Unit>()
+    @Volatile
+    private var currentDevice: DeviceInfo? = null
+    @Volatile
+    private var lastDevices: List<DeviceInfo> = emptyList()
+    @Volatile
+    private var disposed = false
+
+    private val pollerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    init {
+        pollerScope.launch {
+            while (isActive && !disposed) {
+                pollDevicesSafely()
+                delay(AdbProcessRunner.Timeouts.DEVICE_POLL_INTERVAL_MS)
+            }
+        }
+    }
+
+    private suspend fun pollDevicesSafely() {
+        try {
+            pollDevices()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            LOG.warn("Device polling failed", t)
+        }
+    }
+
+    override fun getDevices(): List<DeviceInfo> = lastDevices
+
+    override fun getCurrentDevice(): DeviceInfo? = currentDevice
+
+    override fun selectDevice(device: DeviceInfo?) {
+        currentDevice = device
+    }
+
+    override fun addDeviceChangeListener(listener: (List<DeviceInfo>) -> Unit) {
+        listeners.add(listener)
+    }
+
+    override fun removeDeviceChangeListener(listener: (List<DeviceInfo>) -> Unit) {
+        listeners.remove(listener)
+    }
+
+    override suspend fun connectTcp(ip: String): String = runAdb("connect", ip)
+
+    private suspend fun pollDevices() {
+        if (disposed) return
+        val devices = try {
+            queryDevices()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            LOG.warn("Device polling failed", e)
+            return
+        }
+        if (disposed) return
+        if (devices != lastDevices) {
+            lastDevices = devices
+            ApplicationManager.getApplication().invokeLater { notifyListeners(devices) }
+        }
+    }
+
+    private fun notifyListeners(devices: List<DeviceInfo>) {
+        listeners.forEach { listener ->
+            try {
+                listener(devices)
+            } catch (t: Throwable) {
+                LOG.warn("ADB device change listener failed", t)
+            }
+        }
+    }
+
+    /**
+     * Parses `adb devices -l` output. Lines look like:
+     * `serial device product:xxx model:xxx device:xxx transport_id:1`
+     */
+    private suspend fun queryDevices(): List<DeviceInfo> {
+        val adbPath = AndroidSdkLocator.adbPath(project.basePath) ?: return emptyList()
+        val timeoutSeconds = AdbProcessRunner.Timeouts.DEVICE_POLL_SECONDS
+        val result = AdbProcessRunner.run(listOf(adbPath, "devices", "-l"), timeoutSeconds)
+        if (result.timedOut) throw IOException("adb devices -l timed out after ${timeoutSeconds}s")
+        return result.output.lineSequence()
+            .filter { it.isNotBlank() && !it.startsWith(DEVICES_HEADER) && !it.startsWith(DAEMON_PREFIX) }
+            .mapNotNull { line ->
+                val parts = line.trim().split(WHITESPACE)
+                if (parts.size < 2 || parts[1] != DEVICE_STATE_ONLINE) return@mapNotNull null
+                val serial = parts[0]
+                val model = parts.firstOrNull { it.startsWith(MODEL_PREFIX) }?.substringAfter(MODEL_PREFIX) ?: ""
+                DeviceInfo(serial, model)
+            }
+            .toList()
+    }
+
+    private suspend fun runAdb(vararg args: String): String {
+        return try {
+            val adbPath = AndroidSdkLocator.adbPath(project.basePath) ?: return "ERROR: adb not found"
+            val timeoutSeconds = AdbProcessRunner.Timeouts.HOST_COMMAND_SECONDS
+            val result = AdbProcessRunner.run(listOf(adbPath) + args.toList(), timeoutSeconds)
+            if (result.timedOut) {
+                "ERROR: adb command timed out after ${timeoutSeconds}s"
+            } else {
+                result.output.trim()
+            }
+        } catch (t: Throwable) {
+            LOG.warn("ADB command failed: ${args.joinToString(" ")}", t)
+            "ERROR: ${t.message}"
+        }
+    }
+
+    override fun dispose() {
+        disposed = true
+        pollerScope.cancel()
+        listeners.clear()
+    }
+}
