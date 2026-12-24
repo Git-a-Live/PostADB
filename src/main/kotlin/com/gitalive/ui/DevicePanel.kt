@@ -12,8 +12,6 @@ import com.intellij.openapi.fileChooser.FileChooser
 import com.intellij.openapi.fileChooser.FileChooserDescriptor
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.ComboBox
-import com.intellij.ide.setToolTipText
-import com.intellij.openapi.util.text.HtmlChunk
 import com.intellij.ui.TextFieldWithHistoryWithBrowseButton
 import com.intellij.ui.components.JBTextField
 import com.intellij.ui.components.JBPanel
@@ -139,7 +137,7 @@ class DevicePanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLayo
 
     override fun setTransferStatus(message: String, tooltip: String?) {
         transferStatusLabel.text = message
-        transferStatusLabel.setToolTipText(tooltip?.let { HtmlChunk.text(it) })
+        transferStatusLabel.toolTipText = htmlTooltip(tooltip)
     }
 
     private fun configurePushFileField() {

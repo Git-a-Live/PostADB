@@ -6,13 +6,11 @@ import com.gitalive.domain.IntentCommandCodec
 import com.gitalive.domain.IntentExtra
 import com.gitalive.domain.IntentFields
 import com.gitalive.ui.view.ApplicationView
-import com.intellij.ide.setToolTipText
 import com.intellij.openapi.fileChooser.FileChooser
 import com.intellij.openapi.fileChooser.FileChooserDescriptor
 import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.ComboBox
-import com.intellij.openapi.util.text.HtmlChunk
 import com.intellij.ui.JBColor
 import com.intellij.ui.TextFieldWithHistoryWithBrowseButton
 import com.intellij.ui.TextFieldWithStoredHistory
@@ -132,7 +130,7 @@ class ApplicationPanel(private val project: Project) : JBPanel<JBPanel<*>>(Borde
 
     override fun setInstallStatus(message: String, tooltip: String?) {
         installStatusLabel.text = message
-        installStatusLabel.setToolTipText(tooltip?.let { HtmlChunk.text(it) })
+        installStatusLabel.toolTipText = htmlTooltip(tooltip)
     }
 
     override fun setStatus(message: String) {
@@ -155,7 +153,7 @@ class ApplicationPanel(private val project: Project) : JBPanel<JBPanel<*>>(Borde
 
     override fun setIntentStatus(message: String, tooltip: String?) {
         intentStatusLabel.text = message
-        intentStatusLabel.setToolTipText(tooltip?.let { HtmlChunk.text(it) })
+        intentStatusLabel.toolTipText = htmlTooltip(tooltip)
     }
 
     override fun setIntentFields(fields: IntentFields) {

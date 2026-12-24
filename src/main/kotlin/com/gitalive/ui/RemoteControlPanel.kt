@@ -7,14 +7,12 @@ import com.gitalive.domain.MonkeyCommandCodec
 import com.gitalive.domain.MonkeyFields
 import com.gitalive.model.KeyCodes
 import com.gitalive.ui.view.RemoteView
-import com.intellij.ide.setToolTipText
 import com.intellij.codeInsight.completion.CompletionResultSet
 import com.intellij.codeInsight.completion.PlainPrefixMatcher
 import com.intellij.codeInsight.lookup.LookupElementBuilder
 import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.ComboBox
-import com.intellij.openapi.util.text.HtmlChunk
 import com.intellij.ui.components.JBCheckBox
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.components.JBPanel
@@ -158,7 +156,7 @@ class RemoteControlPanel(private val project: Project) : JBPanel<JBPanel<*>>(Bor
 
     override fun setDeeplinkStatus(message: String, tooltip: String?) {
         deeplinkStatusLabel.text = message
-        deeplinkStatusLabel.setToolTipText(tooltip?.let { HtmlChunk.text(it) })
+        deeplinkStatusLabel.toolTipText = htmlTooltip(tooltip)
     }
 
     override fun setDeeplinkFields(fields: DeeplinkFields) {
@@ -274,7 +272,7 @@ class RemoteControlPanel(private val project: Project) : JBPanel<JBPanel<*>>(Bor
 
     override fun setMonkeyStatus(message: String, tooltip: String?) {
         monkeyStatusLabel.text = message
-        monkeyStatusLabel.setToolTipText(tooltip?.let { HtmlChunk.text(it) })
+        monkeyStatusLabel.toolTipText = htmlTooltip(tooltip)
     }
 
     override fun setMonkeyDefaultFlags(ignoreCrashes: Boolean, ignoreTimeouts: Boolean) {
