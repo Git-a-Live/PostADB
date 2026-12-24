@@ -5,6 +5,7 @@ import com.gitalive.model.DeviceInfo
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.project.Project
+import kotlinx.coroutines.CancellationException
 
 /**
  * Executes ADB commands via process invocation for maximum compatibility.
@@ -83,6 +84,8 @@ class AdbService(private val project: Project) : AdbCommands {
             } else {
                 result.output.trim()
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (t: Throwable) {
             LOG.warn("ADB failed: ${args.joinToString(" ")}", t)
             "ERROR: ${t.message}"

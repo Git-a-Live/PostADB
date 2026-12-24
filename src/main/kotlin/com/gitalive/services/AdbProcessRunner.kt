@@ -9,6 +9,7 @@ import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * Runs an external CLI process with a real wall-clock timeout.
@@ -72,11 +73,11 @@ object AdbProcessRunner {
         }
         if (!finished) {
             process.destroyForcibly()
-            withTimeoutOrNull(KILL_WAIT_TIMEOUT_MS) {
+            withTimeoutOrNull(KILL_WAIT_TIMEOUT_MS.milliseconds) {
                 runInterruptible { process.waitFor() }
             }
         }
-        val output = withTimeoutOrNull(READER_JOIN_TIMEOUT_MS) { reader.await() }
+        val output = withTimeoutOrNull(READER_JOIN_TIMEOUT_MS.milliseconds) { reader.await() }
         if (output == null) {
             abort(process, reader)
         }
@@ -106,7 +107,7 @@ object AdbProcessRunner {
                     val remaining = maxOutputChars - result.length
                     if (remaining > 0) {
                         val take = minOf(read, remaining)
-                        result.append(buffer, 0, take)
+                        result.appendRange(buffer, 0, take)
                         if (take < read) truncated = true
                     } else {
                         truncated = true

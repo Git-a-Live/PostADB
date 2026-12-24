@@ -139,6 +139,8 @@ class DeviceManager(private val project: Project) : Disposable, DeviceRegistry {
             } else {
                 result.output.trim()
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (t: Throwable) {
             LOG.warn("ADB command failed: ${args.joinToString(" ")}", t)
             "ERROR: ${t.message}"
