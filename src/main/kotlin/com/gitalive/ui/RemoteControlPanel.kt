@@ -287,13 +287,13 @@ class RemoteControlPanel(private val project: Project) : JBPanel<JBPanel<*>>(Bor
         val accentHeight = (goBtn.preferredSize.height - 2 * PrimaryButton.outlineInsetPx())
             .coerceAtLeast(JBUI.scale(16))
         val copyBtn = AccentButton(MyMessageBundle.message("adb.deeplink.copy"))
-        copyBtn.preferredSize = Dimension(JBUI.scale(90), accentHeight)
+        copyBtn.applyWrapContentSize(accentHeight)
         copyBtn.addActionListener {
             recordDeeplinkHistory()
             onDeeplinkCopy?.invoke(currentDeeplinkFields())
         }
         val historyBtn = AccentButton(MyMessageBundle.message("adb.deeplink.history"))
-        historyBtn.preferredSize = Dimension(JBUI.scale(100), accentHeight)
+        historyBtn.applyWrapContentSize(accentHeight)
         historyBtn.addActionListener { onDeeplinkHistory?.invoke() }
 
         val buttonGap = JBUI.scale(6)

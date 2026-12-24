@@ -562,10 +562,10 @@ class ApplicationPanel(private val project: Project) : JBPanel<JBPanel<*>>(Borde
         val accentHeight = (sendBtn.preferredSize.height - 2 * outlineInset)
             .coerceAtLeast(JBUI.scale(16))
         val historyBtn = AccentButton(MyMessageBundle.message("adb.intent.history"))
-        historyBtn.preferredSize = Dimension(JBUI.scale(100), accentHeight)
+        historyBtn.applyWrapContentSize(accentHeight)
         historyBtn.addActionListener { onIntentHistory?.invoke() }
         val copyBtn = AccentButton(MyMessageBundle.message("adb.intent.copy"))
-        copyBtn.preferredSize = Dimension(JBUI.scale(90), accentHeight)
+        copyBtn.applyWrapContentSize(accentHeight)
         copyBtn.addActionListener {
             recordIntentHistory()
             onIntentCopy?.invoke(currentIntentFields())

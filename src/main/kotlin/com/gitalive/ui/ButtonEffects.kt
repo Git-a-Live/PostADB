@@ -45,6 +45,13 @@ internal fun isButtonTextClipped(
     return available > 0 && fontMetrics.stringWidth(text) > available
 }
 
+/** Sizes the button to fit its label at the given height. */
+fun JButton.applyWrapContentSize(height: Int) {
+    val width = getFontMetrics(font).stringWidth(text) + JBUI.scale(20)
+    preferredSize = Dimension(width, height)
+    minimumSize = Dimension(width, height)
+}
+
 /** Shows the full button label on hover only when the current width clips it. */
 fun JButton.installOverflowTooltip() {
     addMouseListener(object : MouseAdapter() {

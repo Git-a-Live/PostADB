@@ -185,10 +185,10 @@ class DevicePanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLayo
         val accentHeight = (runBtn.preferredSize.height - 2 * PrimaryButton.outlineInsetPx())
             .coerceAtLeast(JBUI.scale(16))
         val saveBtn = AccentButton(MyMessageBundle.message("adb.device.customSave"))
-        saveBtn.preferredSize = Dimension(JBUI.scale(90), accentHeight)
+        saveBtn.applyWrapContentSize(accentHeight)
         saveBtn.addActionListener { onCommandSave?.invoke(commandField.text) }
         val historyBtn = AccentButton(MyMessageBundle.message("adb.device.customHistory"))
-        historyBtn.preferredSize = Dimension(JBUI.scale(90), accentHeight)
+        historyBtn.applyWrapContentSize(accentHeight)
         historyBtn.addActionListener { onCommandHistory?.invoke() }
 
         val buttonGap = JBUI.scale(6)

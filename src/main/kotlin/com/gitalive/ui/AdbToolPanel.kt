@@ -123,16 +123,33 @@ class AdbToolPanel(private val project: Project) :
             }
         }
 
+        val deviceLabel = JBLabel(MyMessageBundle.message("adb.device.current"))
+        val labelGbc = GridBagConstraints().apply {
+            gridx = 0; fill = GridBagConstraints.NONE; anchor = GridBagConstraints.WEST
+            insets = JBUI.insets(
+                DEVICE_BAR_INSET,
+                DEVICE_BAR_INSET * 2,
+                DEVICE_BAR_INSET,
+                DEVICE_BAR_INSET
+            )
+        }
+        bar.add(deviceLabel, labelGbc)
+
         val comboGbc = GridBagConstraints().apply {
-            gridx = 0; fill = GridBagConstraints.HORIZONTAL; weightx = 1.0
-            insets = JBUI.insets(DEVICE_BAR_INSET, DEVICE_BAR_INSET * 2)
+            gridx = 1; fill = GridBagConstraints.HORIZONTAL; weightx = 1.0
+            insets = JBUI.insets(
+                DEVICE_BAR_INSET,
+                DEVICE_BAR_INSET,
+                DEVICE_BAR_INSET,
+                DEVICE_BAR_INSET * 2
+            )
         }
         bar.add(deviceCombo, comboGbc)
 
         val connectBtn = PrimaryButton(MyMessageBundle.message("adb.device.connectIp"))
         connectBtn.addActionListener { showConnectDialog() }
         val btnGbc = GridBagConstraints().apply {
-            gridx = 1; fill = GridBagConstraints.VERTICAL
+            gridx = 2; fill = GridBagConstraints.VERTICAL
             insets = JBUI.insets(
                 DEVICE_BAR_INSET,
                 DEVICE_BAR_INSET,
