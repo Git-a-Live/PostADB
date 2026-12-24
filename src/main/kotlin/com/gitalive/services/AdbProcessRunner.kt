@@ -27,6 +27,9 @@ object AdbProcessRunner {
         /** Transfers and installs can legitimately outlast short shell queries on large APKs. */
         const val INSTALL_SECONDS = 300L
         const val PUSH_SECONDS = 300L
+
+        /** Monkey stress runs inject events over minutes before finishing. */
+        const val MONKEY_SECONDS = 600L
     }
 
     private const val KILL_WAIT_TIMEOUT_MS = 2000L

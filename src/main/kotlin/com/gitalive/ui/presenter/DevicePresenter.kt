@@ -83,14 +83,31 @@ class DevicePresenter(
 
     private fun runQuickCommand(command: String) {
         val device = devices.getCurrentDevice() ?: return
-        launchSafely("run device command") {
-            withContext(ioDispatcher) {
+        launchSafely(
+            "run device command",
+            onError = {
+                view.setQuickCommandStatus(
+                    MyMessageBundle.message("adb.status.failed", it.message.orEmpty()),
+                    null
+                )
+            },
+        ) {
+            val output = withContext(ioDispatcher) {
                 when (val parsed = AdbCommandLine.parse(command)) {
                     is AdbCommandLine.Command.Shell -> adb.executeShell(device, parsed.command)
                     is AdbCommandLine.Command.RawAdb -> adb.runRawAdb(device, parsed.args)
                 }
-            }
+            }.trim()
+            view.setQuickCommandStatus(quickCommandStatusMessage(output), output.ifEmpty { null })
         }
+    }
+
+    private fun quickCommandStatusMessage(output: String): String {
+        if (output.startsWith(ADB_ERROR_PREFIX)) {
+            val detail = output.removePrefix(ADB_ERROR_PREFIX).trim()
+            return MyMessageBundle.message("adb.status.failed", detail)
+        }
+        return output.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
     }
 
     private fun rebootDevice() {

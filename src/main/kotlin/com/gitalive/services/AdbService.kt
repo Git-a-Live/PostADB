@@ -16,10 +16,43 @@ class AdbService(private val project: Project) : AdbCommands {
 
     companion object {
         private val LOG = logger<AdbService>()
+
+        /**
+         * Long-running raw adb commands need a larger timeout than short queries. Global options
+         * such as `-s <serial>` may precede the command, so the first non-option token is used.
+         */
+        internal fun rawAdbTimeoutSeconds(args: List<String>): Long {
+            return when (rawAdbCommand(args)) {
+                "install", "install-multiple" -> AdbProcessRunner.Timeouts.INSTALL_SECONDS
+                "push" -> AdbProcessRunner.Timeouts.PUSH_SECONDS
+                else -> AdbProcessRunner.Timeouts.DEFAULT_COMMAND_SECONDS
+            }
+        }
+
+        private fun rawAdbCommand(args: List<String>): String? {
+            var index = 0
+            while (index < args.size) {
+                val arg = args[index]
+                when {
+                    arg in OPTIONS_WITH_VALUE -> index += 2
+                    arg.startsWith("-") -> index++
+                    else -> return arg
+                }
+            }
+            return null
+        }
+
+        private val OPTIONS_WITH_VALUE = setOf("-s", "-t", "-H", "-P", "-L")
     }
 
     override suspend fun executeShell(device: DeviceInfo, command: String): String =
-        runAdb(device.serial, "shell", command)
+        executeShell(device, command, AdbProcessRunner.Timeouts.DEFAULT_COMMAND_SECONDS)
+
+    override suspend fun executeShell(
+        device: DeviceInfo,
+        command: String,
+        timeoutSeconds: Long
+    ): String = runAdb(device.serial, timeoutSeconds, "shell", command)
 
     override suspend fun sendKeyEvent(device: DeviceInfo, key: String): String =
         executeShell(device, "input keyevent $key")
@@ -54,8 +87,15 @@ class AdbService(private val project: Project) : AdbCommands {
         runAdb(device.serial, AdbProcessRunner.Timeouts.PUSH_SECONDS, "push", localPath, remotePath)
 
     override suspend fun runRawAdb(device: DeviceInfo, args: List<String>): String =
-        if (args.firstOrNull() == "-s") runAdbArgs(*args.toTypedArray())
-        else runAdb(device.serial, *args.toTypedArray())
+        runRawAdb(device, args, rawAdbTimeoutSeconds(args))
+
+    override suspend fun runRawAdb(
+        device: DeviceInfo,
+        args: List<String>,
+        timeoutSeconds: Long
+    ): String =
+        if (args.firstOrNull() == "-s") runAdbArgs(timeoutSeconds, *args.toTypedArray())
+        else runAdb(device.serial, timeoutSeconds, *args.toTypedArray())
 
     private suspend fun runAdb(serial: String, vararg args: String): String =
         runAdbArgs(AdbProcessRunner.Timeouts.DEFAULT_COMMAND_SECONDS, "-s", serial, *args)
