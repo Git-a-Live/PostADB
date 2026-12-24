@@ -1,0 +1,14 @@
+ADBToolsWithGUI
+Copyright 2026 Git-a-Live
+
+This project uses the following third-party components:
+
+- IntelliJ Platform (JetBrains s.r.o.) - Apache License, Version 2.0
+  https://github.com/JetBrains/intellij-community
+- JUnit 4.13.2 - Eclipse Public License, Version 1.0 (test dependency)
+  https://junit.org/junit4/
+- Hamcrest Core 1.3 - BSD 3-Clause License (transitive test dependency)
+  https://github.com/hamcrest/JavaHamcrest
+
+This NOTICE file is included for informational purposes only and does not
+modify the Apache License, Version 2.0.

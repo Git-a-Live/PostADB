@@ -24,6 +24,17 @@
         <p><b>Requirements:</b> Android Studio with the Android plugin, and Android SDK platform tools (adb) available on the machine.</p>
     ]]></description>
 
+    <change-notes><![CDATA[
+        <p>Initial release of ADBToolsWithGUI.</p>
+        <ul>
+            <li>Visual ADB tool window with device selection, automatic polling, and Connect by IP.</li>
+            <li>Remote tab with D-pad and system keys, KEYCODE completion loaded from the Android SDK, text input, and history.</li>
+            <li>Device tab with quick commands, structured deeplink builder, and shell console.</li>
+            <li>Application tab with APK installation, third-party package actions, and generic Intent sender with typed extras.</li>
+            <li>Persistent per-field dropdown history, configurable history limits, and serialized coroutine-based ADB execution.</li>
+        </ul>
+    ]]></change-notes>
+
     <!-- Product and plugin compatibility requirements.
          Read more: https://plugins.jetbrains.com/docs/intellij/plugin-compatibility.html -->
     <depends>com.intellij.modules.platform</depends>

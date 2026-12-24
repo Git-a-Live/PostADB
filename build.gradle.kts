@@ -2,6 +2,7 @@ import groovy.json.JsonSlurper
 import org.gradle.api.GradleException
 import org.gradle.api.provider.ValueSource
 import org.gradle.api.provider.ValueSourceParameters
+import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
 import java.time.LocalDate
 import java.time.ZoneId
@@ -81,6 +82,12 @@ fun findLocalAndroidStudio(): File? {
 val fallbackAndroidStudioVersion = "2026.2.3.7"
 val localAndroidStudio: File? = findLocalAndroidStudio()
 
+// Local signing properties are ignored by Git; keys are stored outside the repository.
+val signingProperties = Properties().apply {
+    val localPropertiesFile = rootProject.file("local.properties")
+    if (localPropertiesFile.isFile) localPropertiesFile.inputStream().use(::load)
+}
+
 // Read more: https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin.html
 dependencies {
     testImplementation(libs.junit)
@@ -95,6 +102,26 @@ dependencies {
         }
         testFramework(TestFrameworkType.Platform)
         bundledPlugin("org.jetbrains.android")
+        zipSigner("0.1.45")
+        pluginVerifier("1.411")
+    }
+}
+
+intellijPlatform {
+    pluginConfiguration {
+        ideaVersion {
+            sinceBuild = "253.29346.138"
+        }
+    }
+    pluginVerification {
+        ides {
+            create(IntelliJPlatformType.AndroidStudio, "2025.3.1.7")
+            localAndroidStudio?.let { local(it) } ?: current()
+        }
+    }
+    signing {
+        signingProperties.getProperty("signing.privateKeyFile")?.let { privateKeyFile.set(file(it)) }
+        signingProperties.getProperty("signing.certificateChainFile")?.let { certificateChainFile.set(file(it)) }
     }
 }
 

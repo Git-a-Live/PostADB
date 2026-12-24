@@ -127,3 +127,7 @@ Predefined run configurations are also available in `.run/`.
 ## Repository
 
 Source code and issue tracking: <https://github.com/Git-a-Live/ADBToolsWithGUI>
+
+## License
+
+Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE) for details.
