@@ -27,13 +27,32 @@ object AdbProcessRunner {
     private const val READER_JOIN_TIMEOUT_MS = 2000L
     private const val READER_BUFFER_SIZE = 4096
 
-    data class Result(val output: String, val timedOut: Boolean)
+    /** Maximum characters kept per command; further output is discarded and marked by a notice. */
+    const val MAX_OUTPUT_CHARS = 1_048_576
+    const val TRUNCATION_NOTICE = "[output truncated]"
 
-    suspend fun run(command: List<String>, timeoutSeconds: Long): Result = coroutineScope {
+    data class Result(
+        val output: String,
+        val timedOut: Boolean,
+        val truncated: Boolean = false,
+    )
+
+    suspend fun run(command: List<String>, timeoutSeconds: Long): Result = run(
+        command,
+        timeoutSeconds,
+        maxOutputChars = MAX_OUTPUT_CHARS,
+    )
+
+    /** Testable overload: [maxOutputChars] caps the retained characters per run. */
+    internal suspend fun run(
+        command: List<String>,
+        timeoutSeconds: Long,
+        maxOutputChars: Int,
+    ): Result = coroutineScope {
         val process = ProcessBuilder(command)
             .redirectErrorStream(true)
             .start()
-        val reader = async(Dispatchers.IO) { readOutput(process) }
+        val reader = async(Dispatchers.IO) { readOutput(process, maxOutputChars) }
 
         val finished = try {
             runInterruptible {
@@ -58,23 +77,34 @@ object AdbProcessRunner {
         if (output == null) {
             reader.cancel()
         }
-        Result(output.orEmpty(), !finished)
+        Result(output?.first.orEmpty(), !finished, output?.second ?: false)
     }
 
-    private fun readOutput(process: Process): String {
+    private fun readOutput(process: Process, maxOutputChars: Int): Pair<String, Boolean> {
         return try {
             process.inputStream.bufferedReader().use { input ->
                 val buffer = CharArray(READER_BUFFER_SIZE)
                 val result = StringBuilder()
+                var truncated = false
                 while (true) {
                     val read = input.read(buffer)
                     if (read < 0) break
-                    result.append(buffer, 0, read)
+                    val remaining = maxOutputChars - result.length
+                    if (remaining > 0) {
+                        val take = minOf(read, remaining)
+                        result.append(buffer, 0, take)
+                        if (take < read) truncated = true
+                    } else {
+                        truncated = true
+                    }
                 }
-                result.toString()
+                if (truncated) {
+                    result.append('\n').append(TRUNCATION_NOTICE)
+                }
+                result.toString() to truncated
             }
         } catch (_: IOException) {
-            ""
+            "" to false
         }
     }
 }
