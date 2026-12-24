@@ -41,25 +41,39 @@ class AdbService(private val project: Project) : AdbCommands {
     override suspend fun reboot(device: DeviceInfo): String = runAdb(device.serial, "reboot")
 
     override suspend fun installApk(device: DeviceInfo, apkPath: String): String =
-        runAdb(device.serial, "install", "-r", apkPath)
+        runAdb(device.serial, AdbProcessRunner.Timeouts.INSTALL_SECONDS, "install", "-r", apkPath)
 
     override suspend fun installMultipleApks(device: DeviceInfo, apkPaths: List<String>): String =
-        runAdb(device.serial, "install-multiple", "-r", *apkPaths.toTypedArray())
+        runAdb(
+            device.serial,
+            AdbProcessRunner.Timeouts.INSTALL_SECONDS,
+            "install-multiple",
+            "-r",
+            *apkPaths.toTypedArray()
+        )
 
     override suspend fun pushFile(device: DeviceInfo, localPath: String, remotePath: String): String =
-        runAdb(device.serial, "push", localPath, remotePath)
+        runAdb(device.serial, AdbProcessRunner.Timeouts.PUSH_SECONDS, "push", localPath, remotePath)
 
     override suspend fun runRawAdb(device: DeviceInfo, args: List<String>): String =
         if (args.firstOrNull() == "-s") runAdbArgs(*args.toTypedArray())
         else runAdb(device.serial, *args.toTypedArray())
 
     private suspend fun runAdb(serial: String, vararg args: String): String =
-        runAdbArgs("-s", serial, *args)
+        runAdbArgs(AdbProcessRunner.Timeouts.DEFAULT_COMMAND_SECONDS, "-s", serial, *args)
 
-    private suspend fun runAdbArgs(vararg args: String): String {
+    private suspend fun runAdb(
+        serial: String,
+        timeoutSeconds: Long,
+        vararg args: String
+    ): String = runAdbArgs(timeoutSeconds, "-s", serial, *args)
+
+    private suspend fun runAdbArgs(vararg args: String): String =
+        runAdbArgs(AdbProcessRunner.Timeouts.DEFAULT_COMMAND_SECONDS, *args)
+
+    private suspend fun runAdbArgs(timeoutSeconds: Long, vararg args: String): String {
         return try {
             val adbPath = AndroidSdkLocator.adbPath(project.basePath) ?: return "ERROR: adb not found"
-            val timeoutSeconds = AdbProcessRunner.Timeouts.DEFAULT_COMMAND_SECONDS
             val result = AdbProcessRunner.run(
                 listOf(adbPath) + args.toList(),
                 timeoutSeconds

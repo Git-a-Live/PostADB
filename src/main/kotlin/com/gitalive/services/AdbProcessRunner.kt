@@ -22,6 +22,10 @@ object AdbProcessRunner {
         const val DEVICE_POLL_SECONDS = 10L
         const val DEVICE_POLL_INTERVAL_MS = 3_000L
         const val WHERE_LOOKUP_SECONDS = 5L
+
+        /** Transfers and installs can legitimately outlast short shell queries on large APKs. */
+        const val INSTALL_SECONDS = 300L
+        const val PUSH_SECONDS = 300L
     }
 
     private const val KILL_WAIT_TIMEOUT_MS = 2000L
