@@ -46,6 +46,9 @@ class AdbService(private val project: Project) : AdbCommands {
     override suspend fun installMultipleApks(device: DeviceInfo, apkPaths: List<String>): String =
         runAdb(device.serial, "install-multiple", "-r", *apkPaths.toTypedArray())
 
+    override suspend fun pushFile(device: DeviceInfo, localPath: String, remotePath: String): String =
+        runAdb(device.serial, "push", localPath, remotePath)
+
     override suspend fun runRawAdb(device: DeviceInfo, args: List<String>): String =
         if (args.firstOrNull() == "-s") runAdbArgs(*args.toTypedArray())
         else runAdb(device.serial, *args.toTypedArray())

@@ -45,9 +45,12 @@ internal fun isButtonTextClipped(
     return available > 0 && fontMetrics.stringWidth(text) > available
 }
 
-/** Sizes the button to fit its label at the given height. */
-fun JButton.applyWrapContentSize(height: Int) {
-    val width = getFontMetrics(font).stringWidth(text) + JBUI.scale(20)
+/** Sizes the button to fit its label at the given height, optionally capping width to [maxChars] characters. */
+fun JButton.applyWrapContentSize(height: Int, maxChars: Int? = null) {
+    val metrics = getFontMetrics(font)
+    val padding = JBUI.scale(20)
+    val maxWidth = maxChars?.let { metrics.charWidth('W') * it + padding } ?: Int.MAX_VALUE
+    val width = minOf(metrics.stringWidth(text) + padding, maxWidth)
     preferredSize = Dimension(width, height)
     minimumSize = Dimension(width, height)
 }

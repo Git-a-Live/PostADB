@@ -2,11 +2,18 @@ package com.gitalive.ui
 
 import com.gitalive.MyMessageBundle
 import com.gitalive.domain.AdbShellCommands
+import com.gitalive.domain.DeviceDirectoryListing
 import com.gitalive.ui.view.DeviceView
 import com.intellij.codeInsight.completion.CompletionResultSet
 import com.intellij.codeInsight.completion.PlainPrefixMatcher
 import com.intellij.codeInsight.lookup.LookupElementBuilder
+import com.intellij.openapi.fileChooser.FileChooser
+import com.intellij.openapi.fileChooser.FileChooserDescriptor
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.ui.ComboBox
+import com.intellij.ide.setToolTipText
+import com.intellij.openapi.util.text.HtmlChunk
+import com.intellij.ui.TextFieldWithHistoryWithBrowseButton
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.components.JBPanel
 import com.intellij.util.TextFieldCompletionProvider
@@ -17,6 +24,7 @@ import java.awt.Dimension
 import java.awt.Font
 import java.awt.GridBagConstraints
 import java.awt.GridBagLayout
+import javax.swing.DefaultComboBoxModel
 import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.JTextArea
@@ -34,8 +42,24 @@ class DevicePanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLayo
     override var onCommandDelete: ((String) -> Unit)? = null
     override var onCommandHistory: (() -> Unit)? = null
     override var onCommandCompletionQuery: ((String) -> List<String>)? = null
+    override var onPushFile: ((String, String) -> Unit)? = null
+    override var onListDirectories: ((String, (DeviceDirectoryListing) -> Unit) -> Unit)? = null
+    override var onCancelDirectoryListings: (() -> Unit)? = null
+
+    companion object {
+        private val PUSH_DIR_PRESETS = arrayOf(
+            "/sdcard/",
+            "/sdcard/Download/",
+            "/sdcard/Documents/",
+            "/sdcard/DCIM/",
+            "/data/local/tmp/"
+        )
+    }
 
     private val content = ScrollableContentPanel()
+    private val pushFileField = TextFieldWithHistoryWithBrowseButton()
+    private val pushDirCombo = ComboBox<String>(DefaultComboBoxModel(PUSH_DIR_PRESETS))
+    private val transferStatusLabel = JLabel(" ")
     private val commandField = TextFieldWithCompletion(
         project,
         object : TextFieldCompletionProvider(true) {
@@ -66,11 +90,13 @@ class DevicePanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLayo
         false
     )
     private val customCommandsPanel = JBPanel<JBPanel<*>>(GridBagLayout())
+    private var dirTreePopup: DeviceDirectoryTreePopup? = null
     private val commandStatusLabel = JLabel(" ")
     private val shellOutputArea = JTextArea(4, 20)
 
     init {
         add(createVerticalScroll(content), BorderLayout.CENTER)
+        configurePushFileField()
 
         var row = 0
         addButtonSection(MyMessageBundle.message("adb.tab.device"), row++, listOf(
@@ -87,7 +113,13 @@ class DevicePanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLayo
             MyMessageBundle.message("adb.dev.layoutBounds") to { onQuickCommand?.invoke(AdbShellCommands.TOGGLE_LAYOUT_BOUNDS) },
             MyMessageBundle.message("adb.dev.reboot") to { onReboot?.invoke() }
         ))
+        addFileTransferSection(row++)
         addShellSection(row)
+    }
+
+    override fun setTransferStatus(message: String, tooltip: String?) {
+        transferStatusLabel.text = message
+        transferStatusLabel.setToolTipText(tooltip?.let { HtmlChunk.text(it) })
     }
 
     override fun setOutput(text: String) {
@@ -161,6 +193,180 @@ class DevicePanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLayo
             insets = JBUI.emptyInsets()
         })
         return cell
+    }
+
+    private fun configurePushFileField() {
+        HistoryFields.configureStoredInPlace(
+            pushFileField.childComponent,
+            HistoryFields.Keys.DEVICE_PUSH_FILE,
+            "adb.device.pushFileHint",
+            columns = 24
+        )
+        pushFileField.addActionListener {
+            val descriptor = FileChooserDescriptor(true, false, false, false, false, false)
+                .withTitle(MyMessageBundle.message("adb.device.pushSelectFile"))
+            FileChooser.chooseFile(descriptor, project, null)?.let { pushFileField.text = it.path }
+        }
+        pushFileField.installLocalFileDrop { it.isFile }
+        pushDirCombo.isEditable = true
+        pushDirCombo.selectedItem = PUSH_DIR_PRESETS[0]
+    }
+
+    private fun currentPushDir(): String {
+        val edited = pushDirCombo.editor.item?.toString()?.trim().orEmpty()
+        if (edited.isNotEmpty()) return edited
+        return pushDirCombo.selectedItem?.toString()?.trim().orEmpty()
+    }
+
+    private fun openDirectoryTree() {
+        dirTreePopup?.cancel()
+        val loader = onListDirectories ?: return
+        val popup = DeviceDirectoryTreePopup(
+            project = project,
+            loadChildren = loader,
+            cancelPendingLoads = { onCancelDirectoryListings?.invoke() },
+            onPick = { path ->
+                pushDirCombo.selectedItem = path
+                pushDirCombo.editor.item = path
+            },
+        )
+        dirTreePopup = popup
+        popup.showUnderneathOf(pushDirCombo)
+    }
+
+    private fun addFileTransferSection(row: Int) {
+        val section = JBPanel<JBPanel<*>>(GridBagLayout())
+        section.border = PanelStyle.sectionBorder(MyMessageBundle.message("adb.device.transferTitle"))
+        val body = JBPanel<JBPanel<*>>(GridBagLayout())
+
+        pushFileField.preferredSize = Dimension(260, pushFileField.preferredSize.height)
+        body.add(PanelStyle.leftLabel(MyMessageBundle.message("adb.device.pushFileLabel")), GridBagConstraints().apply {
+            gridx = 0
+            gridy = 0
+            gridwidth = 1
+            anchor = GridBagConstraints.WEST
+            fill = GridBagConstraints.NONE
+            weightx = 0.0
+            insets = JBUI.insets(PanelStyle.CONTROL_GAP, 0, PanelStyle.CONTROL_GAP, PanelStyle.CONTROL_GAP)
+        })
+        body.add(pushFileField, GridBagConstraints().apply {
+            gridx = 1
+            gridy = 0
+            gridwidth = 1
+            fill = GridBagConstraints.HORIZONTAL
+            weightx = 1.0
+            insets = JBUI.insets(PanelStyle.CONTROL_GAP, 0, PanelStyle.CONTROL_GAP, JBUI.scale(6))
+        })
+        val pushBtn = PrimaryButton(MyMessageBundle.message("adb.device.push"))
+        pushBtn.addActionListener {
+            HistoryFields.record(pushFileField.childComponent, HistoryFields.Keys.DEVICE_PUSH_FILE)
+            onPushFile?.invoke(pushFileField.text, currentPushDir())
+        }
+        body.add(pushBtn, GridBagConstraints().apply {
+            gridx = 2
+            gridy = 0
+            gridwidth = 1
+            fill = GridBagConstraints.NONE
+            anchor = GridBagConstraints.EAST
+            weightx = 0.0
+            insets = JBUI.insets(PanelStyle.CONTROL_GAP, 0, PanelStyle.CONTROL_GAP, 0)
+        })
+
+        val buttonGap = JBUI.scale(6)
+        val controlOutlineInset = PrimaryButton.outlineInsetPx()
+        val accentHeight = (pushBtn.preferredSize.height - 2 * controlOutlineInset)
+            .coerceAtLeast(JBUI.scale(16))
+        // AccentButton paints at component bounds while PrimaryButton paints an inset outline;
+        // add that inset so the visible gap matches the Push row's input-to-button gap.
+        val accentAdjacentGap = buttonGap + controlOutlineInset
+
+        body.add(PanelStyle.leftLabel(MyMessageBundle.message("adb.device.pushDirLabel")), GridBagConstraints().apply {
+            gridx = 0
+            gridy = 1
+            gridwidth = 1
+            anchor = GridBagConstraints.WEST
+            fill = GridBagConstraints.NONE
+            weightx = 0.0
+            insets = JBUI.insets(PanelStyle.CONTROL_GAP, 0, PanelStyle.ROW_GAP, PanelStyle.CONTROL_GAP)
+        })
+        val dirTreeBtn = AccentButton(MyMessageBundle.message("adb.device.pushDirTreeButton"))
+        dirTreeBtn.toolTipText = MyMessageBundle.message("adb.device.pushDirTreeTooltip")
+        dirTreeBtn.applyWrapContentSize(accentHeight, maxChars = 16)
+        dirTreeBtn.addActionListener { openDirectoryTree() }
+        val dirRow = JBPanel<JBPanel<*>>(GridBagLayout()).apply {
+            add(pushDirCombo, GridBagConstraints().apply {
+                gridx = 0
+                gridy = 0
+                fill = GridBagConstraints.HORIZONTAL
+                weightx = 1.0
+                insets = JBUI.emptyInsets()
+            })
+            add(dirTreeBtn, GridBagConstraints().apply {
+                gridx = 1
+                gridy = 0
+                fill = GridBagConstraints.NONE
+                anchor = GridBagConstraints.CENTER
+                weightx = 0.0
+                insets = JBUI.insetsLeft(accentAdjacentGap)
+            })
+        }
+        body.add(dirRow, GridBagConstraints().apply {
+            gridx = 1
+            gridy = 1
+            gridwidth = 2
+            fill = GridBagConstraints.HORIZONTAL
+            weightx = 1.0
+            insets = JBUI.insets(PanelStyle.CONTROL_GAP, 0, PanelStyle.ROW_GAP, 0)
+        })
+
+        val openExplorerBtn = AccentButton(MyMessageBundle.message("adb.device.openExplorer"))
+        openExplorerBtn.applyWrapContentSize(accentHeight, maxChars = 20)
+        openExplorerBtn.addActionListener {
+            if (!DeviceExplorerLauncher.open(project)) {
+                setTransferStatus(MyMessageBundle.message("adb.device.explorerUnavailable"), null)
+            }
+        }
+        val explorerRow = JBPanel<JBPanel<*>>(GridBagLayout()).apply {
+            add(PanelStyle.leftLabel(MyMessageBundle.message("adb.device.pullHint")), GridBagConstraints().apply {
+                gridx = 0
+                gridy = 0
+                anchor = GridBagConstraints.CENTER
+                fill = GridBagConstraints.NONE
+                weightx = 0.0
+                insets = JBUI.emptyInsets()
+            })
+            add(openExplorerBtn, GridBagConstraints().apply {
+                gridx = 1
+                gridy = 0
+                anchor = GridBagConstraints.CENTER
+                fill = GridBagConstraints.NONE
+                weightx = 0.0
+                insets = JBUI.insetsLeft(buttonGap)
+            })
+        }
+        body.add(explorerRow, GridBagConstraints().apply {
+            gridx = 0
+            gridy = 2
+            gridwidth = 3
+            anchor = GridBagConstraints.EAST
+            fill = GridBagConstraints.NONE
+            weightx = 0.0
+            insets = JBUI.emptyInsets()
+        })
+
+        transferStatusLabel.font = JBUI.Fonts.smallFont()
+        body.add(transferStatusLabel, GridBagConstraints().apply {
+            gridx = 0
+            gridy = 3
+            gridwidth = 3
+            anchor = GridBagConstraints.WEST
+            fill = GridBagConstraints.NONE
+            weightx = 0.0
+            insets = JBUI.insets(PanelStyle.ROW_GAP, 0, 0, 0)
+        })
+
+        addSectionBody(section, body)
+        addSection(section, row)
     }
 
     private fun addShellSection(row: Int) {

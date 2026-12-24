@@ -1,6 +1,7 @@
 package com.gitalive.ui.presenter
 
 import com.gitalive.MyMessageBundle
+import com.gitalive.domain.DeviceDirectoryListing
 import com.gitalive.domain.IntentFields
 import com.gitalive.model.DeviceInfo
 import com.gitalive.services.AdbCommands
@@ -159,6 +160,7 @@ class ConcurrencyTest {
         override suspend fun reboot(device: DeviceInfo) = ""
         override suspend fun installApk(device: DeviceInfo, apkPath: String) = ""
         override suspend fun installMultipleApks(device: DeviceInfo, apkPaths: List<String>) = ""
+        override suspend fun pushFile(device: DeviceInfo, localPath: String, remotePath: String) = ""
         override suspend fun runRawAdb(device: DeviceInfo, args: List<String>) = ""
     }
 
@@ -185,6 +187,7 @@ class ConcurrencyTest {
         override suspend fun reboot(device: DeviceInfo) = ""
         override suspend fun installApk(device: DeviceInfo, apkPath: String) = ""
         override suspend fun installMultipleApks(device: DeviceInfo, apkPaths: List<String>) = ""
+        override suspend fun pushFile(device: DeviceInfo, localPath: String, remotePath: String) = ""
         override suspend fun runRawAdb(device: DeviceInfo, args: List<String>) = ""
     }
 
@@ -196,6 +199,9 @@ class ConcurrencyTest {
         override var onCommandDelete: ((String) -> Unit)? = null
         override var onCommandHistory: (() -> Unit)? = null
         override var onCommandCompletionQuery: ((String) -> List<String>)? = null
+        override var onPushFile: ((String, String) -> Unit)? = null
+        override var onListDirectories: ((String, (DeviceDirectoryListing) -> Unit) -> Unit)? = null
+        override var onCancelDirectoryListings: (() -> Unit)? = null
         val outputs: MutableList<String> = Collections.synchronizedList(mutableListOf())
         val freshOutput = CountDownLatch(1)
 
@@ -207,6 +213,7 @@ class ConcurrencyTest {
         override fun setCustomCommands(commands: List<String>) = Unit
         override fun setCommandStatus(message: String) = Unit
         override fun setCommandInput(text: String) = Unit
+        override fun setTransferStatus(message: String, tooltip: String?) = Unit
         override fun showHistoryDialog(history: List<String>, onPick: (String) -> Unit) = Unit
     }
 
@@ -229,6 +236,7 @@ class ConcurrencyTest {
         override suspend fun reboot(device: DeviceInfo) = ""
         override suspend fun installApk(device: DeviceInfo, apkPath: String) = ""
         override suspend fun installMultipleApks(device: DeviceInfo, apkPaths: List<String>) = ""
+        override suspend fun pushFile(device: DeviceInfo, localPath: String, remotePath: String) = ""
         override suspend fun runRawAdb(device: DeviceInfo, args: List<String>) = ""
     }
 

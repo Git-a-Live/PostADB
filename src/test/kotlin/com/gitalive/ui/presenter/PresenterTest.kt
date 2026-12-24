@@ -1,6 +1,7 @@
 package com.gitalive.ui.presenter
 
 import com.gitalive.MyMessageBundle
+import com.gitalive.domain.DeviceDirectoryListing
 import com.gitalive.domain.IntentCommand
 import com.gitalive.domain.IntentCommandCodec
 import com.gitalive.domain.IntentExtra
@@ -20,7 +21,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
+import java.nio.file.Files
 
 class PresenterTest {
 
@@ -200,6 +203,48 @@ class PresenterTest {
     }
 
     @Test
+    fun devicePresenterPushesFileAndReportsStatus() {
+        val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
+        val adb = FakeAdb()
+        val settings = AdbToolsSettings()
+        val view = FakeDeviceView()
+        val presenter = DevicePresenter(
+            view, devices, adb, settings, testScope(), Dispatchers.Unconfined
+        )
+        val localFile = Files.createTempFile("adbtools-push-", ".txt").toFile()
+        try {
+            presenter.attach()
+
+            view.onPushFile?.invoke(localFile.absolutePath, "/sdcard/Download/")
+            val target = "/sdcard/Download/${localFile.name}"
+            assertEquals(
+                listOf("push:serial-1:${localFile.absolutePath}:$target"), adb.calls
+            )
+            assertEquals(
+                MyMessageBundle.message("adb.device.pushComplete", target),
+                view.lastTransferStatus
+            )
+            assertEquals("1 file pushed", view.lastTransferTooltip)
+
+            view.onPushFile?.invoke("/no/such/file.bin", "/sdcard/")
+            assertEquals(
+                MyMessageBundle.message("adb.device.pushNoFile", "/no/such/file.bin"),
+                view.lastTransferStatus
+            )
+
+            adb.pushOutput = "adb: error: failed to copy 'x' to '/sdcard/x': Permission denied"
+            view.onPushFile?.invoke(localFile.absolutePath, "/sdcard")
+            assertEquals(
+                MyMessageBundle.message("adb.device.pushFailed", adb.pushOutput),
+                view.lastTransferStatus
+            )
+            presenter.detach()
+        } finally {
+            localFile.delete()
+        }
+    }
+
+    @Test
     fun applicationPresenterSendsIntentAndRecordsHistory() {
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb().apply {
@@ -271,6 +316,47 @@ class PresenterTest {
         )
         assertEquals(emptyList<String>(), adb.calls)
         presenter.detach()
+    }
+
+    @Test
+    fun devicePresenterListsDirectoriesAndMapsErrors() {
+        val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
+        val adb = FakeAdb().apply { shellOutput = "Download/\nDCIM/\nnotes.txt\n" }
+        val view = FakeDeviceView()
+        val presenter = DevicePresenter(
+            view, devices, adb, AdbToolsSettings(), testScope(), Dispatchers.Unconfined
+        )
+        presenter.attach()
+
+        var listing: DeviceDirectoryListing? = null
+        view.onListDirectories?.invoke("/sdcard/storage") { listing = it }
+        assertEquals(listOf("shell:serial-1:ls -1p '/sdcard/storage'"), adb.calls)
+        assertEquals(listOf("DCIM", "Download"), listing?.directories)
+        assertNull(listing?.error)
+
+        adb.shellOutput = "ls: /data: Permission denied"
+        view.onListDirectories?.invoke("/data") { listing = it }
+        assertEquals(
+            listOf("shell:serial-1:ls -1p '/sdcard/storage'", "shell:serial-1:ls -1p '/data'"),
+            adb.calls
+        )
+        assertEquals("ls: /data: Permission denied", listing?.error)
+
+        val noDeviceView = FakeDeviceView()
+        val noDevicePresenter = DevicePresenter(
+            noDeviceView, FakeDeviceRegistry(device), adb, AdbToolsSettings(),
+            testScope(), Dispatchers.Unconfined
+        )
+        noDevicePresenter.attach()
+        var noDeviceListing: DeviceDirectoryListing? = null
+        noDeviceView.onListDirectories?.invoke("/sdcard") { noDeviceListing = it }
+        assertEquals(MyMessageBundle.message("adb.status.noDevice"), noDeviceListing?.error)
+
+        view.onCancelDirectoryListings?.invoke()
+        noDevicePresenter.detach()
+        presenter.detach()
+        assertNull(noDeviceView.onListDirectories)
+        assertNull(view.onCancelDirectoryListings)
     }
 
     @Test
@@ -378,6 +464,12 @@ class PresenterTest {
             return installOutput
         }
 
+        var pushOutput = "1 file pushed"
+        override suspend fun pushFile(device: DeviceInfo, localPath: String, remotePath: String): String {
+            calls += "push:${device.serial}:$localPath:$remotePath"
+            return pushOutput
+        }
+
         override suspend fun runRawAdb(device: DeviceInfo, args: List<String>): String {
             calls += "raw:${device.serial}:${args.joinToString(" ")}"
             return shellOutput
@@ -424,10 +516,15 @@ class PresenterTest {
         override var onCommandDelete: ((String) -> Unit)? = null
         override var onCommandHistory: (() -> Unit)? = null
         override var onCommandCompletionQuery: ((String) -> List<String>)? = null
+        override var onPushFile: ((String, String) -> Unit)? = null
+        override var onListDirectories: ((String, (DeviceDirectoryListing) -> Unit) -> Unit)? = null
+        override var onCancelDirectoryListings: (() -> Unit)? = null
         var lastOutput = ""
         var savedCommands: List<String> = emptyList()
         var lastCommandStatus = ""
         var lastCommandInput = ""
+        var lastTransferStatus = ""
+        var lastTransferTooltip: String? = null
         var lastHistory: List<String> = emptyList()
         var lastPick: ((String) -> Unit)? = null
 
@@ -445,6 +542,11 @@ class PresenterTest {
 
         override fun setCommandInput(text: String) {
             lastCommandInput = text
+        }
+
+        override fun setTransferStatus(message: String, tooltip: String?) {
+            lastTransferStatus = message
+            lastTransferTooltip = tooltip
         }
 
         override fun showHistoryDialog(history: List<String>, onPick: (String) -> Unit) {

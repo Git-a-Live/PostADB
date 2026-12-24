@@ -20,13 +20,11 @@ import com.intellij.ui.components.JBList
 import com.intellij.ui.components.JBPanel
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.util.ui.JBUI
-import com.intellij.util.ui.UIUtil
 import java.awt.BorderLayout
 import java.awt.Dimension
 import java.awt.GridBagConstraints
 import java.awt.GridBagLayout
 import java.awt.Insets
-import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.StringSelection
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
@@ -39,8 +37,6 @@ import javax.swing.JComponent
 import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.ListSelectionModel
-import javax.swing.TransferHandler
-import javax.swing.TransferHandler.TransferSupport
 import javax.swing.UIManager
 
 /**
@@ -295,38 +291,8 @@ class ApplicationPanel(private val project: Project) : JBPanel<JBPanel<*>>(Borde
         extrasRowsPanel.repaint()
     }
 
-    private fun installFileDrop(field: TextFieldWithHistoryWithBrowseButton) {
-        fun droppedFiles(support: TransferSupport): List<File>? {
-            if (!support.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) return null
-            return runCatching {
-                support.transferable.getTransferData(DataFlavor.javaFileListFlavor) as? List<*>
-            }.getOrNull()?.filterIsInstance<File>()
-        }
-
-        fun isInstallable(file: File): Boolean =
-            file.isFile && file.extension.lowercase(Locale.ROOT) in INSTALL_EXTENSIONS
-
-        val textEditor = field.childComponent.textEditor
-        val handler = object : TransferHandler() {
-            // Only check the flavor here: some platforms refuse to materialize the file list
-            // during drag-over. Extension validation happens strictly in importData.
-            override fun canImport(support: TransferSupport): Boolean =
-                support.isDataFlavorSupported(DataFlavor.javaFileListFlavor)
-
-            override fun importData(support: TransferSupport): Boolean {
-                val file = droppedFiles(support)?.firstOrNull(::isInstallable) ?: return false
-                val path = file.absolutePath
-                UIUtil.invokeLaterIfNeeded {
-                    field.text = path
-                    textEditor.caretPosition = path.length
-                }
-                return true
-            }
-        }
-        // Attach to the inner text field and the surrounding composite so drops land anywhere on the control.
-        textEditor.transferHandler = handler
-        field.transferHandler = handler
-    }
+    private fun isInstallable(file: File): Boolean =
+        file.isFile && file.extension.lowercase(Locale.ROOT) in INSTALL_EXTENSIONS
 
     private fun createInstallSection(): JPanel {
         val panel = JBPanel<JBPanel<*>>(GridBagLayout())
@@ -341,7 +307,7 @@ class ApplicationPanel(private val project: Project) : JBPanel<JBPanel<*>>(Borde
                 .withTitle(MyMessageBundle.message("adb.app.chooseApk"))
             FileChooser.chooseFile(descriptor, project, null)?.let { apkField.text = it.path }
         }
-        installFileDrop(apkField)
+        apkField.installLocalFileDrop(::isInstallable)
 
         panel.add(apkField, GridBagConstraints().apply {
             gridx = 0; gridy = 0

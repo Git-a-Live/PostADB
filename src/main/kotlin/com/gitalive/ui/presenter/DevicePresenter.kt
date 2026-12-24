@@ -2,6 +2,9 @@ package com.gitalive.ui.presenter
 
 import com.gitalive.MyMessageBundle
 import com.gitalive.domain.AdbCommandLine
+import com.gitalive.domain.DeviceDirectoryListing
+import com.gitalive.domain.DeviceDirectoryListingParser
+import com.gitalive.domain.DeviceFileTransfer
 import com.gitalive.services.AdbCommands
 import com.gitalive.services.DeviceRegistry
 import com.gitalive.settings.AdbToolsSettings
@@ -12,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
  * Device tab presenter: built-in quick commands plus the merged shell console
@@ -29,6 +33,8 @@ class DevicePresenter(
     override val log = logger<DevicePresenter>()
     private var attached = false
     private var commandJob: Job? = null
+    private var pushJob: Job? = null
+    private val directoryListingJobs = mutableListOf<Job>()
 
     fun attach() {
         if (attached) return
@@ -40,6 +46,9 @@ class DevicePresenter(
         view.onCommandDelete = { command -> deleteCommand(command) }
         view.onCommandHistory = { showHistory() }
         view.onCommandCompletionQuery = { query -> queryCommands(query) }
+        view.onPushFile = { localPath, remoteDir -> pushFile(localPath, remoteDir) }
+        view.onListDirectories = { path, onResult -> listDirectories(path, onResult) }
+        view.onCancelDirectoryListings = { cancelDirectoryListings() }
         view.setCustomCommands(settings.getCustomCommands())
     }
 
@@ -54,6 +63,9 @@ class DevicePresenter(
         view.onCommandDelete = null
         view.onCommandHistory = null
         view.onCommandCompletionQuery = null
+        view.onPushFile = null
+        view.onListDirectories = null
+        view.onCancelDirectoryListings = null
     }
 
     private fun runQuickCommand(command: String) {
@@ -123,4 +135,89 @@ class DevicePresenter(
             .distinct()
             .filter { query.isBlank() || it.contains(query, ignoreCase = true) }
             .take(AdbToolsSettings.MAX_CUSTOM_COMMAND_HISTORY)
+
+    private fun pushFile(rawLocalPath: String, rawRemoteDir: String) {
+        val localPath = rawLocalPath.trim()
+        if (localPath.isEmpty()) {
+            view.setTransferStatus(MyMessageBundle.message("adb.device.pushSelectFirst"), null)
+            return
+        }
+        val localFile = File(localPath)
+        if (!localFile.isFile) {
+            view.setTransferStatus(MyMessageBundle.message("adb.device.pushNoFile", localPath), null)
+            return
+        }
+        val device = devices.getCurrentDevice() ?: run {
+            view.setTransferStatus(MyMessageBundle.message("adb.status.noDevice"), null)
+            return
+        }
+        val remoteTarget = DeviceFileTransfer.remoteTarget(rawRemoteDir, localFile.name)
+        pushJob?.cancel()
+        view.setTransferStatus(
+            MyMessageBundle.message("adb.device.pushPushing", localFile.name, remoteTarget),
+            null
+        )
+        pushJob = launchSafely(
+            "push file",
+            onError = {
+                view.setTransferStatus(
+                    MyMessageBundle.message("adb.device.pushFailed", it.message.orEmpty()),
+                    null
+                )
+            },
+        ) {
+            val output = withContext(ioDispatcher) {
+                adb.pushFile(device, localPath, remoteTarget)
+            }.trim()
+            if (isPushFailure(output)) {
+                view.setTransferStatus(
+                    MyMessageBundle.message(
+                        "adb.device.pushFailed",
+                        output.ifEmpty { MyMessageBundle.message("adb.status.noOutput") }
+                    ),
+                    output.ifEmpty { null }
+                )
+            } else {
+                view.setTransferStatus(
+                    MyMessageBundle.message("adb.device.pushComplete", remoteTarget),
+                    output.ifEmpty { null }
+                )
+            }
+        }
+    }
+
+    private fun listDirectories(rawPath: String, onResult: (DeviceDirectoryListing) -> Unit) {
+        val path = DeviceDirectoryListingParser.normalize(rawPath)
+        val device = devices.getCurrentDevice() ?: run {
+            onResult(DeviceDirectoryListing(error = MyMessageBundle.message("adb.status.noDevice")))
+            return
+        }
+        val job = launchSafely(
+            "list device directories",
+            onError = { onResult(DeviceDirectoryListing(error = it.message.orEmpty())) },
+        ) {
+            val output = withContext(ioDispatcher) {
+                adb.executeShell(device, DeviceDirectoryListingParser.listCommand(path))
+            }
+            onResult(DeviceDirectoryListingParser.parse(output))
+        }
+        synchronized(directoryListingJobs) { directoryListingJobs += job }
+        job.invokeOnCompletion {
+            synchronized(directoryListingJobs) { directoryListingJobs.remove(job) }
+        }
+    }
+
+    private fun cancelDirectoryListings() {
+        val jobs = synchronized(directoryListingJobs) {
+            directoryListingJobs.toList().also { directoryListingJobs.clear() }
+        }
+        jobs.forEach { it.cancel() }
+    }
+
+    private fun isPushFailure(output: String): Boolean =
+        output.startsWith("ERROR:") ||
+            output.contains("error:", ignoreCase = true) ||
+            output.contains("failed", ignoreCase = true) ||
+            output.contains("No such file", ignoreCase = true) ||
+            output.contains("Permission denied", ignoreCase = true)
 }

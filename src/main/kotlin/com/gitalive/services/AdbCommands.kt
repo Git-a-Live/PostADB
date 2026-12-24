@@ -15,5 +15,6 @@ interface AdbCommands {
     suspend fun reboot(device: DeviceInfo): String
     suspend fun installApk(device: DeviceInfo, apkPath: String): String
     suspend fun installMultipleApks(device: DeviceInfo, apkPaths: List<String>): String
+    suspend fun pushFile(device: DeviceInfo, localPath: String, remotePath: String): String
     suspend fun runRawAdb(device: DeviceInfo, args: List<String>): String
 }
