@@ -1,6 +1,7 @@
 package com.gitalive.services
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -59,12 +60,10 @@ object AdbProcessRunner {
                 process.waitFor(timeoutSeconds, TimeUnit.SECONDS)
             }
         } catch (e: CancellationException) {
-            process.destroyForcibly()
-            reader.cancel()
+            abort(process, reader)
             throw e
         } catch (e: InterruptedException) {
-            process.destroyForcibly()
-            reader.cancel()
+            abort(process, reader)
             throw e
         }
         if (!finished) {
@@ -75,9 +74,20 @@ object AdbProcessRunner {
         }
         val output = withTimeoutOrNull(READER_JOIN_TIMEOUT_MS) { reader.await() }
         if (output == null) {
-            reader.cancel()
+            abort(process, reader)
         }
         Result(output?.first.orEmpty(), !finished, output?.second ?: false)
+    }
+
+    /**
+     * Tears down a process whose output is no longer needed. The reader thread may be blocked in
+     * `input.read` on a pipe that never receives EOF, so the stream is closed after the process is
+     * killed to release it instead of letting the coroutineScope wait on the child job.
+     */
+    private fun abort(process: Process, reader: Deferred<Pair<String, Boolean>>) {
+        process.destroyForcibly()
+        runCatching { process.inputStream.close() }
+        reader.cancel()
     }
 
     private fun readOutput(process: Process, maxOutputChars: Int): Pair<String, Boolean> {
@@ -106,5 +116,4 @@ object AdbProcessRunner {
         } catch (_: IOException) {
             "" to false
         }
-    }
-}
+    }}
