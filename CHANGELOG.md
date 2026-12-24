@@ -15,24 +15,54 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   settings.
 - External language pack import: UTF-8 `.properties` files stored under the IDE configuration
   directory (`adbToolsWithGUI/languages/`) overlay the built-in bundle and appear in the language
-  selector without rebuilding the plugin.
+  selector without rebuilding the plugin. Imported templates are validated with `MessageFormat`
+  before being saved.
 - Language template export from settings, producing a UTF-8 configuration file for the current
   system language (or English) to use as a starting point for translations.
 - Installation support for split APK archives: `.apkm` and `.apks` files are unpacked to a
   temporary directory and installed with `adb install-multiple -r`; bundletool APK sets and `.aab`
   bundles are detected and reported with actionable guidance.
-- Device tab custom commands console: multi-line scrollable input accepting shell commands or full
-  `adb` commands (with quote-aware tokenization), live completion from command history and saved
-  commands while typing, persisted command history, and saved command buttons with delete actions.
+- **Commands** tab: a Custom Commands console (multi-line scrollable input accepting shell commands
+  or full `adb` commands with quote-aware tokenization, live completion from command history and
+  saved commands, persisted history, saved command buttons with delete actions), a structured
+  deeplink builder and a structured Monkey stress-test builder (package, event count, seed,
+  throttle, verbosity, ignore-crashes/ignore-timeouts flags, extra options and Stop/Copy/History).
+- Device tab file transfer: push local files (file chooser or drag and drop) to a device path with
+  a device directory tree picker and a device explorer launcher.
+- Device tab quick actions for temporary root (`adb root`) and making the filesystem writable
+  (`adb remount`), plus status feedback for quick commands.
+- Settings for Monkey default debug flags (ignore crashes / ignore timeouts) and Monkey history
+  limit; the Monkey panel reflects the configured defaults.
 - Button overflow tooltips: the full label is shown on hover only when the button text is clipped by
   its width.
+- D-pad and system key buttons, manual key event input with KEYCODE completion loaded from the
+  installed Android SDK, and text input with persisted history on the Device tab.
 
 ### Changed
 
-- The structured deeplink builder moved from the Device tab to the Remote tab; the Device tab now
-  hosts the Custom Commands console.
-- The shell command field and custom command section were merged into a single Custom Commands
-  section with the output console.
+- The Remote tab was renamed to **Commands** and is ordered Application, Commands, Device; the
+  Commands tab hosts deeplink, Monkey and custom command sections in that order.
+- Key events and text input moved from the Remote tab to the Device tab.
+- Split APK installation, package actions and Intent sending are available on the Application tab
+  with the same workflows as before.
+- Device quick commands and other ADB operations now report failure output (non-zero exit codes,
+  timeouts, `Failure [` uninstall results) instead of succeeding silently.
+- Long-running operations use dedicated timeouts (install/push 300 s, Monkey 600 s).
+
+### Fixed
+
+- Plugin classes are compiled for Java 21 so the plugin loads on the minimum supported Android
+  Studio 2025.3 (JBR 21) instead of failing with `UnsupportedClassVersionError`.
+- Captured ADB process output is capped at 1 MiB with a truncation notice to prevent unbounded
+  memory growth from commands such as `adb shell logcat`.
+- Cancelling or timing out an ADB operation kills the process tree and closes the reader stream so
+  the serialized ADB queue cannot stall.
+- `CancellationException` is propagated instead of being converted into `ERROR:` output.
+- Tooltips use standard Swing HTML instead of the 262-only `com.intellij.ide.setToolTipText`
+  extension so the plugin compiles and verifies on Android Studio 253.
+- An empty KEYCODE catalog (no Android SDK platform installed yet) is no longer cached, so
+  completion recovers once the SDK becomes available.
+- Tool window refresh and settings page creation/apply are guarded against exceptions with logging.
 
 ## [1.2026.1224] - 2026-12-24
 
