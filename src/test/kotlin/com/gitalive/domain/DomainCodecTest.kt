@@ -142,4 +142,49 @@ class DomainCodecTest {
         )
         assertEquals(listOf("a\"b", "c"), CommandTokenizer.tokenize("\"a\\\"b\" c"))
     }
+
+    @Test
+    fun monkeyBuildAndParseRoundTrip() {
+        val fields = MonkeyFields(
+            packageName = "com.example.app",
+            eventCount = "500",
+            seed = "42",
+            throttle = "100",
+            verbosity = 2,
+            ignoreCrashes = true,
+            ignoreTimeouts = true,
+            options = "--pct-touch 60 --ignore-security-exceptions"
+        )
+
+        val command = MonkeyCommandCodec.build(fields)
+        assertEquals(
+            "monkey -p com.example.app -s 42 --throttle 100 -v -v " +
+                "--ignore-crashes --ignore-timeouts --pct-touch 60 --ignore-security-exceptions 500",
+            command
+        )
+        assertEquals(fields, MonkeyCommandCodec.parse(command))
+    }
+
+    @Test
+    fun monkeyBuildWithDefaultsAndEmptyEventCount() {
+        assertTrue(MonkeyCommandCodec.isEmpty(MonkeyFields(packageName = "com.example.app")))
+        assertEquals(
+            "monkey -p com.example.app -v 500",
+            MonkeyCommandCodec.build(MonkeyFields(packageName = "com.example.app", eventCount = "500"))
+        )
+        assertEquals(
+            "monkey 1000",
+            MonkeyCommandCodec.build(MonkeyFields(eventCount = "1000", verbosity = 0))
+        )
+    }
+
+    @Test
+    fun monkeyFailedOutputDetection() {
+        assertTrue(MonkeyCommandCodec.isFailedOutput(""))
+        assertTrue(MonkeyCommandCodec.isFailedOutput("** Monkey aborted due to error."))
+        assertTrue(MonkeyCommandCodec.isFailedOutput("Error: device not found"))
+        org.junit.Assert.assertFalse(
+            MonkeyCommandCodec.isFailedOutput("Events injected: 500\n** Monkey finished")
+        )
+    }
 }

@@ -5,9 +5,10 @@ import com.gitalive.domain.AdbCommandLine
 import com.gitalive.domain.DeviceDirectoryListing
 import com.gitalive.domain.DeviceDirectoryListingParser
 import com.gitalive.domain.DeviceFileTransfer
+import com.gitalive.model.KeyEventItem
 import com.gitalive.services.AdbCommands
 import com.gitalive.services.DeviceRegistry
-import com.gitalive.settings.AdbToolsSettings
+import com.gitalive.services.InputHistoryState
 import com.gitalive.ui.view.DeviceView
 import com.intellij.openapi.diagnostic.logger
 import kotlinx.coroutines.CoroutineDispatcher
@@ -18,21 +19,26 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * Device tab presenter: built-in quick commands plus the merged shell console
- * that executes shell or full adb commands, with persisted history and saved commands.
+ * Device tab presenter: built-in quick commands, file transfer, and key event / text input
+ * with persisted text history and key catalog completion.
  */
 class DevicePresenter(
     private val view: DeviceView,
     private val devices: DeviceRegistry,
     private val adb: AdbCommands,
-    private val settings: AdbToolsSettings,
+    private val history: InputHistoryState,
+    private val loadKeyEvents: () -> List<KeyEventItem>,
     scope: CoroutineScope,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : BasePresenter(scope, ioDispatcher) {
 
+    companion object {
+        private const val KEYCODE_PREFIX = "KEYCODE_"
+    }
+
     override val log = logger<DevicePresenter>()
+    private var keyEvents: List<KeyEventItem> = emptyList()
     private var attached = false
-    private var commandJob: Job? = null
     private var pushJob: Job? = null
     private val directoryListingJobs = mutableListOf<Job>()
 
@@ -41,15 +47,22 @@ class DevicePresenter(
         attached = true
         view.onQuickCommand = { command -> runQuickCommand(command) }
         view.onReboot = { rebootDevice() }
-        view.onCommandRun = { command -> runCommand(command) }
-        view.onCommandSave = { command -> saveCommand(command) }
-        view.onCommandDelete = { command -> deleteCommand(command) }
-        view.onCommandHistory = { showHistory() }
-        view.onCommandCompletionQuery = { query -> queryCommands(query) }
         view.onPushFile = { localPath, remoteDir -> pushFile(localPath, remoteDir) }
         view.onListDirectories = { path, onResult -> listDirectories(path, onResult) }
         view.onCancelDirectoryListings = { cancelDirectoryListings() }
-        view.setCustomCommands(settings.getCustomCommands())
+        view.onKeyClick = { keyCode -> sendKey(keyCode.toString()) }
+        view.onManualKeySend = { text ->
+            val key = text.trim()
+            if (key.isNotEmpty()) {
+                sendKey(resolveKeyCode(key))
+            }
+        }
+        view.onTextSend = { raw -> sendText(raw) }
+        view.onKeyCompletionQuery = { query ->
+            keyEvents.map { it.label }.filter { it.contains(query.trim(), ignoreCase = true) }
+        }
+        view.showHistory(history.getRecords())
+        loadKeyEventCatalog()
     }
 
     override fun detach() {
@@ -58,20 +71,24 @@ class DevicePresenter(
         attached = false
         view.onQuickCommand = null
         view.onReboot = null
-        view.onCommandRun = null
-        view.onCommandSave = null
-        view.onCommandDelete = null
-        view.onCommandHistory = null
-        view.onCommandCompletionQuery = null
         view.onPushFile = null
         view.onListDirectories = null
         view.onCancelDirectoryListings = null
+        view.onKeyClick = null
+        view.onManualKeySend = null
+        view.onTextSend = null
+        view.onKeyCompletionQuery = null
     }
 
     private fun runQuickCommand(command: String) {
         val device = devices.getCurrentDevice() ?: return
         launchSafely("run device command") {
-            withContext(ioDispatcher) { adb.executeShell(device, command) }
+            withContext(ioDispatcher) {
+                when (val parsed = AdbCommandLine.parse(command)) {
+                    is AdbCommandLine.Command.Shell -> adb.executeShell(device, parsed.command)
+                    is AdbCommandLine.Command.RawAdb -> adb.runRawAdb(device, parsed.args)
+                }
+            }
         }
     }
 
@@ -82,59 +99,44 @@ class DevicePresenter(
         }
     }
 
-    private fun runCommand(rawCommand: String) {
-        val command = rawCommand.trim()
-        if (command.isEmpty()) return
-        val device = devices.getCurrentDevice() ?: run {
-            view.setOutput(MyMessageBundle.message("adb.status.noDevice"))
-            return
-        }
-        settings.addCustomCommandHistory(command)
-        commandJob?.cancel()
-        val prompt = "$ $command\n"
-        view.setOutput(prompt)
-        commandJob = launchSafely(
-            "run command",
-            onError = {
-                view.setOutput(prompt + MyMessageBundle.message("adb.status.shellError", it.message.orEmpty()))
-            },
-        ) {
-            val output = withContext(ioDispatcher) {
-                when (val parsed = AdbCommandLine.parse(command)) {
-                    is AdbCommandLine.Command.Shell -> adb.executeShell(device, parsed.command)
-                    is AdbCommandLine.Command.RawAdb -> adb.runRawAdb(device, parsed.args)
-                }
-            }
-            view.setOutput(
-                prompt + output.trim().ifEmpty { MyMessageBundle.message("adb.status.shellNoOutput") }
-            )
+    private fun loadKeyEventCatalog() {
+        launchSafely("load key event catalog") {
+            keyEvents = withContext(ioDispatcher) { loadKeyEvents() }
         }
     }
 
-    private fun saveCommand(rawCommand: String) {
-        val command = rawCommand.trim()
-        if (command.isEmpty()) return
-        settings.addCustomCommand(command)
-        view.setCustomCommands(settings.getCustomCommands())
-        view.setCommandStatus(MyMessageBundle.message("adb.device.customSaved", command))
+    /**
+     * Resolves completion labels (`KEYCODE_HOME (3)`), Android key names (`KEYCODE_HOME` / `HOME`)
+     * and raw numeric codes to the value passed to `input keyevent`.
+     */
+    private fun resolveKeyCode(input: String): String {
+        if (input.toIntOrNull() != null) return input
+        val matched = keyEvents.firstOrNull { it.label.equals(input, ignoreCase = true) }
+            ?: keyEvents.firstOrNull { it.name.equals(input, ignoreCase = true) }
+            ?: keyEvents.firstOrNull { it.name.equals(KEYCODE_PREFIX + input, ignoreCase = true) }
+        return matched?.code?.toString() ?: input
     }
 
-    private fun deleteCommand(command: String) {
-        settings.removeCustomCommand(command)
-        view.setCustomCommands(settings.getCustomCommands())
-    }
-
-    private fun showHistory() {
-        view.showHistoryDialog(settings.getCustomCommandHistory()) { command ->
-            view.setCommandInput(command)
+    private fun sendKey(key: String) {
+        val device = devices.getCurrentDevice() ?: return
+        launchSafely("send key event") {
+            withContext(ioDispatcher) { adb.sendKeyEvent(device, key) }
         }
     }
 
-    private fun queryCommands(query: String): List<String> =
-        (settings.getCustomCommandHistory() + settings.getCustomCommands())
-            .distinct()
-            .filter { query.isBlank() || it.contains(query, ignoreCase = true) }
-            .take(AdbToolsSettings.MAX_CUSTOM_COMMAND_HISTORY)
+    private fun sendText(raw: String) {
+        val text = raw.trim()
+        if (text.isEmpty()) return
+        val device = devices.getCurrentDevice() ?: return
+
+        history.addRecord(text)
+        view.showHistory(history.getRecords())
+        view.clearTextInput()
+
+        launchSafely("send text") {
+            withContext(ioDispatcher) { adb.sendText(device, text) }
+        }
+    }
 
     private fun pushFile(rawLocalPath: String, rawRemoteDir: String) {
         val localPath = rawLocalPath.trim()

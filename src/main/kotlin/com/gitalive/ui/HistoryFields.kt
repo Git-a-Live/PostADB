@@ -32,6 +32,11 @@ internal object HistoryFields {
         const val DEEPLINK_QUERY = "adbTools.history.deeplink.query"
         const val DEVICE_PUSH_FILE = "adbTools.history.device.push.file"
         const val CONNECT_IP = "adbTools.history.connect.ip"
+        const val MONKEY_PACKAGE = "adbTools.history.monkey.package"
+        const val MONKEY_COUNT = "adbTools.history.monkey.count"
+        const val MONKEY_SEED = "adbTools.history.monkey.seed"
+        const val MONKEY_THROTTLE = "adbTools.history.monkey.throttle"
+        const val MONKEY_OPTIONS = "adbTools.history.monkey.options"
 
         fun intentExtraKey(index: Int): String = "adbTools.history.intent.extraKey.$index"
         fun intentExtraValue(index: Int): String = "adbTools.history.intent.extraValue.$index"

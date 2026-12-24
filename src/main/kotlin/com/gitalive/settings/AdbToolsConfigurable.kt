@@ -13,6 +13,7 @@ import com.intellij.openapi.options.SearchableConfigurable
 import com.intellij.openapi.project.ProjectManager
 import com.intellij.openapi.ui.ComboBox
 import com.intellij.ui.JBIntSpinner
+import com.intellij.ui.components.JBCheckBox
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBPanel
 import com.intellij.util.ui.FormBuilder
@@ -42,6 +43,9 @@ class AdbToolsConfigurable : SearchableConfigurable {
 
     private var intentSpinner: JBIntSpinner? = null
     private var deeplinkSpinner: JBIntSpinner? = null
+    private var monkeySpinner: JBIntSpinner? = null
+    private var monkeyDefaultCrashesCheck: JBCheckBox? = null
+    private var monkeyDefaultTimeoutsCheck: JBCheckBox? = null
     private var languageCombo: ComboBox<LanguageEntry>? = null
     private var importStatusLabel: JBLabel? = null
 
@@ -63,6 +67,24 @@ class AdbToolsConfigurable : SearchableConfigurable {
             AdbToolsSettings.MAX_HISTORY
         )
         deeplinkSpinner = deeplink
+        val monkey = JBIntSpinner(
+            settings.maxMonkeyHistory,
+            AdbToolsSettings.MIN_HISTORY,
+            AdbToolsSettings.MAX_HISTORY
+        )
+        monkeySpinner = monkey
+        val defaultCrashes = JBCheckBox(MyMessageBundle.message("adb.monkey.ignoreCrashes")).apply {
+            isSelected = settings.monkeyDefaultIgnoreCrashes
+        }
+        val defaultTimeouts = JBCheckBox(MyMessageBundle.message("adb.monkey.ignoreTimeouts")).apply {
+            isSelected = settings.monkeyDefaultIgnoreTimeouts
+        }
+        monkeyDefaultCrashesCheck = defaultCrashes
+        monkeyDefaultTimeoutsCheck = defaultTimeouts
+        val monkeyFlagsRow = JBPanel<JBPanel<*>>(FlowLayout(FlowLayout.LEFT, CONTROL_GAP, 0)).apply {
+            add(defaultCrashes)
+            add(defaultTimeouts)
+        }
         val language = ComboBox(languageOptions().toTypedArray())
         language.selectedItem = languageOptions().firstOrNull { it.code == settings.languageCode }
         languageCombo = language
@@ -106,6 +128,11 @@ class AdbToolsConfigurable : SearchableConfigurable {
             .addVerticalGap(JBUI.scale(CONTROL_GAP))
             .addLabeledComponent(MyMessageBundle.message("adb.settings.maxDeeplinkRecords"), deeplink)
             .addComponentToRightColumn(hintLabel(hint))
+            .addVerticalGap(JBUI.scale(CONTROL_GAP))
+            .addLabeledComponent(MyMessageBundle.message("adb.settings.maxMonkeyRecords"), monkey)
+            .addComponentToRightColumn(hintLabel(hint))
+            .addVerticalGap(JBUI.scale(CONTROL_GAP))
+            .addLabeledComponent(MyMessageBundle.message("adb.settings.monkeyDefaults"), monkeyFlagsRow)
             .addVerticalGap(JBUI.scale(CONTROL_GAP))
             .addLabeledComponent(MyMessageBundle.message("adb.settings.language"), languageRow)
             .addComponentToRightColumn(hintLabel(MyMessageBundle.message("adb.settings.languageHint")))
@@ -169,6 +196,9 @@ class AdbToolsConfigurable : SearchableConfigurable {
         val settings = AdbToolsSettings.getInstance()
         return intentSpinner?.number != settings.maxIntentHistory ||
             deeplinkSpinner?.number != settings.maxDeeplinkHistory ||
+            monkeySpinner?.number != settings.maxMonkeyHistory ||
+            monkeyDefaultCrashesCheck?.isSelected != settings.monkeyDefaultIgnoreCrashes ||
+            monkeyDefaultTimeoutsCheck?.isSelected != settings.monkeyDefaultIgnoreTimeouts ||
             (languageCombo?.selectedItem as? LanguageEntry)?.code != settings.languageCode
     }
 
@@ -176,18 +206,27 @@ class AdbToolsConfigurable : SearchableConfigurable {
         val settings = AdbToolsSettings.getInstance()
         intentSpinner?.let { settings.setMaxIntentHistory(it.number) }
         deeplinkSpinner?.let { settings.setMaxDeeplinkHistory(it.number) }
+        monkeySpinner?.let { settings.setMaxMonkeyHistory(it.number) }
+        var rebuild = settings.monkeyDefaultIgnoreCrashes != monkeyDefaultCrashesCheck?.isSelected ||
+            settings.monkeyDefaultIgnoreTimeouts != monkeyDefaultTimeoutsCheck?.isSelected
+        monkeyDefaultCrashesCheck?.let { settings.setMonkeyDefaultIgnoreCrashes(it.isSelected) }
+        monkeyDefaultTimeoutsCheck?.let { settings.setMonkeyDefaultIgnoreTimeouts(it.isSelected) }
         val selected = (languageCombo?.selectedItem as? LanguageEntry)?.code
         if (selected != null && selected != settings.languageCode) {
             settings.setLanguage(selected)
             MyMessageBundle.refresh()
-            refreshToolWindow()
+            rebuild = true
         }
+        if (rebuild) refreshToolWindow()
     }
 
     override fun reset() {
         val settings = AdbToolsSettings.getInstance()
         intentSpinner?.number = settings.maxIntentHistory
         deeplinkSpinner?.number = settings.maxDeeplinkHistory
+        monkeySpinner?.number = settings.maxMonkeyHistory
+        monkeyDefaultCrashesCheck?.isSelected = settings.monkeyDefaultIgnoreCrashes
+        monkeyDefaultTimeoutsCheck?.isSelected = settings.monkeyDefaultIgnoreTimeouts
         val options = languageOptions()
         languageCombo?.selectedItem = options.firstOrNull { it.code == settings.languageCode }
     }
@@ -195,6 +234,9 @@ class AdbToolsConfigurable : SearchableConfigurable {
     override fun disposeUIResources() {
         intentSpinner = null
         deeplinkSpinner = null
+        monkeySpinner = null
+        monkeyDefaultCrashesCheck = null
+        monkeyDefaultTimeoutsCheck = null
         languageCombo = null
         importStatusLabel = null
     }

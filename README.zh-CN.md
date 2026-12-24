@@ -7,14 +7,15 @@ ADBToolsWithGUI 为 Android Studio 提供可视化的 ADB 控制面板。无需�
 ## 功能
 
 - **设备选择栏**：列出当前可见的 ADB 设备，随设备轮询保持当前选择同步，并支持通过 **Connect by IP** 进行无线调试连接。
-- **遥控（Remote）标签页**：
+- **命令（Commands）标签页**：
+  - 结构化 Deeplink 构建器（Action、Scheme、Host、Path、Query），支持启动、复制与历史记录。
+  - 结构化 Monkey 压测构建器（包名、事件数、随机种子、事件间隔、详细级别、忽略崩溃/超时开关与附加选项），支持运行、停止、复制与历史记录。
+  - **自定义命令（Custom Commands）**控制台：多行可滚动输入框，既接受普通 Shell 命令（`dumpsys battery`），也接受完整 adb 命令（`adb install -r "C:/builds/app x.apk"`、`adb push`、`adb shell ...`）。输入时自动匹配命令历史与已保存命令作为补全项。**保存**将命令固定为按钮，**历史**打开持久化的命令历史，**运行**在当前选中设备上执行并在控制台区域输出结果。已保存命令以可点击按钮展示，并提供删除控件。
+- **设备（Device）标签页**：
+  - 快捷命令：熄屏、唤醒、顺时针/逆时针旋转、日间/夜间模式、Wi-Fi 与移动数据开关、布局边界显示、重启、获取临时 Root 与设置文件系统可写。
   - 方向键与系统按键（返回、主页、菜单、音量-、删除、音量+）。
   - 手动按键输入框，支持基于已安装 Android SDK 的 `KEYCODE_*` 常量补全。选中补全项会替换输入框内容；输入支持补全标签（`KEYCODE_BACK (4)`）、完整名称（`KEYCODE_BACK`）、简称（`BACK`）或数字键码（`4`）。
   - 文本输入与发送，带持久化历史下拉。
-  - 结构化 Deeplink 构建器（Action、Scheme、Host、Path、Query），支持启动、复制与历史记录。
-- **设备（Device）标签页**：
-  - 快捷命令：熄屏、唤醒、顺时针/逆时针旋转、日间/夜间模式、Wi-Fi 与移动数据开关、布局边界显示与重启。
-  - **自定义命令（Custom Commands）**控制台：多行可滚动输入框，既接受普通 Shell 命令（`dumpsys battery`），也接受完整 adb 命令（`adb install -r "C:/builds/app x.apk"`、`adb push`、`adb shell ...`）。输入时自动匹配命令历史与已保存命令作为补全项。**保存**将命令固定为按钮，**历史**打开持久化的命令历史，**运行**在当前选中设备上执行并在控制台区域输出结果。已保存命令以可点击按钮展示，并提供删除控件。
 - **应用（Application）标签页**：
   - 通过文件选择器或拖放安装 `.apk`、`.apkm` 与 `.apks` 文件。单个 APK 使用 `adb install -r`；`.apkm`/`.apks` 归档先解压到临时目录，再通过 `adb install-multiple -r` 安装，随后自动清理。可识别 bundletool APK 集（含 `toc.pb`）并提示使用 `bundletool install-apks` 安装。可识别 `.aab` 文件并明确提示无法直接安装，需先转换为 APK 集。
   - 第三方包列表（`pm list packages -3`）与包操作：启动、强行停止、清除数据与卸载。
@@ -48,9 +49,9 @@ ADBToolsWithGUI 为 Android Studio 提供可视化的 ADB 控制面板。无需�
 1. 在 Android Studio 右侧打开 **ADB Tools** 工具窗口。
 2. 在顶部选择设备，或点击 **Connect by IP** 输入形如 `192.168.1.100:5555` 的地址。
 3. 选择标签页：
-   - **Remote**：点击按键按钮，输入键码或键名后点击 **发送**，发送文本，或构建并启动 Deeplink。
-   - **Device**：运行快捷命令，或在**自定义命令**中输入 Shell 或完整 adb 命令，保存复用、查看历史，并在控制台区域查看输出。
-   - **Application**：安装 APK/APKM/APKS、加载包列表、执行包操作，或编写并发送 Intent。使用**历史**可回填之前的命令，使用**复制**可将其放入剪贴板。
+   - **应用（Application）**：安装 APK/APKM/APKS、加载包列表、执行包操作，或编写并发送 Intent。使用**历史**可回填之前的命令，使用**复制**可将其放入剪贴板。
+   - **命令（Commands）**：在**自定义命令**中输入 Shell 或完整 adb 命令，保存复用、查看历史，并在控制台区域查看输出；构建并启动 Deeplink；构建并运行 Monkey 压测。
+   - **设备（Device）**：运行快捷命令、点击按键按钮、发送文本或传输文件。
 4. 手动输入的值保存在各字段的下拉历史中，并按各自上限截断。
 
 ## 从源码构建

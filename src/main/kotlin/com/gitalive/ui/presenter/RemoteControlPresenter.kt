@@ -1,12 +1,13 @@
 package com.gitalive.ui.presenter
 
 import com.gitalive.MyMessageBundle
+import com.gitalive.domain.AdbCommandLine
 import com.gitalive.domain.DeeplinkCommandCodec
 import com.gitalive.domain.DeeplinkFields
-import com.gitalive.model.KeyEventItem
+import com.gitalive.domain.MonkeyCommandCodec
+import com.gitalive.domain.MonkeyFields
 import com.gitalive.services.AdbCommands
 import com.gitalive.services.DeviceRegistry
-import com.gitalive.services.InputHistoryState
 import com.gitalive.settings.AdbToolsSettings
 import com.gitalive.ui.view.RemoteView
 import com.intellij.openapi.diagnostic.logger
@@ -17,100 +18,59 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 
 /**
- * Remote control presenter: key event / text dispatch, key catalog completion,
- * input history and deeplink builder/history.
+ * Remote control presenter: deeplink builder/history, Monkey stress-test builder/history,
+ * and the custom command console (shell execution, saved commands, history and completion).
  */
 class RemoteControlPresenter(
     private val view: RemoteView,
     private val devices: DeviceRegistry,
     private val adb: AdbCommands,
-    private val history: InputHistoryState,
     private val settings: AdbToolsSettings,
-    private val loadKeyEvents: () -> List<KeyEventItem>,
     scope: CoroutineScope,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : BasePresenter(scope, ioDispatcher) {
 
-    companion object {
-        private const val KEYCODE_PREFIX = "KEYCODE_"
-    }
-
     override val log = logger<RemoteControlPresenter>()
-    private var keyEvents: List<KeyEventItem> = emptyList()
     private var attached = false
     private var deeplinkJob: Job? = null
+    private var monkeyJob: Job? = null
+    private var commandJob: Job? = null
 
     fun attach() {
         if (attached) return
         attached = true
-        view.onKeyClick = { keyCode -> sendKey(keyCode.toString()) }
-        view.onManualKeySend = { text ->
-            val key = text.trim()
-            if (key.isNotEmpty()) {
-                sendKey(resolveKeyCode(key))
-            }
-        }
-        view.onTextSend = { raw -> sendText(raw) }
-        view.onKeyCompletionQuery = { query ->
-            keyEvents.map { it.label }.filter { it.contains(query.trim(), ignoreCase = true) }
-        }
         view.onDeeplinkGo = { fields -> launchDeeplink(fields) }
         view.onDeeplinkCopy = { fields -> copyDeeplink(fields) }
         view.onDeeplinkHistory = { showDeeplinkHistory() }
-        view.showHistory(history.getRecords())
-        loadKeyEventCatalog()
+        view.onMonkeyRun = { fields -> runMonkey(fields) }
+        view.onMonkeyStop = { stopMonkey() }
+        view.onMonkeyCopy = { fields -> copyMonkey(fields) }
+        view.onMonkeyHistory = { showMonkeyHistory() }
+        view.onCommandRun = { command -> runCommand(command) }
+        view.onCommandSave = { command -> saveCommand(command) }
+        view.onCommandDelete = { command -> deleteCommand(command) }
+        view.onCommandHistory = { showCommandHistory() }
+        view.onCommandCompletionQuery = { query -> queryCommands(query) }
+        view.setMonkeyDefaultFlags(settings.monkeyDefaultIgnoreCrashes, settings.monkeyDefaultIgnoreTimeouts)
+        view.setCustomCommands(settings.getCustomCommands())
     }
 
     override fun detach() {
         cancelPending()
         if (!attached) return
         attached = false
-        view.onKeyClick = null
-        view.onManualKeySend = null
-        view.onTextSend = null
-        view.onKeyCompletionQuery = null
         view.onDeeplinkGo = null
         view.onDeeplinkCopy = null
         view.onDeeplinkHistory = null
-    }
-
-    private fun loadKeyEventCatalog() {
-        launchSafely("load key event catalog") {
-            keyEvents = withContext(ioDispatcher) { loadKeyEvents() }
-        }
-    }
-
-    /**
-     * Resolves completion labels (`KEYCODE_HOME (3)`), Android key names (`KEYCODE_HOME` / `HOME`)
-     * and raw numeric codes to the value passed to `input keyevent`.
-     */
-    private fun resolveKeyCode(input: String): String {
-        if (input.toIntOrNull() != null) return input
-        val matched = keyEvents.firstOrNull { it.label.equals(input, ignoreCase = true) }
-            ?: keyEvents.firstOrNull { it.name.equals(input, ignoreCase = true) }
-            ?: keyEvents.firstOrNull { it.name.equals(KEYCODE_PREFIX + input, ignoreCase = true) }
-        return matched?.code?.toString() ?: input
-    }
-
-    private fun sendKey(key: String) {
-        val device = devices.getCurrentDevice() ?: return
-        launchSafely("send key event") {
-            withContext(ioDispatcher) { adb.sendKeyEvent(device, key) }
-        }
-    }
-
-    private fun sendText(raw: String) {
-        val text = raw.trim()
-        if (text.isEmpty()) return
-        val device = devices.getCurrentDevice() ?: return
-
-        history.addRecord(text)
-        view.showHistory(history.getRecords())
-        view.clearTextInput()
-
-        launchSafely("send text") {
-            withContext(ioDispatcher) { adb.sendText(device, text) }
-        }
+        view.onMonkeyRun = null
+        view.onMonkeyStop = null
+        view.onMonkeyCopy = null
+        view.onMonkeyHistory = null
+        view.onCommandRun = null
+        view.onCommandSave = null
+        view.onCommandDelete = null
+        view.onCommandHistory = null
+        view.onCommandCompletionQuery = null
     }
 
     private fun launchDeeplink(fields: DeeplinkFields) {
@@ -161,4 +121,128 @@ class RemoteControlPresenter(
             view.setDeeplinkFields(DeeplinkCommandCodec.parse(command))
         }
     }
+
+    private fun runMonkey(fields: MonkeyFields) {
+        if (MonkeyCommandCodec.isEmpty(fields)) {
+            view.setMonkeyStatus(MyMessageBundle.message("adb.monkey.nothingToRun"), null)
+            return
+        }
+        val command = MonkeyCommandCodec.build(fields)
+        val device = devices.getCurrentDevice() ?: run {
+            view.setMonkeyStatus(MyMessageBundle.message("adb.status.noDevice"), null)
+            return
+        }
+        settings.addMonkeyHistory(command)
+        monkeyJob?.cancel()
+        view.setMonkeyStatus(MyMessageBundle.message("adb.monkey.running"), command)
+        monkeyJob = launchSafely(
+            "run monkey",
+            onError = {
+                view.setMonkeyStatus(
+                    MyMessageBundle.message("adb.status.failed", it.message.orEmpty()),
+                    null
+                )
+            },
+        ) {
+            val output = withContext(ioDispatcher) { adb.executeShell(device, command) }
+            val summary = output.lineSequence().map { it.trim() }.lastOrNull { it.isNotEmpty() }
+                ?: MyMessageBundle.message("adb.status.noOutput")
+            val failed = MonkeyCommandCodec.isFailedOutput(output)
+            view.setMonkeyStatus(
+                if (failed) MyMessageBundle.message("adb.status.failed", summary)
+                else MyMessageBundle.message("adb.monkey.finished"),
+                output
+            )
+        }
+    }
+
+    private fun stopMonkey() {
+        val device = devices.getCurrentDevice() ?: run {
+            view.setMonkeyStatus(MyMessageBundle.message("adb.status.noDevice"), null)
+            return
+        }
+        monkeyJob?.cancel()
+        launchSafely(
+            "stop monkey",
+            onError = {
+                view.setMonkeyStatus(
+                    MyMessageBundle.message("adb.status.failed", it.message.orEmpty()),
+                    null
+                )
+            },
+        ) {
+            val output = withContext(ioDispatcher) { adb.executeShell(device, MonkeyCommandCodec.STOP_COMMAND) }
+            view.setMonkeyStatus(MyMessageBundle.message("adb.monkey.stopped"), output)
+        }
+    }
+
+    private fun copyMonkey(fields: MonkeyFields) {
+        if (MonkeyCommandCodec.isEmpty(fields)) {
+            view.setMonkeyStatus(MyMessageBundle.message("adb.status.nothingToCopy"), null)
+            return
+        }
+        val command = MonkeyCommandCodec.build(fields)
+        view.copyToClipboard(command)
+        view.setMonkeyStatus(MyMessageBundle.message("adb.status.copied"), command)
+    }
+
+    private fun showMonkeyHistory() {
+        view.showMonkeyHistory(settings.getMonkeyHistory()) { command ->
+            view.setMonkeyFields(MonkeyCommandCodec.parse(command))
+        }
+    }
+
+    private fun runCommand(rawCommand: String) {
+        val command = rawCommand.trim()
+        if (command.isEmpty()) return
+        val device = devices.getCurrentDevice() ?: run {
+            view.setOutput(MyMessageBundle.message("adb.status.noDevice"))
+            return
+        }
+        settings.addCustomCommandHistory(command)
+        commandJob?.cancel()
+        val prompt = "$ $command\n"
+        view.setOutput(prompt)
+        commandJob = launchSafely(
+            "run command",
+            onError = {
+                view.setOutput(prompt + MyMessageBundle.message("adb.status.shellError", it.message.orEmpty()))
+            },
+        ) {
+            val output = withContext(ioDispatcher) {
+                when (val parsed = AdbCommandLine.parse(command)) {
+                    is AdbCommandLine.Command.Shell -> adb.executeShell(device, parsed.command)
+                    is AdbCommandLine.Command.RawAdb -> adb.runRawAdb(device, parsed.args)
+                }
+            }
+            view.setOutput(
+                prompt + output.trim().ifEmpty { MyMessageBundle.message("adb.status.shellNoOutput") }
+            )
+        }
+    }
+
+    private fun saveCommand(rawCommand: String) {
+        val command = rawCommand.trim()
+        if (command.isEmpty()) return
+        settings.addCustomCommand(command)
+        view.setCustomCommands(settings.getCustomCommands())
+        view.setCommandStatus(MyMessageBundle.message("adb.device.customSaved", command))
+    }
+
+    private fun deleteCommand(command: String) {
+        settings.removeCustomCommand(command)
+        view.setCustomCommands(settings.getCustomCommands())
+    }
+
+    private fun showCommandHistory() {
+        view.showCommandHistory(settings.getCustomCommandHistory()) { command ->
+            view.setCommandInput(command)
+        }
+    }
+
+    private fun queryCommands(query: String): List<String> =
+        (settings.getCustomCommandHistory() + settings.getCustomCommands())
+            .distinct()
+            .filter { query.isBlank() || it.contains(query, ignoreCase = true) }
+            .take(AdbToolsSettings.MAX_CUSTOM_COMMAND_HISTORY)
 }

@@ -11,23 +11,25 @@ IDE or typing raw commands in a terminal.
 
 - **Device selection bar**: lists visible ADB devices, keeps the current selection in sync with
   device polling and supports wireless debugging through **Connect by IP**.
-- **Remote tab**:
-  - D-pad and system key buttons (Back, Home, Menu, Volume-, Del, Volume+).
-  - Manual key event field with completion for Android `KEYCODE_*` constants loaded from the
-    installed Android SDK. Selected entries replace the field content, and the input accepts a
-    completion label (`KEYCODE_BACK (4)`), a full name (`KEYCODE_BACK`), a short name (`BACK`) or a
-    numeric key code (`4`).
-  - Text input with send action and persisted history dropdown.
+- **Commands tab**:
   - Structured deeplink builder (Action, Scheme, Host, Path, Query) with Go, Copy and History.
-- **Device tab**:
-  - Quick commands: screen off, wake, rotate clockwise/counter-clockwise, day/night mode, Wi-Fi and
-    mobile data toggles, layout bounds and reboot.
+  - Structured Monkey stress-test builder (package, event count, seed, throttle, verbosity,
+    ignore-crashes/timeouts flags and extra options) with Run, Stop, Copy and History.
   - **Custom Commands** console: a multi-line, scrollable input that accepts either a plain shell
     command (`dumpsys battery`) or a full adb command (`adb install -r "C:/builds/app x.apk"`,
     `adb push`, `adb shell ...`). While typing, matching entries from command history and saved
     commands are offered as completion. **Save** pins the command as a button, **History** opens the
     persisted command history, **Run** executes on the selected device and prints the output in the
     console area. Saved commands are shown as clickable buttons with a delete control.
+- **Device tab**:
+  - Quick commands: screen off, wake, rotate clockwise/counter-clockwise, day/night mode, Wi-Fi and
+    mobile data toggles, layout bounds, reboot, temporary root and filesystem remount.
+  - D-pad and system key buttons (Back, Home, Menu, Volume-, Del, Volume+).
+  - Manual key event field with completion for Android `KEYCODE_*` constants loaded from the
+    installed Android SDK. Selected entries replace the field content, and the input accepts a
+    completion label (`KEYCODE_BACK (4)`), a full name (`KEYCODE_BACK`), a short name (`BACK`) or a
+    numeric key code (`4`).
+  - Text input with send action and persisted history dropdown.
 - **Application tab**:
   - Installation through a file chooser or drag and drop for `.apk`, `.apkm` and `.apks` files.
     Single APKs are installed with `adb install -r`; `.apkm`/`.apks` archives are unpacked to a
@@ -83,13 +85,13 @@ archive locally (see [Building from source](#building-from-source)) and install 
 2. Select a device in the top bar, or click **Connect by IP** and enter an address such as
    `192.168.1.100:5555`.
 3. Choose a tab:
-   - **Remote**: tap key buttons, type a key code or name and press **Send**, send text, or build
-     and launch a deeplink.
-   - **Device**: run quick commands, or type a shell or full adb command in **Custom Commands**,
-     save it for reuse, browse history, and read the output in the console area.
    - **Application**: install an APK/APKM/APKS, load packages, run package actions, or compose and
      send an intent. Use **History** to reload a previous command and **Copy** to place it on the
      clipboard.
+   - **Commands**: type a shell or full adb command in **Custom Commands**, save it for reuse,
+     browse history, and read the output in the console area; build and launch a deeplink; build and
+     run Monkey stress tests.
+   - **Device**: run quick commands, tap key buttons, send text, or transfer files.
 4. Manually entered values are stored in per-field dropdown histories and truncated to their
    history limits.
 

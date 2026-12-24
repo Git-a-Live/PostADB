@@ -3,6 +3,8 @@ package com.gitalive.ui
 import com.gitalive.MyMessageBundle
 import com.gitalive.domain.DeeplinkCommandCodec
 import com.gitalive.domain.DeeplinkFields
+import com.gitalive.domain.MonkeyCommandCodec
+import com.gitalive.domain.MonkeyFields
 import com.gitalive.model.KeyCodes
 import com.gitalive.ui.view.RemoteView
 import com.intellij.ide.setToolTipText
@@ -13,38 +15,44 @@ import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.ComboBox
 import com.intellij.openapi.util.text.HtmlChunk
-import com.intellij.ui.components.JBTextField
+import com.intellij.ui.components.JBCheckBox
+import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.components.JBPanel
 import com.intellij.util.TextFieldCompletionProvider
 import com.intellij.util.textCompletion.TextFieldWithCompletion
 import com.intellij.util.ui.JBUI
 import java.awt.BorderLayout
 import java.awt.Dimension
+import java.awt.Font
 import java.awt.GridBagConstraints
+import java.awt.FlowLayout
 import java.awt.GridBagLayout
 import java.awt.datatransfer.StringSelection
-import javax.swing.DefaultComboBoxModel
 import javax.swing.JComponent
 import javax.swing.JLabel
 import javax.swing.JPanel
-import javax.swing.plaf.basic.BasicComboBoxEditor
+import javax.swing.JTextArea
 
 /**
- * Remote control view: common key events with manual key event and text sending,
- * plus a structured deeplink builder (action / scheme / host / path / query).
+ * Remote control view: a structured deeplink builder (action / scheme / host / path / query),
+ * a structured Monkey stress-test builder, and the custom command console.
  */
 class RemoteControlPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLayout()), RemoteView {
 
-    override var onKeyClick: ((Int) -> Unit)? = null
-    override var onManualKeySend: ((String) -> Unit)? = null
-    override var onTextSend: ((String) -> Unit)? = null
-    override var onKeyCompletionQuery: ((String) -> List<String>)? = null
     override var onDeeplinkGo: ((DeeplinkFields) -> Unit)? = null
     override var onDeeplinkCopy: ((DeeplinkFields) -> Unit)? = null
     override var onDeeplinkHistory: (() -> Unit)? = null
+    override var onMonkeyRun: ((MonkeyFields) -> Unit)? = null
+    override var onMonkeyStop: (() -> Unit)? = null
+    override var onMonkeyCopy: ((MonkeyFields) -> Unit)? = null
+    override var onMonkeyHistory: (() -> Unit)? = null
+    override var onCommandRun: ((String) -> Unit)? = null
+    override var onCommandSave: ((String) -> Unit)? = null
+    override var onCommandDelete: ((String) -> Unit)? = null
+    override var onCommandHistory: (() -> Unit)? = null
+    override var onCommandCompletionQuery: ((String) -> List<String>)? = null
 
     private val content = ScrollableContentPanel()
-    private val inputCombo = ComboBox<String>(DefaultComboBoxModel())
     private val actionField = HistoryFields.stored(
         HistoryFields.Keys.DEEPLINK_ACTION,
         "adb.deeplink.actionHint"
@@ -70,7 +78,33 @@ class RemoteControlPanel(private val project: Project) : JBPanel<JBPanel<*>>(Bor
         columns = 14
     )
     private val deeplinkStatusLabel = JLabel(" ")
-    private val keyField = TextFieldWithCompletion(
+    private val monkeyPackageField = HistoryFields.stored(
+        HistoryFields.Keys.MONKEY_PACKAGE,
+        "adb.monkey.packageHint"
+    )
+    private val monkeyCountField = HistoryFields.stored(
+        HistoryFields.Keys.MONKEY_COUNT,
+        "adb.monkey.countHint"
+    ).apply { text = MonkeyCommandCodec.DEFAULT_EVENT_COUNT }
+    private val monkeySeedField = HistoryFields.stored(
+        HistoryFields.Keys.MONKEY_SEED,
+        "adb.monkey.seedHint"
+    )
+    private val monkeyThrottleField = HistoryFields.stored(
+        HistoryFields.Keys.MONKEY_THROTTLE,
+        "adb.monkey.throttleHint"
+    )
+    private val monkeyVerbosityCombo = ComboBox(arrayOf("0", "1", "2", "3")).apply {
+        selectedIndex = 1
+    }
+    private val monkeyIgnoreCrashesCheck = JBCheckBox(MyMessageBundle.message("adb.monkey.ignoreCrashes"))
+    private val monkeyIgnoreTimeoutsCheck = JBCheckBox(MyMessageBundle.message("adb.monkey.ignoreTimeouts"))
+    private val monkeyOptionsField = HistoryFields.stored(
+        HistoryFields.Keys.MONKEY_OPTIONS,
+        "adb.monkey.optionsHint"
+    )
+    private val monkeyStatusLabel = JLabel(" ")
+    private val commandField = TextFieldWithCompletion(
         project,
         object : TextFieldCompletionProvider(true) {
             override fun addCompletionVariants(
@@ -78,18 +112,17 @@ class RemoteControlPanel(private val project: Project) : JBPanel<JBPanel<*>>(Bor
             ) {
                 val query = text.trim()
                 val allMatcher = result.withPrefixMatcher(PlainPrefixMatcher(""))
-                onKeyCompletionQuery?.invoke(query).orEmpty()
-                    .forEach { variant ->
-                        allMatcher.addElement(
-                            LookupElementBuilder.create(variant).withInsertHandler { context, item ->
-                                val replacement = item.lookupString
-                                val document = context.document
-                                document.replaceString(0, document.textLength, replacement)
-                                context.editor.caretModel.moveToOffset(replacement.length)
-                                context.commitDocument()
-                            }
-                        )
-                    }
+                onCommandCompletionQuery?.invoke(query).orEmpty().forEach { variant ->
+                    allMatcher.addElement(
+                        LookupElementBuilder.create(variant).withInsertHandler { context, item ->
+                            val replacement = item.lookupString
+                            val document = context.document
+                            document.replaceString(0, document.textLength, replacement)
+                            context.editor.caretModel.moveToOffset(replacement.length)
+                            context.commitDocument()
+                        }
+                    )
+                }
             }
 
             override fun applyPrefixMatcher(
@@ -97,17 +130,15 @@ class RemoteControlPanel(private val project: Project) : JBPanel<JBPanel<*>>(Bor
             ): CompletionResultSet = result.withPrefixMatcher(PlainPrefixMatcher(""))
         },
         "",
-        true,
+        false,
         true,
         false
     )
-
-    private class HintComboBoxEditor : BasicComboBoxEditor() {
-        override fun createEditorComponent(): JBTextField = JBTextField()
-    }
+    private val customCommandsPanel = JBPanel<JBPanel<*>>(GridBagLayout())
+    private val commandStatusLabel = JLabel(" ")
+    private val shellOutputArea = JTextArea(4, 20)
 
     init {
-        keyField.setPlaceholder(MyMessageBundle.message("adb.remote.keyHint"))
         val gbc = GridBagConstraints().apply {
             gridx = 0
             fill = GridBagConstraints.HORIZONTAL
@@ -119,20 +150,10 @@ class RemoteControlPanel(private val project: Project) : JBPanel<JBPanel<*>>(Bor
                 PanelStyle.SECTION_PADDING
             )
         }
-        content.add(createKeyEventsSection(), gbc.apply { gridy = 0 })
-        content.add(createTextSection(), gbc.apply { gridy = 1 })
-        content.add(createDeeplinkSection(), gbc.apply { gridy = 2 })
+        content.add(createDeeplinkSection(), gbc.apply { gridy = 0 })
+        content.add(createMonkeySection(), gbc.apply { gridy = 1 })
+        content.add(createCommandSection(), gbc.apply { gridy = 2 })
         add(createVerticalScroll(content), BorderLayout.CENTER)
-    }
-
-    override fun showHistory(records: List<String>) {
-        val model = DefaultComboBoxModel<String>()
-        records.forEach { model.addElement(it) }
-        inputCombo.model = model
-    }
-
-    override fun clearTextInput() {
-        inputCombo.editor.item = ""
     }
 
     override fun setDeeplinkStatus(message: String, tooltip: String?) {
@@ -162,6 +183,79 @@ class RemoteControlPanel(private val project: Project) : JBPanel<JBPanel<*>>(Bor
         ).show()
     }
 
+    override fun showCommandHistory(history: List<String>, onPick: (String) -> Unit) {
+        CommandHistoryDialog(
+            project,
+            MyMessageBundle.message("adb.device.customHistoryTitle"),
+            MyMessageBundle.message("adb.device.customHistoryEmpty"),
+            history,
+            onPick
+        ).show()
+    }
+
+    override fun setCustomCommands(commands: List<String>) {
+        customCommandsPanel.removeAll()
+        if (commands.isEmpty()) {
+            customCommandsPanel.add(JLabel(MyMessageBundle.message("adb.device.customEmpty")).apply {
+                font = JBUI.Fonts.smallFont()
+                foreground = JBUI.CurrentTheme.ContextHelp.FOREGROUND
+            }, GridBagConstraints().apply {
+                gridx = 0
+                gridy = 0
+                anchor = GridBagConstraints.WEST
+            })
+        } else {
+            commands.forEachIndexed { index, command ->
+                customCommandsPanel.add(createCustomCommandCell(command), GridBagConstraints().apply {
+                    gridx = index % 2
+                    gridy = index / 2
+                    anchor = GridBagConstraints.WEST
+                    fill = GridBagConstraints.NONE
+                    insets = JBUI.insets(PanelStyle.CONTROL_GAP, 0, PanelStyle.CONTROL_GAP, JBUI.scale(6))
+                })
+            }
+        }
+        customCommandsPanel.revalidate()
+        customCommandsPanel.repaint()
+    }
+
+    override fun setCommandStatus(message: String) {
+        commandStatusLabel.text = message
+    }
+
+    override fun setCommandInput(text: String) {
+        commandField.text = text
+    }
+
+    override fun setOutput(text: String) {
+        shellOutputArea.text = text
+        shellOutputArea.caretPosition = 0
+    }
+
+    private fun createCustomCommandCell(command: String): JPanel {
+        val cell = JBPanel<JBPanel<*>>(GridBagLayout())
+        val runBtn = AccentButton(command)
+        runBtn.preferredSize = Dimension(JBUI.scale(180), JBUI.scale(32))
+        runBtn.addActionListener { onCommandRun?.invoke(command) }
+        cell.add(runBtn, GridBagConstraints().apply {
+            gridx = 0
+            gridy = 0
+            fill = GridBagConstraints.NONE
+            insets = JBUI.insetsRight(JBUI.scale(4))
+        })
+        val deleteBtn = AccentButton("\u00D7")
+        deleteBtn.preferredSize = Dimension(JBUI.scale(28), JBUI.scale(32))
+        deleteBtn.toolTipText = MyMessageBundle.message("adb.device.customDeleteTooltip")
+        deleteBtn.addActionListener { onCommandDelete?.invoke(command) }
+        cell.add(deleteBtn, GridBagConstraints().apply {
+            gridx = 1
+            gridy = 0
+            fill = GridBagConstraints.NONE
+            insets = JBUI.emptyInsets()
+        })
+        return cell
+    }
+
     private fun recordDeeplinkHistory() {
         HistoryFields.record(actionField)
         HistoryFields.record(schemeField)
@@ -178,55 +272,154 @@ class RemoteControlPanel(private val project: Project) : JBPanel<JBPanel<*>>(Bor
         query = queryField.text
     )
 
-    private fun createKeyEventsSection(): JPanel {
-        val section = JBPanel<JBPanel<*>>(GridBagLayout())
-        section.border = PanelStyle.sectionBorder(MyMessageBundle.message("adb.remote.keyEvents"))
-
-        val body = JBPanel<JBPanel<*>>(GridBagLayout())
-        val bodyGbc = GridBagConstraints().apply {
-            gridx = 0
-            fill = GridBagConstraints.NONE
-            anchor = GridBagConstraints.WEST
-            insets = JBUI.insetsBottom(PanelStyle.BLOCK_GAP)
-        }
-        body.add(createDpad(), bodyGbc.apply { gridy = 0 })
-        body.add(createSystemKeys(), bodyGbc.apply { gridy = 1; insets = JBUI.emptyInsets() })
-
-        val gbc = GridBagConstraints().apply {
-            gridx = 0
-            fill = GridBagConstraints.HORIZONTAL
-            weightx = 1.0
-            insets = JBUI.insets(
-                PanelStyle.SECTION_PADDING,
-                PanelStyle.SECTION_PADDING,
-                PanelStyle.SECTION_PADDING,
-                PanelStyle.SECTION_PADDING
-            )
-        }
-        section.add(body, gbc.apply { gridy = 0 })
-        section.add(createManualKeyRow(), gbc.apply { gridy = 1 })
-        return section
+    override fun setMonkeyStatus(message: String, tooltip: String?) {
+        monkeyStatusLabel.text = message
+        monkeyStatusLabel.setToolTipText(tooltip?.let { HtmlChunk.text(it) })
     }
 
-    private fun createTextSection(): JPanel {
+    override fun setMonkeyDefaultFlags(ignoreCrashes: Boolean, ignoreTimeouts: Boolean) {
+        monkeyIgnoreCrashesCheck.isSelected = ignoreCrashes
+        monkeyIgnoreTimeoutsCheck.isSelected = ignoreTimeouts
+    }
+
+    override fun setMonkeyFields(fields: MonkeyFields) {
+        monkeyPackageField.text = fields.packageName
+        monkeyCountField.text = fields.eventCount
+        monkeySeedField.text = fields.seed
+        monkeyThrottleField.text = fields.throttle
+        monkeyVerbosityCombo.selectedIndex = fields.verbosity.coerceIn(0, MonkeyCommandCodec.MAX_VERBOSITY)
+        monkeyIgnoreCrashesCheck.isSelected = fields.ignoreCrashes
+        monkeyIgnoreTimeoutsCheck.isSelected = fields.ignoreTimeouts
+        monkeyOptionsField.text = fields.options
+    }
+
+    override fun showMonkeyHistory(history: List<String>, onPick: (String) -> Unit) {
+        CommandHistoryDialog(
+            project,
+            MyMessageBundle.message("adb.monkey.historyTitle"),
+            MyMessageBundle.message("adb.monkey.historyEmpty"),
+            history,
+            onPick
+        ).show()
+    }
+
+    private fun recordMonkeyHistory() {
+        HistoryFields.record(monkeyPackageField)
+        HistoryFields.record(monkeyCountField)
+        HistoryFields.record(monkeySeedField)
+        HistoryFields.record(monkeyThrottleField)
+        HistoryFields.record(monkeyOptionsField)
+    }
+
+    private fun currentMonkeyFields() = MonkeyFields(
+        packageName = monkeyPackageField.text.trim(),
+        eventCount = monkeyCountField.text.trim(),
+        seed = monkeySeedField.text.trim(),
+        throttle = monkeyThrottleField.text.trim(),
+        verbosity = monkeyVerbosityCombo.selectedIndex.coerceIn(0, MonkeyCommandCodec.MAX_VERBOSITY),
+        ignoreCrashes = monkeyIgnoreCrashesCheck.isSelected,
+        ignoreTimeouts = monkeyIgnoreTimeoutsCheck.isSelected,
+        options = monkeyOptionsField.text.trim(),
+    )
+
+    private fun createCommandSection(): JPanel {
         val section = JBPanel<JBPanel<*>>(GridBagLayout())
-        section.border = PanelStyle.sectionBorder(MyMessageBundle.message("adb.remote.textTitle"))
+        section.border = PanelStyle.sectionBorder(MyMessageBundle.message("adb.device.shellTitle"))
+        val body = JBPanel<JBPanel<*>>(GridBagLayout())
 
-        val row = JBPanel<JBPanel<*>>(BorderLayout(JBUI.scale(6), 0))
-        row.add(PanelStyle.leftLabel(MyMessageBundle.message("adb.text.label")), BorderLayout.WEST)
+        commandField.setPlaceholder(MyMessageBundle.message("adb.device.customHint"))
+        val inputScroll = JBScrollPane(commandField)
+        inputScroll.preferredSize = Dimension(JBUI.scale(300), JBUI.scale(96))
+        body.add(inputScroll, GridBagConstraints().apply {
+            gridx = 0
+            gridy = 0
+            gridwidth = 2
+            fill = GridBagConstraints.HORIZONTAL
+            weightx = 1.0
+            insets = JBUI.insets(PanelStyle.CONTROL_GAP, 0, 0, 0)
+        })
 
-        val textEditor = HintComboBoxEditor()
-        (textEditor.editorComponent as? JBTextField)?.emptyText?.text =
-            MyMessageBundle.message("adb.remote.textHint")
-        inputCombo.setEditor(textEditor)
-        inputCombo.isEditable = true
-        row.add(inputCombo, BorderLayout.CENTER)
+        val runBtn = PrimaryButton(MyMessageBundle.message("adb.device.shellRun"))
+        runBtn.addActionListener { onCommandRun?.invoke(commandField.text) }
+        val accentHeight = (runBtn.preferredSize.height - 2 * PrimaryButton.outlineInsetPx())
+            .coerceAtLeast(JBUI.scale(16))
+        val saveBtn = AccentButton(MyMessageBundle.message("adb.device.customSave"))
+        saveBtn.applyWrapContentSize(accentHeight)
+        saveBtn.addActionListener { onCommandSave?.invoke(commandField.text) }
+        val historyBtn = AccentButton(MyMessageBundle.message("adb.device.customHistory"))
+        historyBtn.applyWrapContentSize(accentHeight)
+        historyBtn.addActionListener { onCommandHistory?.invoke() }
 
-        val sendBtn = PrimaryButton(MyMessageBundle.message("adb.text.send"))
-        sendBtn.addActionListener { onTextSend?.invoke(inputCombo.editor.item?.toString() ?: "") }
-        row.add(sendBtn, BorderLayout.EAST)
+        val buttonGap = JBUI.scale(6)
+        val accentToPrimaryGap = (buttonGap - PrimaryButton.outlineInsetPx()).coerceAtLeast(JBUI.scale(2))
+        val actions = JBPanel<JBPanel<*>>(GridBagLayout())
+        actions.add(saveBtn, GridBagConstraints().apply {
+            gridx = 0
+            gridy = 0
+            fill = GridBagConstraints.NONE
+            weightx = 0.0
+            insets = JBUI.insetsRight(buttonGap)
+        })
+        actions.add(historyBtn, GridBagConstraints().apply {
+            gridx = 1
+            gridy = 0
+            fill = GridBagConstraints.NONE
+            weightx = 0.0
+            insets = JBUI.insetsRight(accentToPrimaryGap)
+        })
+        actions.add(runBtn, GridBagConstraints().apply {
+            gridx = 2
+            gridy = 0
+            fill = GridBagConstraints.NONE
+            weightx = 0.0
+            insets = JBUI.emptyInsets()
+        })
+        body.add(actions, GridBagConstraints().apply {
+            gridx = 0
+            gridy = 1
+            gridwidth = 2
+            fill = GridBagConstraints.NONE
+            anchor = GridBagConstraints.EAST
+            weightx = 0.0
+            insets = JBUI.insets(PanelStyle.ROW_GAP, 0, 0, 0)
+        })
 
-        section.add(row, GridBagConstraints().apply {
+        body.add(customCommandsPanel, GridBagConstraints().apply {
+            gridx = 0
+            gridy = 2
+            gridwidth = 2
+            fill = GridBagConstraints.HORIZONTAL
+            weightx = 1.0
+            insets = JBUI.insets(PanelStyle.ROW_GAP, 0, 0, 0)
+        })
+
+        commandStatusLabel.font = JBUI.Fonts.smallFont()
+        body.add(commandStatusLabel, GridBagConstraints().apply {
+            gridx = 0
+            gridy = 3
+            gridwidth = 2
+            anchor = GridBagConstraints.WEST
+            fill = GridBagConstraints.NONE
+            insets = JBUI.insets(PanelStyle.ROW_GAP, 0, 0, 0)
+        })
+
+        shellOutputArea.isEditable = false
+        shellOutputArea.lineWrap = true
+        shellOutputArea.wrapStyleWord = false
+        shellOutputArea.font = Font(Font.MONOSPACED, Font.PLAIN, JBUI.Fonts.label().size)
+        val outputScroll = JBScrollPane(shellOutputArea)
+        outputScroll.preferredSize = Dimension(JBUI.scale(300), JBUI.scale(220))
+        body.add(outputScroll, GridBagConstraints().apply {
+            gridx = 0
+            gridy = 4
+            gridwidth = 2
+            fill = GridBagConstraints.BOTH
+            weightx = 1.0
+            weighty = 1.0
+            insets = JBUI.insets(PanelStyle.ROW_GAP, 0, 0, 0)
+        })
+
+        section.add(body, GridBagConstraints().apply {
             gridx = 0
             gridy = 0
             fill = GridBagConstraints.HORIZONTAL
@@ -354,57 +547,132 @@ class RemoteControlPanel(private val project: Project) : JBPanel<JBPanel<*>>(Bor
         return section
     }
 
-    private fun createDpad(): JPanel {
-        val panel = JBPanel<JBPanel<*>>(GridBagLayout())
-        val gbc = GridBagConstraints()
-        addKey(panel, gbc, "▲", KeyCodes.DPAD_UP, 1, 0)
-        addKey(panel, gbc, "◀", KeyCodes.DPAD_LEFT, 0, 1)
-        addKey(panel, gbc, MyMessageBundle.message("adb.key.ok"), KeyCodes.DPAD_CENTER, 1, 1)
-        addKey(panel, gbc, "▶", KeyCodes.DPAD_RIGHT, 2, 1)
-        addKey(panel, gbc, "▼", KeyCodes.DPAD_DOWN, 1, 2)
-        return panel
-    }
+    private fun createMonkeySection(): JPanel {
+        val section = JBPanel<JBPanel<*>>(GridBagLayout())
+        section.border = PanelStyle.sectionBorder(MyMessageBundle.message("adb.monkey.title"))
+        val body = JBPanel<JBPanel<*>>(GridBagLayout())
 
-    private fun createSystemKeys(): JPanel {
-        val panel = JBPanel<JBPanel<*>>(GridBagLayout())
-        val gbc = GridBagConstraints()
-        addKey(panel, gbc, MyMessageBundle.message("adb.key.back"), KeyCodes.BACK, 0, 0)
-        addKey(panel, gbc, MyMessageBundle.message("adb.key.home"), KeyCodes.HOME, 1, 0)
-        addKey(panel, gbc, MyMessageBundle.message("adb.key.menu"), KeyCodes.MENU, 2, 0)
-        addKey(panel, gbc, MyMessageBundle.message("adb.key.volDown"), KeyCodes.VOLUME_DOWN, 0, 1)
-        addKey(panel, gbc, MyMessageBundle.message("adb.key.del"), KeyCodes.DEL, 1, 1)
-        addKey(panel, gbc, MyMessageBundle.message("adb.key.volUp"), KeyCodes.VOLUME_UP, 2, 1)
-        return panel
-    }
+        fun label(text: String, y: Int) {
+            body.add(PanelStyle.leftLabel(text), GridBagConstraints().apply {
+                gridx = 0; gridy = y; gridwidth = 1
+                anchor = GridBagConstraints.WEST
+                insets = JBUI.insets(
+                    PanelStyle.CONTROL_GAP,
+                    0,
+                    PanelStyle.SECTION_PADDING,
+                    PanelStyle.CONTROL_GAP
+                )
+            })
+        }
+        fun field(f: JComponent, y: Int) {
+            body.add(f, GridBagConstraints().apply {
+                gridx = 1; gridy = y; gridwidth = 1
+                fill = GridBagConstraints.HORIZONTAL
+                weightx = 1.0
+                insets = JBUI.insets(
+                    PanelStyle.CONTROL_GAP,
+                    PanelStyle.CONTROL_GAP,
+                    PanelStyle.SECTION_PADDING,
+                    0
+                )
+            })
+        }
 
-    private fun createManualKeyRow(): JPanel {
-        val row = JBPanel<JBPanel<*>>(BorderLayout(JBUI.scale(6), 0))
-        row.add(PanelStyle.leftLabel(MyMessageBundle.message("adb.remote.keyLabel")), BorderLayout.WEST)
-        val height = JBUI.CurrentTheme.ComboBox.minimumSize().height + JBUI.scale(6)
-        keyField.preferredSize = Dimension(JBUI.scale(200), height)
-        row.add(keyField, BorderLayout.CENTER)
-        val sendBtn = PrimaryButton(MyMessageBundle.message("adb.remote.keySend"))
-        sendBtn.addActionListener { onManualKeySend?.invoke(keyField.text) }
-        row.add(sendBtn, BorderLayout.EAST)
-        return row
-    }
+        var rowIndex = 0
+        label(MyMessageBundle.message("adb.monkey.packageLabel"), rowIndex); field(monkeyPackageField, rowIndex++)
+        label(MyMessageBundle.message("adb.monkey.countLabel"), rowIndex); field(monkeyCountField, rowIndex++)
+        label(MyMessageBundle.message("adb.monkey.seedLabel"), rowIndex); field(monkeySeedField, rowIndex++)
+        label(MyMessageBundle.message("adb.monkey.throttleLabel"), rowIndex); field(monkeyThrottleField, rowIndex++)
+        label(MyMessageBundle.message("adb.monkey.verbosityLabel"), rowIndex); field(monkeyVerbosityCombo, rowIndex++)
+        label(MyMessageBundle.message("adb.monkey.flagsLabel"), rowIndex)
+        val flagsRow = JBPanel<JBPanel<*>>(FlowLayout(FlowLayout.LEFT, JBUI.scale(12), 0)).apply {
+            add(monkeyIgnoreCrashesCheck)
+            add(monkeyIgnoreTimeoutsCheck)
+        }
+        field(flagsRow, rowIndex++)
+        label(MyMessageBundle.message("adb.monkey.optionsLabel"), rowIndex); field(monkeyOptionsField, rowIndex++)
 
-    private fun addKey(panel: JPanel, gbc: GridBagConstraints, label: String, keyCode: Int, x: Int, y: Int) {
-        gbc.gridx = x
-        gbc.gridy = y
-        gbc.fill = GridBagConstraints.BOTH
-        gbc.weightx = 0.0
-        gbc.weighty = 1.0
-        gbc.insets = JBUI.insets(
-            PanelStyle.CONTROL_GAP,
-            PanelStyle.CONTROL_GAP,
-            PanelStyle.CONTROL_GAP,
-            PanelStyle.CONTROL_GAP
-        )
-        val btn = AccentButton(label)
-        btn.preferredSize = Dimension(JBUI.scale(72), JBUI.scale(32))
-        btn.maximumSize = Dimension(JBUI.scale(72), JBUI.scale(32))
-        btn.addActionListener { onKeyClick?.invoke(keyCode) }
-        panel.add(btn, gbc)
+        val runBtn = PrimaryButton(MyMessageBundle.message("adb.monkey.run"))
+        runBtn.addActionListener {
+            recordMonkeyHistory()
+            onMonkeyRun?.invoke(currentMonkeyFields())
+        }
+        val accentHeight = (runBtn.preferredSize.height - 2 * PrimaryButton.outlineInsetPx())
+            .coerceAtLeast(JBUI.scale(16))
+        val copyBtn = AccentButton(MyMessageBundle.message("adb.monkey.copy"))
+        copyBtn.applyWrapContentSize(accentHeight)
+        copyBtn.addActionListener {
+            recordMonkeyHistory()
+            onMonkeyCopy?.invoke(currentMonkeyFields())
+        }
+        val historyBtn = AccentButton(MyMessageBundle.message("adb.monkey.history"))
+        historyBtn.applyWrapContentSize(accentHeight)
+        historyBtn.addActionListener { onMonkeyHistory?.invoke() }
+        val stopBtn = AccentButton(MyMessageBundle.message("adb.monkey.stop"))
+        stopBtn.applyWrapContentSize(accentHeight)
+        stopBtn.addActionListener { onMonkeyStop?.invoke() }
+
+        val buttonGap = JBUI.scale(6)
+        val accentToPrimaryGap = (buttonGap - PrimaryButton.outlineInsetPx()).coerceAtLeast(JBUI.scale(2))
+        val actionsRow = JBPanel<JBPanel<*>>(GridBagLayout())
+        actionsRow.add(copyBtn, GridBagConstraints().apply {
+            gridx = 0; gridy = 0
+            fill = GridBagConstraints.NONE
+            weightx = 0.0
+            insets = JBUI.insetsRight(buttonGap)
+        })
+        actionsRow.add(historyBtn, GridBagConstraints().apply {
+            gridx = 1; gridy = 0
+            fill = GridBagConstraints.NONE
+            weightx = 0.0
+            insets = JBUI.insetsRight(buttonGap)
+        })
+        actionsRow.add(stopBtn, GridBagConstraints().apply {
+            gridx = 2; gridy = 0
+            fill = GridBagConstraints.NONE
+            weightx = 0.0
+            insets = JBUI.insetsRight(accentToPrimaryGap)
+        })
+        actionsRow.add(runBtn, GridBagConstraints().apply {
+            gridx = 3; gridy = 0
+            fill = GridBagConstraints.NONE
+            weightx = 0.0
+            insets = JBUI.emptyInsets()
+        })
+        body.add(actionsRow, GridBagConstraints().apply {
+            gridx = 1; gridy = rowIndex
+            fill = GridBagConstraints.NONE
+            anchor = GridBagConstraints.EAST
+            weightx = 1.0
+            insets = JBUI.insets(
+                PanelStyle.CONTROL_GAP,
+                PanelStyle.CONTROL_GAP,
+                PanelStyle.CONTROL_GAP,
+                0
+            )
+        })
+        rowIndex++
+        monkeyStatusLabel.font = JBUI.Fonts.smallFont()
+        body.add(monkeyStatusLabel, GridBagConstraints().apply {
+            gridx = 1; gridy = rowIndex
+            anchor = GridBagConstraints.EAST
+            fill = GridBagConstraints.NONE
+            weightx = 1.0
+            insets = JBUI.insets(PanelStyle.ROW_GAP, PanelStyle.CONTROL_GAP, 0, 0)
+        })
+
+        section.add(body, GridBagConstraints().apply {
+            gridx = 0
+            gridy = 0
+            fill = GridBagConstraints.HORIZONTAL
+            weightx = 1.0
+            insets = JBUI.insets(
+                PanelStyle.SECTION_PADDING,
+                PanelStyle.SECTION_PADDING,
+                PanelStyle.SECTION_PADDING,
+                PanelStyle.SECTION_PADDING
+            )
+        })
+        return section
     }
 }

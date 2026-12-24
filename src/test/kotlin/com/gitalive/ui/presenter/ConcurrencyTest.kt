@@ -6,6 +6,7 @@ import com.gitalive.domain.IntentFields
 import com.gitalive.model.DeviceInfo
 import com.gitalive.services.AdbCommands
 import com.gitalive.services.DeviceRegistry
+import com.gitalive.services.InputHistoryState
 import com.gitalive.settings.AdbToolsSettings
 import com.gitalive.ui.view.ApplicationView
 import com.gitalive.ui.view.DeviceView
@@ -69,10 +70,9 @@ class ConcurrencyTest {
         try {
             val devices = SimpleDeviceRegistry(device).apply { selectDevice(device) }
             val adb = RecordingAdb(expectedCalls = 3)
-            val view = FakeRemoteView()
-            val presenter = RemoteControlPresenter(
-                view, devices, adb, com.gitalive.services.InputHistoryState(), AdbToolsSettings(),
-                { emptyList() }, scope, io
+            val view = FakeDeviceView()
+            val presenter = DevicePresenter(
+                view, devices, adb, InputHistoryState(), { emptyList() }, scope, io
             )
 
             presenter.attach()
@@ -99,8 +99,8 @@ class ConcurrencyTest {
         try {
             val devices = SimpleDeviceRegistry(device).apply { selectDevice(device) }
             val adb = BlockingCommandAdb()
-            val view = FakeDeviceView()
-            val presenter = DevicePresenter(
+            val view = FakeRemoteView()
+            val presenter = RemoteControlPresenter(
                 view, devices, adb, AdbToolsSettings(), scope, io
             )
 
@@ -194,27 +194,17 @@ class ConcurrencyTest {
     private class FakeDeviceView : DeviceView {
         override var onQuickCommand: ((String) -> Unit)? = null
         override var onReboot: (() -> Unit)? = null
-        override var onCommandRun: ((String) -> Unit)? = null
-        override var onCommandSave: ((String) -> Unit)? = null
-        override var onCommandDelete: ((String) -> Unit)? = null
-        override var onCommandHistory: (() -> Unit)? = null
-        override var onCommandCompletionQuery: ((String) -> List<String>)? = null
         override var onPushFile: ((String, String) -> Unit)? = null
         override var onListDirectories: ((String, (DeviceDirectoryListing) -> Unit) -> Unit)? = null
         override var onCancelDirectoryListings: (() -> Unit)? = null
-        val outputs: MutableList<String> = Collections.synchronizedList(mutableListOf())
-        val freshOutput = CountDownLatch(1)
+        override var onKeyClick: ((Int) -> Unit)? = null
+        override var onManualKeySend: ((String) -> Unit)? = null
+        override var onTextSend: ((String) -> Unit)? = null
+        override var onKeyCompletionQuery: ((String) -> List<String>)? = null
 
-        override fun setOutput(text: String) {
-            outputs += text
-            if (text.contains("fresh")) freshOutput.countDown()
-        }
-
-        override fun setCustomCommands(commands: List<String>) = Unit
-        override fun setCommandStatus(message: String) = Unit
-        override fun setCommandInput(text: String) = Unit
         override fun setTransferStatus(message: String, tooltip: String?) = Unit
-        override fun showHistoryDialog(history: List<String>, onPick: (String) -> Unit) = Unit
+        override fun showHistory(records: List<String>) = Unit
+        override fun clearTextInput() = Unit
     }
 
     private class RecordingAdb(private val expectedCalls: Int) : AdbCommands {
@@ -241,19 +231,37 @@ class ConcurrencyTest {
     }
 
     private class FakeRemoteView : RemoteView {
-        override var onKeyClick: ((Int) -> Unit)? = null
-        override var onManualKeySend: ((String) -> Unit)? = null
-        override var onTextSend: ((String) -> Unit)? = null
-        override var onKeyCompletionQuery: ((String) -> List<String>)? = null
         override var onDeeplinkGo: ((com.gitalive.domain.DeeplinkFields) -> Unit)? = null
         override var onDeeplinkCopy: ((com.gitalive.domain.DeeplinkFields) -> Unit)? = null
         override var onDeeplinkHistory: (() -> Unit)? = null
-        override fun showHistory(records: List<String>) = Unit
-        override fun clearTextInput() = Unit
+        override var onMonkeyRun: ((com.gitalive.domain.MonkeyFields) -> Unit)? = null
+        override var onMonkeyStop: (() -> Unit)? = null
+        override var onMonkeyCopy: ((com.gitalive.domain.MonkeyFields) -> Unit)? = null
+        override var onMonkeyHistory: (() -> Unit)? = null
+        override var onCommandRun: ((String) -> Unit)? = null
+        override var onCommandSave: ((String) -> Unit)? = null
+        override var onCommandDelete: ((String) -> Unit)? = null
+        override var onCommandHistory: (() -> Unit)? = null
+        override var onCommandCompletionQuery: ((String) -> List<String>)? = null
+        val outputs: MutableList<String> = Collections.synchronizedList(mutableListOf())
+        val freshOutput = CountDownLatch(1)
+
         override fun setDeeplinkStatus(message: String, tooltip: String?) = Unit
         override fun setDeeplinkFields(fields: com.gitalive.domain.DeeplinkFields) = Unit
+        override fun setMonkeyStatus(message: String, tooltip: String?) = Unit
+        override fun setMonkeyFields(fields: com.gitalive.domain.MonkeyFields) = Unit
+        override fun setMonkeyDefaultFlags(ignoreCrashes: Boolean, ignoreTimeouts: Boolean) = Unit
         override fun copyToClipboard(text: String) = Unit
         override fun showHistoryDialog(history: List<String>, onPick: (String) -> Unit) = Unit
+        override fun showMonkeyHistory(history: List<String>, onPick: (String) -> Unit) = Unit
+        override fun showCommandHistory(history: List<String>, onPick: (String) -> Unit) = Unit
+        override fun setCustomCommands(commands: List<String>) = Unit
+        override fun setCommandStatus(message: String) = Unit
+        override fun setCommandInput(text: String) = Unit
+        override fun setOutput(text: String) {
+            outputs += text
+            if (text.contains("fresh")) freshOutput.countDown()
+        }
     }
 
     private class FakeApplicationView : ApplicationView {

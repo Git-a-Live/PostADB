@@ -55,6 +55,10 @@ class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
         var broadcastHistory: MutableList<String> = mutableListOf()
         var maxDeeplinkHistory: Int = DEFAULT_MAX_HISTORY
         var deeplinkHistory: MutableList<String> = mutableListOf()
+        var maxMonkeyHistory: Int = DEFAULT_MAX_HISTORY
+        var monkeyHistory: MutableList<String> = mutableListOf()
+        var monkeyDefaultIgnoreCrashes: Boolean = false
+        var monkeyDefaultIgnoreTimeouts: Boolean = false
         var packageHistory: MutableList<String> = mutableListOf()
         var customCommands: MutableList<String> = mutableListOf()
         var customCommandHistory: MutableList<String> = mutableListOf()
@@ -68,6 +72,7 @@ class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
     override fun loadState(loaded: State) {
         val loadedBroadcastHistory = loaded.broadcastHistory.orEmpty()
         val loadedDeeplinkHistory = loaded.deeplinkHistory.orEmpty()
+        val loadedMonkeyHistory = loaded.monkeyHistory.orEmpty()
         state = State().apply {
             maxBroadcastHistory = loaded.maxBroadcastHistory.coerceIn(MIN_HISTORY, MAX_HISTORY)
             // Deduplicate identical entries (keep first occurrence) and enforce the cap.
@@ -82,6 +87,14 @@ class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
                 .distinct()
                 .take(maxDeeplinkHistory)
                 .toMutableList()
+            maxMonkeyHistory = loaded.maxMonkeyHistory.coerceIn(MIN_HISTORY, MAX_HISTORY)
+            monkeyHistory = loadedMonkeyHistory
+                .filter { it.isNotBlank() }
+                .distinct()
+                .take(maxMonkeyHistory)
+                .toMutableList()
+            monkeyDefaultIgnoreCrashes = loaded.monkeyDefaultIgnoreCrashes
+            monkeyDefaultIgnoreTimeouts = loaded.monkeyDefaultIgnoreTimeouts
             packageHistory = loaded.packageHistory
                 .filter { it.isNotBlank() }
                 .distinct()
@@ -141,6 +154,38 @@ class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
 
     fun getDeeplinkHistory(): List<String> = state.deeplinkHistory.toList()
 
+    val maxMonkeyHistory: Int
+        get() = state.maxMonkeyHistory.coerceIn(MIN_HISTORY, MAX_HISTORY)
+
+    fun setMaxMonkeyHistory(max: Int) {
+        state.maxMonkeyHistory = max.coerceIn(MIN_HISTORY, MAX_HISTORY)
+        trimHistory()
+    }
+
+    /** Records a launched monkey command; identical records are merged (moved to newest). */
+    fun addMonkeyHistory(command: String) {
+        if (command.isBlank()) return
+        state.monkeyHistory.removeAll { it == command }
+        state.monkeyHistory.add(0, command)
+        trimHistory()
+    }
+
+    fun getMonkeyHistory(): List<String> = state.monkeyHistory.toList()
+
+    val monkeyDefaultIgnoreCrashes: Boolean
+        get() = state.monkeyDefaultIgnoreCrashes
+
+    fun setMonkeyDefaultIgnoreCrashes(enabled: Boolean) {
+        state.monkeyDefaultIgnoreCrashes = enabled
+    }
+
+    val monkeyDefaultIgnoreTimeouts: Boolean
+        get() = state.monkeyDefaultIgnoreTimeouts
+
+    fun setMonkeyDefaultIgnoreTimeouts(enabled: Boolean) {
+        state.monkeyDefaultIgnoreTimeouts = enabled
+    }
+
     fun getPackageHistory(): List<String> = state.packageHistory.toList()
 
     fun addPackageHistory(packageName: String) {
@@ -188,6 +233,10 @@ class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
         val maxDeeplink = maxDeeplinkHistory
         while (state.deeplinkHistory.size > maxDeeplink) {
             state.deeplinkHistory.removeAt(state.deeplinkHistory.lastIndex)
+        }
+        val maxMonkey = maxMonkeyHistory
+        while (state.monkeyHistory.size > maxMonkey) {
+            state.monkeyHistory.removeAt(state.monkeyHistory.lastIndex)
         }
     }
 }

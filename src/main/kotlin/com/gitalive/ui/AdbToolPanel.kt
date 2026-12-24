@@ -163,15 +163,20 @@ class AdbToolPanel(private val project: Project) :
     }
 
     private fun createTabContent(): JComponent {
+        addTab("adb.tab.application") {
+            val view = ApplicationPanel(project)
+            val presenter = ApplicationPresenter(view, deviceManager, adbService, settings, scope, adbDispatcher)
+            presenters += presenter
+            presenter.attach()
+            view
+        }
         addTab("adb.tab.remote") {
             val view = RemoteControlPanel(project)
             val presenter = RemoteControlPresenter(
                 view = view,
                 devices = deviceManager,
                 adb = adbService,
-                history = historyState,
                 settings = settings,
-                loadKeyEvents = { KeyEventCatalog.load(project) },
                 scope = scope,
                 ioDispatcher = adbDispatcher
             )
@@ -181,14 +186,15 @@ class AdbToolPanel(private val project: Project) :
         }
         addTab("adb.tab.device") {
             val view = DevicePanel(project)
-            val presenter = DevicePresenter(view, deviceManager, adbService, settings, scope, adbDispatcher)
-            presenters += presenter
-            presenter.attach()
-            view
-        }
-        addTab("adb.tab.application") {
-            val view = ApplicationPanel(project)
-            val presenter = ApplicationPresenter(view, deviceManager, adbService, settings, scope, adbDispatcher)
+            val presenter = DevicePresenter(
+                view = view,
+                devices = deviceManager,
+                adb = adbService,
+                history = historyState,
+                loadKeyEvents = { KeyEventCatalog.load(project) },
+                scope = scope,
+                ioDispatcher = adbDispatcher
+            )
             presenters += presenter
             presenter.attach()
             view
