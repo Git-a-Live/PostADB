@@ -134,6 +134,14 @@ class ApplicationPresenter(
 
     companion object {
         private val INSTALL_EXTENSIONS = setOf("apk", "apkm", "apks", "aab")
+        private const val ADB_ERROR_PREFIX = "ERROR:"
+
+        /**
+         * ADB-layer failures arrive as `ERROR: ...` strings because AdbService converts thrown
+         * failures instead of propagating them. Treat them as failed before parsing output.
+         */
+        private fun isAdbFailure(output: String): Boolean =
+            output.startsWith(ADB_ERROR_PREFIX, ignoreCase = true)
     }
 
     private fun loadPackages() {
@@ -150,6 +158,10 @@ class ApplicationPresenter(
         ) {
             val output = withContext(ioDispatcher) {
                 adb.executeShell(device, AdbShellCommands.LIST_THIRD_PARTY_PACKAGES)
+            }
+            if (output.startsWith(ADB_ERROR_PREFIX)) {
+                view.setStatus(MyMessageBundle.message("adb.status.failed", output.removePrefix(ADB_ERROR_PREFIX).trim()))
+                return@launchSafely
             }
             val packages = output.lines()
                 .filter { it.startsWith(AdbShellCommands.PACKAGE_PREFIX) }
@@ -184,11 +196,14 @@ class ApplicationPresenter(
     private fun uninstallApp(rawPackage: String) = executePackageAction(
         rawPackage,
         pendingText = { MyMessageBundle.message("adb.app.uninstalling", it) },
-        action = { device, pkg ->
-            adb.uninstallApp(device, pkg)
-            ""
+        action = { device, pkg -> adb.uninstallApp(device, pkg) },
+        onSuccess = { result, pkg ->
+            if (isAdbFailure(result)) {
+                MyMessageBundle.message("adb.status.failed", result.removePrefix(ADB_ERROR_PREFIX).trim())
+            } else {
+                MyMessageBundle.message("adb.app.uninstalled", pkg)
+            }
         },
-        onSuccess = { _, pkg -> MyMessageBundle.message("adb.app.uninstalled", pkg) },
     )
 
     private fun executePackageAction(
@@ -246,6 +261,13 @@ class ApplicationPresenter(
             },
         ) {
             val output = withContext(ioDispatcher) { adb.executeShell(device, command) }
+            if (isAdbFailure(output)) {
+                view.setIntentStatus(
+                    MyMessageBundle.message("adb.status.failed", output.removePrefix(ADB_ERROR_PREFIX).trim()),
+                    output
+                )
+                return@launchSafely
+            }
             val summary = output.lineSequence().map { it.trim() }.lastOrNull { it.isNotEmpty() }
                 ?: MyMessageBundle.message("adb.status.noOutput")
             val failed = isFailedIntentOutput(output)

@@ -21,13 +21,12 @@ class AdbService(private val project: Project) : AdbCommands {
     override suspend fun executeShell(device: DeviceInfo, command: String): String =
         runAdb(device.serial, "shell", command)
 
-    override suspend fun sendKeyEvent(device: DeviceInfo, key: String) {
+    override suspend fun sendKeyEvent(device: DeviceInfo, key: String): String =
         executeShell(device, "input keyevent $key")
-    }
 
-    override suspend fun sendText(device: DeviceInfo, text: String) {
+    override suspend fun sendText(device: DeviceInfo, text: String): String {
         val escaped = InputTextEscaper.escape(text)
-        executeShell(device, "input text \"$escaped\"")
+        return executeShell(device, "input text \"$escaped\"")
     }
 
     override suspend fun startIntent(device: DeviceInfo, uri: String, action: String): String {
@@ -35,10 +34,8 @@ class AdbService(private val project: Project) : AdbCommands {
         return executeShell(device, "am start ${actionPart}-d \"$uri\"")
     }
 
-    override suspend fun uninstallApp(device: DeviceInfo, packageName: String) {
+    override suspend fun uninstallApp(device: DeviceInfo, packageName: String): String =
         runAdb(device.serial, "uninstall", packageName)
-    }
-
     override suspend fun reboot(device: DeviceInfo): String = runAdb(device.serial, "reboot")
 
     override suspend fun installApk(device: DeviceInfo, apkPath: String): String =

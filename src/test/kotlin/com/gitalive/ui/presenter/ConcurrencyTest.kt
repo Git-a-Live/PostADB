@@ -153,10 +153,10 @@ class ConcurrencyTest {
             }
         }
 
-        override suspend fun sendKeyEvent(device: DeviceInfo, key: String) = Unit
-        override suspend fun sendText(device: DeviceInfo, text: String) = Unit
+        override suspend fun sendKeyEvent(device: DeviceInfo, key: String): String = ""
+        override suspend fun sendText(device: DeviceInfo, text: String): String = ""
         override suspend fun startIntent(device: DeviceInfo, uri: String, action: String) = ""
-        override suspend fun uninstallApp(device: DeviceInfo, packageName: String) = Unit
+        override suspend fun uninstallApp(device: DeviceInfo, packageName: String): String = "Success"
         override suspend fun reboot(device: DeviceInfo) = ""
         override suspend fun installApk(device: DeviceInfo, apkPath: String) = ""
         override suspend fun installMultipleApks(device: DeviceInfo, apkPaths: List<String>) = ""
@@ -180,10 +180,10 @@ class ConcurrencyTest {
             }
         }
 
-        override suspend fun sendKeyEvent(device: DeviceInfo, key: String) = Unit
-        override suspend fun sendText(device: DeviceInfo, text: String) = Unit
+        override suspend fun sendKeyEvent(device: DeviceInfo, key: String): String = ""
+        override suspend fun sendText(device: DeviceInfo, text: String): String = ""
         override suspend fun startIntent(device: DeviceInfo, uri: String, action: String) = ""
-        override suspend fun uninstallApp(device: DeviceInfo, packageName: String) = Unit
+        override suspend fun uninstallApp(device: DeviceInfo, packageName: String): String = "Success"
         override suspend fun reboot(device: DeviceInfo) = ""
         override suspend fun installApk(device: DeviceInfo, apkPath: String) = ""
         override suspend fun installMultipleApks(device: DeviceInfo, apkPaths: List<String>) = ""
@@ -217,12 +217,13 @@ class ConcurrencyTest {
         }
 
         override suspend fun executeShell(device: DeviceInfo, command: String): String = ""
-        override suspend fun sendKeyEvent(device: DeviceInfo, key: String) {
+        override suspend fun sendKeyEvent(device: DeviceInfo, key: String): String {
             record("key:${device.serial}:$key")
+            return ""
         }
-        override suspend fun sendText(device: DeviceInfo, text: String) = Unit
+        override suspend fun sendText(device: DeviceInfo, text: String): String = ""
         override suspend fun startIntent(device: DeviceInfo, uri: String, action: String) = ""
-        override suspend fun uninstallApp(device: DeviceInfo, packageName: String) = Unit
+        override suspend fun uninstallApp(device: DeviceInfo, packageName: String): String = "Success"
         override suspend fun reboot(device: DeviceInfo) = ""
         override suspend fun installApk(device: DeviceInfo, apkPath: String) = ""
         override suspend fun installMultipleApks(device: DeviceInfo, apkPaths: List<String>) = ""

@@ -34,6 +34,7 @@ class DevicePresenter(
 
     companion object {
         private const val KEYCODE_PREFIX = "KEYCODE_"
+        private const val ADB_ERROR_PREFIX = "ERROR:"
     }
 
     override val log = logger<DevicePresenter>()
@@ -119,8 +120,12 @@ class DevicePresenter(
 
     private fun sendKey(key: String) {
         val device = devices.getCurrentDevice() ?: return
-        launchSafely("send key event") {
-            withContext(ioDispatcher) { adb.sendKeyEvent(device, key) }
+        launchSafely(
+            "send key event",
+            onError = { logKeyEventFailure("key", key, it) },
+        ) {
+            val output = withContext(ioDispatcher) { adb.sendKeyEvent(device, key) }
+            reportKeyEventAdbFailure("key", key, output)
         }
     }
 
@@ -133,9 +138,23 @@ class DevicePresenter(
         view.showHistory(history.getRecords())
         view.clearTextInput()
 
-        launchSafely("send text") {
-            withContext(ioDispatcher) { adb.sendText(device, text) }
+        launchSafely(
+            "send text",
+            onError = { logKeyEventFailure("text", text, it) },
+        ) {
+            val output = withContext(ioDispatcher) { adb.sendText(device, text) }
+            reportKeyEventAdbFailure("text", text, output)
         }
+    }
+
+    private fun reportKeyEventAdbFailure(kind: String, payload: String, output: String) {
+        if (output.startsWith(ADB_ERROR_PREFIX)) {
+            log.warn("ADBToolsWithGUI: send $kind failed: $output [$payload]")
+        }
+    }
+
+    private fun logKeyEventFailure(kind: String, payload: String, error: Throwable) {
+        log.warn("ADBToolsWithGUI: send $kind failed [$payload]", error)
     }
 
     private fun pushFile(rawLocalPath: String, rawRemoteDir: String) {

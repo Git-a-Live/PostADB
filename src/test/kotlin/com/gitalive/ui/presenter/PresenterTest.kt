@@ -461,6 +461,46 @@ class PresenterTest {
     }
 
     @Test
+    fun applicationPresenterReportsUninstallFailureInsteadOfSuccess() {
+        val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
+        val adb = FakeAdb()
+        val view = FakeApplicationView()
+        val presenter = ApplicationPresenter(
+            view, devices, adb, AdbToolsSettings(), testScope(), Dispatchers.Unconfined
+        )
+
+        presenter.attach()
+        adb.uninstallResult = "ERROR: adb command timed out after 30s"
+        view.onUninstallApp?.invoke("com.example.app")
+
+        assertEquals(
+            MyMessageBundle.message("adb.status.failed", "adb command timed out after 30s"),
+            view.lastStatus
+        )
+        presenter.detach()
+    }
+
+    @Test
+    fun applicationPresenterReportsPackageLoadFailureInsteadOfEmptyList() {
+        val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
+        val adb = FakeAdb().apply { shellOutput = "ERROR: adb not found" }
+        val view = FakeApplicationView()
+        val presenter = ApplicationPresenter(
+            view, devices, adb, AdbToolsSettings(), testScope(), Dispatchers.Unconfined
+        )
+
+        presenter.attach()
+        view.onLoadPackages?.invoke()
+
+        assertEquals(
+            MyMessageBundle.message("adb.status.failed", "adb not found"),
+            view.lastStatus
+        )
+        assertTrue(view.loadedPackages.isEmpty())
+        presenter.detach()
+    }
+
+    @Test
     fun adbToolPresenterSelectsFirstDeviceAndUnregistersOnDetach() {
         val second = DeviceInfo("serial-2", "Tablet")
         val devices = FakeDeviceRegistry(device, second)
@@ -516,12 +556,14 @@ class PresenterTest {
             return shellOutput
         }
 
-        override suspend fun sendKeyEvent(device: DeviceInfo, key: String) {
+        override suspend fun sendKeyEvent(device: DeviceInfo, key: String): String {
             calls += "key:${device.serial}:$key"
+            return ""
         }
 
-        override suspend fun sendText(device: DeviceInfo, text: String) {
+        override suspend fun sendText(device: DeviceInfo, text: String): String {
             calls += "text:${device.serial}:$text"
+            return ""
         }
 
         override suspend fun startIntent(device: DeviceInfo, uri: String, action: String): String {
@@ -529,8 +571,10 @@ class PresenterTest {
             return "Finished"
         }
 
-        override suspend fun uninstallApp(device: DeviceInfo, packageName: String) {
+        var uninstallResult = "Success"
+        override suspend fun uninstallApp(device: DeviceInfo, packageName: String): String {
             calls += "uninstall:${device.serial}:$packageName"
+            return uninstallResult
         }
 
         override suspend fun reboot(device: DeviceInfo): String {
