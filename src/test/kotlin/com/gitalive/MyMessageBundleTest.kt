@@ -1,0 +1,64 @@
+package com.gitalive
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.text.MessageFormat
+import java.util.Locale
+import java.util.ResourceBundle
+
+class MyMessageBundleTest {
+
+    @Test
+    fun systemLanguageMapsSupportedLanguagesAndFallsBackToEnglish() {
+        assertEquals(Locale.SIMPLIFIED_CHINESE, localeForSystemLanguage("zh"))
+        assertEquals(Locale.SIMPLIFIED_CHINESE, localeForSystemLanguage("zh-CN"))
+        assertEquals(Locale.SIMPLIFIED_CHINESE, localeForSystemLanguage("ZH-TW"))
+        assertEquals(Locale.FRENCH, localeForSystemLanguage("fr"))
+        assertEquals(Locale.FRENCH, localeForSystemLanguage("fr-CA"))
+        assertEquals(Locale.forLanguageTag("ru"), localeForSystemLanguage("ru"))
+        assertEquals(Locale.forLanguageTag("ru"), localeForSystemLanguage("RU-ru"))
+        assertEquals(Locale.ENGLISH, localeForSystemLanguage("en"))
+        assertEquals(Locale.ENGLISH, localeForSystemLanguage("ja"))
+        assertEquals(Locale.ENGLISH, localeForSystemLanguage("ko"))
+        assertEquals(Locale.ENGLISH, localeForSystemLanguage(null))
+    }
+
+    @Test
+    fun builtInLanguageCodesMapToBundledLocales() {
+        assertEquals(Locale.ENGLISH, localeForLanguageCode("en"))
+        assertEquals(Locale.SIMPLIFIED_CHINESE, localeForLanguageCode("zh"))
+        assertEquals(Locale.FRENCH, localeForLanguageCode("fr"))
+        assertEquals(Locale.forLanguageTag("ru"), localeForLanguageCode("ru"))
+        assertEquals(Locale.ENGLISH, localeForLanguageCode("ja"))
+    }
+
+    @Test
+    fun localizedBundlesHaveMatchingKeysAndPlaceholders() {
+        val control = ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_PROPERTIES)
+        val locales = listOf(Locale.ENGLISH, Locale.SIMPLIFIED_CHINESE, Locale.FRENCH, Locale.forLanguageTag("ru"))
+        val bundles = locales.map { ResourceBundle.getBundle("messages.MyMessageBundle", it, control) }
+        val en = bundles.first()
+        val placeholderPattern = Regex("\\{\\d+\\}")
+
+        bundles.forEach { bundle ->
+            assertEquals(en.keySet(), bundle.keySet())
+            en.keySet().forEach { key ->
+                assertEquals(
+                    "Mismatched placeholders for $key in $bundle",
+                    placeholderPattern.findAll(en.getString(key)).map { it.value }.toSet(),
+                    placeholderPattern.findAll(bundle.getString(key)).map { it.value }.toSet()
+                )
+                val template = bundle.getString(key)
+                if (placeholderPattern.containsMatchIn(template)) {
+                    val args = Array(placeholderPattern.findAll(template).map { it.value }.toSet().size) { "X" }
+                    val formatted = MessageFormat.format(template, *args)
+                    assertFalse("Unescaped quote breaks formatting for $key in $bundle: $formatted",
+                        placeholderPattern.containsMatchIn(formatted))
+                    assertTrue(formatted.isNotBlank())
+                }
+            }
+        }
+    }
+}

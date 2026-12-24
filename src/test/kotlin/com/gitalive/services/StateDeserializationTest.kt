@@ -36,5 +36,29 @@ class StateDeserializationTest {
         assertEquals(AdbToolsSettings.DEFAULT_MAX_HISTORY, settings.maxDeeplinkHistory)
         assertTrue(settings.getIntentHistory().isEmpty())
         assertTrue(settings.getDeeplinkHistory().isEmpty())
+        assertEquals(AdbToolsSettings.LANGUAGE_AUTO, settings.languageCode)
+    }
+
+    @Test
+    fun settingsStateLoadsAndNormalizesLanguage() {
+        val root = Element("component").apply { name = "AdbToolsSettings" }
+        root.addContent(Element("option").apply {
+            setAttribute("name", "language")
+            setAttribute("value", "ZH")
+        })
+
+        val loaded = XmlSerializer.deserialize(root, AdbToolsSettings.State::class.java)
+        val settings = AdbToolsSettings().apply { loadState(loaded) }
+
+        assertEquals(AdbToolsSettings.LANGUAGE_ZH, settings.languageCode)
+
+        settings.setLanguage("xx")
+        assertEquals(AdbToolsSettings.LANGUAGE_AUTO, settings.languageCode)
+
+        settings.setLanguage("FR")
+        assertEquals(AdbToolsSettings.LANGUAGE_FR, settings.languageCode)
+
+        settings.setLanguage("ru")
+        assertEquals(AdbToolsSettings.LANGUAGE_RU, settings.languageCode)
     }
 }

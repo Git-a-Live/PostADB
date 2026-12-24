@@ -7,6 +7,7 @@ import java.awt.Color
 import java.awt.Cursor
 import java.awt.Dimension
 import java.awt.Font
+import java.awt.FontMetrics
 import java.awt.Graphics
 import java.awt.Graphics2D
 import java.awt.RenderingHints
@@ -31,6 +32,36 @@ private val PRIMARY_TEXT = Color.WHITE
 
 private const val RADIUS = 6
 
+/** Returns true when [text] exceeds the button's current content width. */
+internal fun isButtonTextClipped(
+    text: String?,
+    fontMetrics: FontMetrics,
+    width: Int,
+    leftInset: Int,
+    rightInset: Int
+): Boolean {
+    if (text.isNullOrEmpty()) return false
+    val available = width - leftInset - rightInset
+    return available > 0 && fontMetrics.stringWidth(text) > available
+}
+
+/** Shows the full button label on hover only when the current width clips it. */
+fun JButton.installOverflowTooltip() {
+    addMouseListener(object : MouseAdapter() {
+        override fun mouseEntered(e: MouseEvent) {
+            val value = text
+            val insets = insets
+            toolTipText = value?.takeIf {
+                isButtonTextClipped(it, getFontMetrics(font), width, insets.left, insets.right)
+            }
+        }
+
+        override fun mouseExited(e: MouseEvent) {
+            toolTipText = null
+        }
+    })
+}
+
 /**
  * Dark button with gray border, matching IntelliJ dialog Cancel style.
  * Used for remote control keys, device commands, quick links, etc.
@@ -44,6 +75,7 @@ class AccentButton(text: String) : JButton(text) {
         border = EmptyBorder(2, 8, 2, 8)
         cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
         background = ACCENT_BG
+        installOverflowTooltip()
         addMouseListener(object : MouseAdapter() {
             override fun mousePressed(e: MouseEvent) { background = ACCENT_PRESSED; repaint() }
             override fun mouseReleased(e: MouseEvent) { background = if (contains(e.point)) ACCENT_HOVER else ACCENT_BG; repaint() }
@@ -77,6 +109,7 @@ class PrimaryButton(text: String) : JButton(text) {
         isBorderPainted = false
         cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
         background = PRIMARY_BG
+        installOverflowTooltip()
         addMouseListener(object : MouseAdapter() {
             override fun mousePressed(e: MouseEvent) { background = PRIMARY_PRESSED; repaint() }
             override fun mouseReleased(e: MouseEvent) { background = if (contains(e.point)) PRIMARY_HOVER else PRIMARY_BG; repaint() }

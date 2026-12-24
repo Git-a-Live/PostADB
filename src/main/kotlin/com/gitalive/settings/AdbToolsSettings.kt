@@ -1,10 +1,12 @@
 package com.gitalive.settings
 
+import com.gitalive.ExternalLanguageRegistry
 import com.intellij.openapi.components.PersistentStateComponent
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.State
 import com.intellij.openapi.components.Storage
 import com.intellij.openapi.components.service
+import java.util.Locale
 
 /**
  * Application-level persisted settings and command history for ADBToolsWithGUI.
@@ -19,6 +21,18 @@ class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
         const val MAX_HISTORY = 30
         const val MAX_PACKAGE_HISTORY = 20
 
+        const val LANGUAGE_AUTO = "auto"
+        const val LANGUAGE_EN = "en"
+        const val LANGUAGE_ZH = "zh"
+        const val LANGUAGE_FR = "fr"
+        const val LANGUAGE_RU = "ru"
+        private val SUPPORTED_LANGUAGES = setOf(
+            LANGUAGE_AUTO, LANGUAGE_EN, LANGUAGE_ZH, LANGUAGE_FR, LANGUAGE_RU
+        )
+
+        private fun normalizeStoredLanguage(code: String?): String =
+            code?.trim()?.lowercase(Locale.ROOT) ?: LANGUAGE_AUTO
+
         fun getInstance(): AdbToolsSettings = service()
     }
 
@@ -32,6 +46,7 @@ class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
         var maxDeeplinkHistory: Int = DEFAULT_MAX_HISTORY
         var deeplinkHistory: MutableList<String> = mutableListOf()
         var packageHistory: MutableList<String> = mutableListOf()
+        var language: String = LANGUAGE_AUTO
     }
 
     private var state = State()
@@ -60,7 +75,17 @@ class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
                 .distinct()
                 .take(MAX_PACKAGE_HISTORY)
                 .toMutableList()
+            language = normalizeStoredLanguage(loaded.language)
         }
+    }
+
+    val languageCode: String
+        get() = state.language.takeIf {
+            it in SUPPORTED_LANGUAGES || it in ExternalLanguageRegistry.listLanguages()
+        } ?: LANGUAGE_AUTO
+
+    fun setLanguage(code: String) {
+        state.language = normalizeStoredLanguage(code)
     }
 
     val maxIntentHistory: Int

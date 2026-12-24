@@ -1,5 +1,6 @@
 package com.gitalive.ui.presenter
 
+import com.gitalive.MyMessageBundle
 import com.gitalive.domain.IntentFields
 import com.gitalive.model.DeviceInfo
 import com.gitalive.services.AdbCommands
@@ -50,7 +51,7 @@ class ConcurrencyTest {
 
             assertTrue(view.foundLatch.await(5, TimeUnit.SECONDS))
             assertEquals(listOf("fresh"), view.loadedPackages)
-            assertEquals("Found 1 packages", view.lastStatus)
+            assertEquals(MyMessageBundle.message("adb.app.foundPackages", 1), view.lastStatus)
             presenter.detach()
         } finally {
             io.close()
@@ -171,7 +172,7 @@ class ConcurrencyTest {
         override fun setInstallStatus(message: String, tooltip: String?) = Unit
         override fun setStatus(message: String) {
             lastStatus = message
-            if (message.startsWith("Found ")) foundLatch.countDown()
+            if (message == MyMessageBundle.message("adb.app.foundPackages", 1)) foundLatch.countDown()
         }
         override fun setPackages(packages: List<String>) {
             loadedPackages += packages

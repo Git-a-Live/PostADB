@@ -1,5 +1,6 @@
 package com.gitalive.ui.presenter
 
+import com.gitalive.MyMessageBundle
 import com.gitalive.domain.IntentCommand
 import com.gitalive.domain.IntentCommandCodec
 import com.gitalive.domain.IntentExtra
@@ -179,7 +180,10 @@ class PresenterTest {
 
         val command = IntentCommandCodec.build(fields)
         assertEquals("am start -a com.example.ACTION", command)
-        assertEquals("Failed: Error: Activity not started, unable to resolve Intent", view.lastIntentStatus)
+        assertEquals(
+            MyMessageBundle.message("adb.status.failed", "Error: Activity not started, unable to resolve Intent"),
+            view.lastIntentStatus
+        )
         presenter.detach()
     }
 
@@ -196,7 +200,7 @@ class PresenterTest {
         view.onLoadPackages?.invoke()
 
         assertEquals(listOf("com.a", "com.b"), view.loadedPackages)
-        assertEquals("Found 2 packages", view.lastStatus)
+        assertEquals(MyMessageBundle.message("adb.app.foundPackages", 2), view.lastStatus)
         presenter.detach()
     }
 

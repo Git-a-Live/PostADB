@@ -51,7 +51,7 @@ class ApplicationPanel(private val project: Project) : JBPanel<JBPanel<*>>(Borde
         private const val APK_EXTENSION = "apk"
         private const val EXTRA_FIELD_COLUMNS = 10
 
-        private val INTENT_COMMAND_LABELS: Array<String> = IntentCommand.entries.map { command ->
+        private fun intentCommandLabels(): Array<String> = IntentCommand.entries.map { command ->
             MyMessageBundle.message(
                 when (command) {
                     IntentCommand.BROADCAST -> "adb.intent.type.broadcast"
@@ -82,7 +82,7 @@ class ApplicationPanel(private val project: Project) : JBPanel<JBPanel<*>>(Borde
     private val intentStatusLabel = JLabel(" ")
 
     // Generic intent section fields
-    private val intentTypeCombo = ComboBox<String>(DefaultComboBoxModel(INTENT_COMMAND_LABELS))
+    private val intentTypeCombo = ComboBox(DefaultComboBoxModel(intentCommandLabels()))
     private val intentActionField = HistoryFields.stored(HistoryFields.Keys.INTENT_ACTION, "adb.intent.actionHint")
     private val intentDataField = HistoryFields.stored(HistoryFields.Keys.INTENT_DATA, "adb.intent.dataHint")
     private val intentMimeField = HistoryFields.stored(HistoryFields.Keys.INTENT_MIME, "adb.intent.mimeHint")
