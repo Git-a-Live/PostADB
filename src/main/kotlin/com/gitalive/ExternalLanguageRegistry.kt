@@ -7,6 +7,7 @@ import java.util.Collections
 import java.util.Enumeration
 import java.nio.file.Files
 import java.nio.file.Path
+import java.text.MessageFormat
 import java.util.Locale
 import java.util.Properties
 import java.util.ResourceBundle
@@ -60,7 +61,7 @@ object ExternalLanguageRegistry {
         }.getOrNull()
     }
 
-    /** Parses a UTF-8 properties file and validates that it contains known message keys. */
+    /** Parses a UTF-8 properties file and validates known message keys and MessageFormat templates. */
     fun importFile(source: Path): Result<String> {
         val id = languageIdFromFileName(source.fileName.toString())
             ?: return Result.failure(IllegalArgumentException("Unsupported file name: ${source.fileName}"))
@@ -72,6 +73,16 @@ object ExternalLanguageRegistry {
         val knownKeys = ResourceBundle.getBundle(BUNDLE, Locale.ROOT, NO_FALLBACK_CONTROL).keySet()
         if (values.stringPropertyNames().none { it in knownKeys }) {
             return Result.failure(IllegalArgumentException("No recognized message keys in ${source.fileName}"))
+        }
+        for (key in values.stringPropertyNames()) {
+            val template = values.getProperty(key)
+            try {
+                MessageFormat.format(template)
+            } catch (e: IllegalArgumentException) {
+                return Result.failure(
+                    IllegalArgumentException("Invalid message format for $key: ${e.message}", e)
+                )
+            }
         }
         return runCatching {
             val target = directory().resolve("$id$EXTENSION")

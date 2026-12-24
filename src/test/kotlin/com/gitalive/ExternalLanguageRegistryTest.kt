@@ -5,6 +5,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.StringReader
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
 import java.util.Collections
 import java.util.Enumeration
 import java.util.ListResourceBundle
@@ -61,5 +63,22 @@ class ExternalLanguageRegistryTest {
             assertEquals("Template keys mismatch for $code", expectedKeys, parsed.stringPropertyNames())
         }
         assertNull(ExternalLanguageRegistry.builtInTemplate("ja"))
+    }
+
+    @Test
+    fun importFileRejectsInvalidMessageFormatTemplates() {
+        val dir = Files.createTempDirectory("adb-language-import")
+        val file = dir.resolve("broken_sample.properties")
+        try {
+            Files.writeString(file, "adb.status.failed=Broken {0\n", StandardCharsets.UTF_8)
+            val result = ExternalLanguageRegistry.importFile(file)
+            assertTrue("Expected invalid template to be rejected", result.isFailure)
+            assertTrue(
+                result.exceptionOrNull()?.message?.contains("Invalid message format for adb.status.failed") == true
+            )
+        } finally {
+            Files.deleteIfExists(file)
+            Files.deleteIfExists(dir)
+        }
     }
 }
