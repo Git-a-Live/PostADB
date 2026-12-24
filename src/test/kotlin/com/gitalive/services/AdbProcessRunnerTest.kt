@@ -5,7 +5,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -57,5 +59,42 @@ class AdbProcessRunnerTest {
             job.join()
         }
         assertTrue(job.isCancelled)
+    }
+
+    @Test
+    fun runReportsExitCodeAndNonZeroExitBecomesError() = runBlocking {
+        val okCommand = if (isWindows) listOf("cmd", "/c", "exit", "0")
+        else listOf("sh", "-c", "exit 0")
+        val failCommand = if (isWindows) listOf("cmd", "/c", "exit", "3")
+        else listOf("sh", "-c", "exit 3")
+        val ok = AdbProcessRunner.run(okCommand, 10L)
+        assertFalse(ok.timedOut)
+        assertEquals(0, ok.exitCode)
+        val failed = AdbProcessRunner.run(failCommand, 10L)
+        assertFalse(failed.timedOut)
+        assertEquals(3, failed.exitCode)
+        assertEquals("ERROR: adb exited with code 3", failed.toAdbOutput(10L))
+
+        assertEquals(
+            "ERROR: adb exited with code 1: Failure [DELETE_FAILED_INTERNAL_ERROR]",
+            AdbProcessRunner.Result(
+                "Failure [DELETE_FAILED_INTERNAL_ERROR]\n",
+                timedOut = false,
+                exitCode = 1
+            ).toAdbOutput(30L)
+        )
+        assertEquals(
+            "Failure [DELETE_FAILED_INTERNAL_ERROR]",
+            AdbProcessRunner.Result(
+                "Failure [DELETE_FAILED_INTERNAL_ERROR]\n",
+                timedOut = false,
+                exitCode = 0
+            ).toAdbOutput(30L)
+        )
+        assertEquals(
+            "ERROR: adb command timed out after 30s",
+            AdbProcessRunner.Result("", timedOut = true, exitCode = null).toAdbOutput(30L)
+        )
+        assertNull(AdbProcessRunner.Result("", timedOut = false, exitCode = null).exitCode)
     }
 }

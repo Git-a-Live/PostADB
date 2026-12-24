@@ -134,11 +134,7 @@ class DeviceManager(private val project: Project) : Disposable, DeviceRegistry {
             val adbPath = AndroidSdkLocator.adbPath(project.basePath) ?: return "ERROR: adb not found"
             val timeoutSeconds = AdbProcessRunner.Timeouts.HOST_COMMAND_SECONDS
             val result = AdbProcessRunner.run(listOf(adbPath) + args.toList(), timeoutSeconds)
-            if (result.timedOut) {
-                "ERROR: adb command timed out after ${timeoutSeconds}s"
-            } else {
-                result.output.trim()
-            }
+            result.toAdbOutput(timeoutSeconds)
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {

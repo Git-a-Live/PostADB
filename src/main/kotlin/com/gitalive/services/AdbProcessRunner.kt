@@ -41,7 +41,26 @@ object AdbProcessRunner {
         val output: String,
         val timedOut: Boolean,
         val truncated: Boolean = false,
-    )
+        val exitCode: Int? = null,
+    ) {
+        /**
+         * Renders this result using the presenter-facing convention: timeouts and non-zero exits
+         * become `ERROR: ...` so callers surface failures, otherwise the trimmed output is returned.
+         */
+        fun toAdbOutput(timeoutSeconds: Long): String {
+            if (timedOut) return "ERROR: adb command timed out after ${timeoutSeconds}s"
+            val text = output.trim()
+            val code = exitCode
+            if (code != null && code != 0) {
+                return if (text.isEmpty()) {
+                    "ERROR: adb exited with code $code"
+                } else {
+                    "ERROR: adb exited with code $code: $text"
+                }
+            }
+            return text
+        }
+    }
 
     suspend fun run(command: List<String>, timeoutSeconds: Long): Result = run(
         command,
@@ -89,7 +108,8 @@ object AdbProcessRunner {
         if (output == null) {
             abort(process, reader)
         }
-        Result(output?.first.orEmpty(), !finished, output?.second ?: false)
+        val exitCode = if (finished) runCatching { process.exitValue() }.getOrNull() else null
+        Result(output?.first.orEmpty(), !finished, output?.second ?: false, exitCode)
     }
 
     /**

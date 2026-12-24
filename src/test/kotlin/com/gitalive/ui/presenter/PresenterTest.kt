@@ -481,6 +481,26 @@ class PresenterTest {
     }
 
     @Test
+    fun applicationPresenterReportsUninstallFailureOutputInsteadOfSuccess() {
+        val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
+        val adb = FakeAdb()
+        val view = FakeApplicationView()
+        val presenter = ApplicationPresenter(
+            view, devices, adb, AdbToolsSettings(), testScope(), Dispatchers.Unconfined
+        )
+
+        presenter.attach()
+        adb.uninstallResult = "Failure [DELETE_FAILED_INTERNAL_ERROR]"
+        view.onUninstallApp?.invoke("com.example.app")
+
+        assertEquals(
+            MyMessageBundle.message("adb.status.failed", "Failure [DELETE_FAILED_INTERNAL_ERROR]"),
+            view.lastStatus
+        )
+        presenter.detach()
+    }
+
+    @Test
     fun applicationPresenterReportsPackageLoadFailureInsteadOfEmptyList() {
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb().apply { shellOutput = "ERROR: adb not found" }

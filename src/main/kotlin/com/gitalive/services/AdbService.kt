@@ -76,11 +76,7 @@ class AdbService(private val project: Project) : AdbCommands {
                 listOf(adbPath) + args.toList(),
                 timeoutSeconds
             )
-            if (result.timedOut) {
-                "ERROR: adb command timed out after ${timeoutSeconds}s"
-            } else {
-                result.output.trim()
-            }
+            result.toAdbOutput(timeoutSeconds)
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
