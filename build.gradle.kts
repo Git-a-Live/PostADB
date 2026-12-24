@@ -176,6 +176,19 @@ fun findLocalAndroidStudios(): List<File> {
 /** Preferred single local installation used as the compile/test platform. */
 fun findLocalAndroidStudio(): File? = findLocalAndroidStudios().firstOrNull()
 
+/** Versions of the Gradle-managed Android Studio dependency already present in the local cache. */
+fun cachedGradleAndroidStudioVersions(): List<String> {
+    val studioDir = File(
+        gradle.gradleUserHomeDir,
+        "caches/modules-2/files-2.1/com.google.android.studio/android-studio"
+    )
+    if (!studioDir.isDirectory) return emptyList()
+    return studioDir.listFiles().orEmpty()
+        .filter { dir -> dir.isDirectory && dir.walkTopDown().any { it.isFile } }
+        .map { it.name }
+        .sorted()
+}
+
 // Android Studio release downloaded by the IntelliJ Platform Gradle Plugin only when no local installation is found.
 val fallbackAndroidStudioVersion = "2026.2.3.7"
 val localAndroidStudio: File? = findLocalAndroidStudio()
@@ -194,9 +207,21 @@ dependencies {
     // IntelliJ Platform Gradle Plugin Dependencies Extension - read more: https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin-dependencies-extension.html
     intellijPlatform {
         if (localAndroidStudio != null) {
+            logger.lifecycle("Using local Android Studio installation: ${localAndroidStudio.absolutePath}")
             local(localAndroidStudio)
         } else {
-            logger.lifecycle("No local Android Studio found; using downloaded Android Studio $fallbackAndroidStudioVersion")
+            val cachedVersions = cachedGradleAndroidStudioVersions()
+            val cachedFallback = fallbackAndroidStudioVersion in cachedVersions
+            val cacheState = if (cachedFallback) {
+                "cached in ${gradle.gradleUserHomeDir}/caches"
+            } else {
+                "not cached yet; will be downloaded by Gradle"
+            }
+            logger.lifecycle(
+                "No local Android Studio installation detected; using Gradle-managed Android Studio " +
+                    "$fallbackAndroidStudioVersion ($cacheState); cached versions: " +
+                    cachedVersions.joinToString().ifEmpty { "none" }
+            )
             androidStudio(fallbackAndroidStudioVersion)
         }
         testFramework(TestFrameworkType.Platform)
@@ -224,7 +249,12 @@ intellijPlatform {
             if (localAndroidStudios.isNotEmpty()) {
                 localAndroidStudios.forEach { local(it) }
             } else {
-                logger.lifecycle("No local Android Studio found; verifyPlugin will download a stable Android Studio release")
+                val cachedVersions = cachedGradleAndroidStudioVersions()
+                logger.lifecycle(
+                    "No local Android Studio installation detected; verifyPlugin will use the recommended " +
+                        "Android Studio release (Gradle-cached Android Studio versions: " +
+                        cachedVersions.joinToString().ifEmpty { "none" } + ")"
+                )
                 recommended()
             }
         }
