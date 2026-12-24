@@ -64,8 +64,13 @@ class AdbToolPanel(private val project: Project) :
 
     private val deviceCombo = ComboBox<DeviceInfo>()
     private val tabbedPane = JBTabbedPane().apply {
-        // Keep the tab strip aligned with the device bar's left inset (DEVICE_BAR_INSET * 2).
-        border = JBUI.Borders.empty(0, DEVICE_BAR_INSET * 2)
+        // Same visual left margin as PrimaryButton's painted outline on the right side.
+        border = JBUI.Borders.empty(
+            0,
+            DEVICE_BAR_INSET * 2 + PanelStyle.LABEL_ALIGN_INSET,
+            0,
+            DEVICE_BAR_INSET * 2
+        )
     }
     private var updatingDevices = false
 
@@ -112,7 +117,7 @@ class AdbToolPanel(private val project: Project) :
         val bar = JBPanel<JBPanel<*>>(GridBagLayout()).apply {
             // Left/right outer insets are the same value so the label and the rightmost button
             // share an equal margin to the panel edges.
-            border = JBUI.Borders.empty(0, DEVICE_BAR_INSET * 2, 0, DEVICE_BAR_INSET * 2)
+            border = JBUI.Borders.empty(0, DEVICE_BAR_INSET * 2)
         }
 
         deviceCombo.renderer = object : DefaultListCellRenderer() {
@@ -133,10 +138,11 @@ class AdbToolPanel(private val project: Project) :
         val deviceLabel = JBLabel(MyMessageBundle.message("adb.device.current"))
         val labelGbc = GridBagConstraints().apply {
             gridx = 0; fill = GridBagConstraints.NONE; anchor = GridBagConstraints.WEST
-            // The bar's border supplies the matching left inset; keep only vertical padding here.
+            // Extra left padding on top of the outline-inset compensation, matching the visual
+            // inset of the tab strip while keeping the right button margin symmetric.
             insets = JBUI.insets(
                 DEVICE_BAR_INSET,
-                0,
+                PanelStyle.LABEL_ALIGN_INSET + DEVICE_BAR_INSET * 3,
                 DEVICE_BAR_INSET,
                 DEVICE_BAR_INSET
             )
@@ -145,12 +151,7 @@ class AdbToolPanel(private val project: Project) :
 
         val comboGbc = GridBagConstraints().apply {
             gridx = 1; fill = GridBagConstraints.HORIZONTAL; weightx = 1.0
-            insets = JBUI.insets(
-                DEVICE_BAR_INSET,
-                DEVICE_BAR_INSET,
-                DEVICE_BAR_INSET,
-                DEVICE_BAR_INSET
-            )
+            insets = JBUI.insets(DEVICE_BAR_INSET)
         }
         bar.add(deviceCombo, comboGbc)
 
