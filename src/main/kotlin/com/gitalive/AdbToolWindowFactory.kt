@@ -23,7 +23,7 @@ class AdbToolWindowFactory : ToolWindowFactory {
         val panel: JComponent = try {
             AdbToolPanel(project)
         } catch (t: Throwable) {
-            LOG.warn("ADB Tools tool window failed to initialize", t)
+            LOG.warn("ADBToolsWithGUI tool window failed to initialize", t)
             createFallbackPanel()
         }
         val content = ContentFactory.getInstance().createContent(panel, null, false)

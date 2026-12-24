@@ -53,7 +53,7 @@ archive locally (see [Building from source](#building-from-source)) and install 
 
 ## Usage
 
-1. Open the **ADB Tools** tool window on the right side of Android Studio.
+1. Open the **ADBToolsWithGUI** tool window on the right side of Android Studio.
 2. Select a device in the top bar, or click **Connect by IP** and enter an address such as
    `192.168.1.100:5555`.
 3. Choose a tab:

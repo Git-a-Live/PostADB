@@ -12,7 +12,7 @@ Initial release.
 
 ### Added
 
-- Visual ADB Tools tool window in Android Studio with a device selector bar, automatic device polling refresh, and Connect by IP for wireless debugging.
+- Visual ADBToolsWithGUI tool window in Android Studio with a device selector bar, automatic device polling refresh, and Connect by IP for wireless debugging.
 - Remote tab with D-pad and system key buttons, manual key event input with KEYCODE completion loaded from the installed Android SDK, and text sending with persisted history.
 - Manual key input accepts completion labels, full or short KEYCODE names, and numeric key codes, resolving them to key values before sending.
 - Device tab with quick commands for screen, rotation, day/night mode, Wi-Fi, mobile data, layout bounds, and reboot; a structured deeplink builder with history and copy actions; and a shell command console with output display.

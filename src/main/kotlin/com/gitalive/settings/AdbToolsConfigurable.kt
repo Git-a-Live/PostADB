@@ -10,7 +10,7 @@ import com.intellij.util.ui.JBUI
 import javax.swing.JComponent
 
 /**
- * Settings entry under Other Settings for ADB Tools.
+ * Settings entry under Other Settings for ADBToolsWithGUI.
  */
 class AdbToolsConfigurable : SearchableConfigurable {
 

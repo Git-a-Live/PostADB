@@ -39,11 +39,11 @@ abstract class BasePresenter(
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
-            log.warn("ADB Tools: $action failed", t)
+            log.warn("ADBToolsWithGUI: $action failed", t)
             try {
                 onError?.invoke(t)
             } catch (handlerError: Throwable) {
-                log.warn("ADB Tools: error handler for '$action' failed", handlerError)
+                log.warn("ADBToolsWithGUI: error handler for '$action' failed", handlerError)
             }
         }
     }

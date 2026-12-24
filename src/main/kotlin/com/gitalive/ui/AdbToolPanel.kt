@@ -98,7 +98,7 @@ class AdbToolPanel(private val project: Project) :
             try {
                 presenter.detach()
             } catch (t: Throwable) {
-                LOG.warn("Failed to detach ADB Tools presenter", t)
+                LOG.warn("Failed to detach ADBToolsWithGUI presenter", t)
             }
         }
         presenters.clear()
@@ -183,7 +183,7 @@ class AdbToolPanel(private val project: Project) :
         val component = try {
             create()
         } catch (t: Throwable) {
-            LOG.warn("ADB Tools tab failed to initialize: $title", t)
+            LOG.warn("ADBToolsWithGUI tab failed to initialize: $title", t)
             JBPanel<JBPanel<*>>(BorderLayout()).apply {
                 add(JBLabel(MyMessageBundle.message("adb.status.tabUnavailable", title)), BorderLayout.CENTER)
             }

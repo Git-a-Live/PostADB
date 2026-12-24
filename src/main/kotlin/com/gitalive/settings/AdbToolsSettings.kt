@@ -7,7 +7,7 @@ import com.intellij.openapi.components.Storage
 import com.intellij.openapi.components.service
 
 /**
- * Application-level persisted settings and command history for ADB Tools.
+ * Application-level persisted settings and command history for ADBToolsWithGUI.
  */
 @State(name = "AdbToolsSettings", storages = [Storage("adbToolsSettings.xml")])
 @Service(Service.Level.APP)

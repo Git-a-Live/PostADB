@@ -11,7 +11,7 @@ import javax.swing.JLabel
 import javax.swing.border.TitledBorder
 
 /**
- * Application-wide spacing constants and section styling for ADB Tools panels.
+ * Application-wide spacing constants and section styling for ADBToolsWithGUI panels.
  * Getters keep them responsive to IDE font/DPI scaling at runtime.
  */
 object PanelStyle {
