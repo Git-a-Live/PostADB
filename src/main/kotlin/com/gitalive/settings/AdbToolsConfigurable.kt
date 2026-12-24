@@ -5,6 +5,7 @@ import com.gitalive.MyMessageBundle
 import com.gitalive.refreshToolWindow
 import com.gitalive.systemTemplateLanguageCode
 import com.gitalive.ui.installOverflowTooltip
+import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.fileChooser.FileChooser
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.openapi.fileChooser.FileChooserFactory
@@ -38,7 +39,7 @@ class AdbToolsConfigurable : SearchableConfigurable {
     companion object {
         private const val CONTENT_INSET = 10
         private const val CONTROL_GAP = 6
-
+        private val LOG = logger<AdbToolsConfigurable>()
     }
 
     private var intentSpinner: JBIntSpinner? = null
@@ -54,6 +55,18 @@ class AdbToolsConfigurable : SearchableConfigurable {
     override fun getDisplayName(): String = "ADBToolsWithGUI"
 
     override fun createComponent(): JComponent {
+        return try {
+            createSettingsPanel()
+        } catch (t: Throwable) {
+            LOG.warn("ADBToolsWithGUI settings page failed to initialize", t)
+            JBPanel<JBPanel<*>>(BorderLayout()).apply {
+                border = JBUI.Borders.empty(CONTENT_INSET)
+                add(JBLabel(MyMessageBundle.message("adb.error.initFailed")), BorderLayout.CENTER)
+            }
+        }
+    }
+
+    private fun createSettingsPanel(): JComponent {
         val settings = AdbToolsSettings.getInstance()
         val intent = JBIntSpinner(
             settings.maxIntentHistory,
@@ -203,6 +216,15 @@ class AdbToolsConfigurable : SearchableConfigurable {
     }
 
     override fun apply() {
+        try {
+            applySettings()
+        } catch (t: Throwable) {
+            LOG.warn("ADBToolsWithGUI settings failed to apply", t)
+            importStatusLabel?.text = MyMessageBundle.message("adb.settings.importFailed", t.message.orEmpty())
+        }
+    }
+
+    private fun applySettings() {
         val settings = AdbToolsSettings.getInstance()
         intentSpinner?.let { settings.setMaxIntentHistory(it.number) }
         deeplinkSpinner?.let { settings.setMaxDeeplinkHistory(it.number) }

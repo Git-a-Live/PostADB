@@ -28,11 +28,21 @@ class AdbToolWindowFactory : ToolWindowFactory {
 /** Rebuilds open tool windows so localized labels reflect the newly selected language. */
 fun refreshToolWindow() {
     ApplicationManager.getApplication().invokeLater {
-        ProjectManager.getInstance().openProjects.forEach { project ->
-            val toolWindow = ToolWindowManager.getInstance(project).getToolWindow(TOOL_WINDOW_ID)
-                ?: return@forEach
-            toolWindow.contentManager.removeAllContents(true)
-            buildContent(project, toolWindow)
+        val projects = try {
+            ProjectManager.getInstance().openProjects
+        } catch (t: Throwable) {
+            LOG.warn("ADBToolsWithGUI tool window refresh skipped: project manager unavailable", t)
+            return@invokeLater
+        }
+        projects.forEach { project ->
+            try {
+                val toolWindow = ToolWindowManager.getInstance(project).getToolWindow(TOOL_WINDOW_ID)
+                    ?: return@forEach
+                toolWindow.contentManager.removeAllContents(true)
+                buildContent(project, toolWindow)
+            } catch (t: Throwable) {
+                LOG.warn("ADBToolsWithGUI tool window refresh failed", t)
+            }
         }
     }
 }
