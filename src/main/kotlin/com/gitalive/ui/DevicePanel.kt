@@ -12,8 +12,6 @@ import com.intellij.openapi.fileChooser.FileChooser
 import com.intellij.openapi.fileChooser.FileChooserDescriptor
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.ComboBox
-import com.intellij.ide.setToolTipText
-import com.intellij.openapi.util.text.HtmlChunk
 import com.intellij.ui.TextFieldWithHistoryWithBrowseButton
 import com.intellij.ui.components.JBTextField
 import com.intellij.ui.components.JBPanel
@@ -61,6 +59,7 @@ class DevicePanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLayo
     private val content = ScrollableContentPanel()
     private val pushFileField = TextFieldWithHistoryWithBrowseButton()
     private val pushDirCombo = ComboBox<String>(DefaultComboBoxModel(PUSH_DIR_PRESETS))
+    private val quickCommandStatusLabel = JLabel(" ")
     private val transferStatusLabel = JLabel(" ")
     private val inputCombo = ComboBox<String>(DefaultComboBoxModel())
     private val keyField = TextFieldWithCompletion(
@@ -137,9 +136,14 @@ class DevicePanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLayo
         inputCombo.editor.item = ""
     }
 
+    override fun setQuickCommandStatus(message: String, tooltip: String?) {
+        quickCommandStatusLabel.text = message
+        quickCommandStatusLabel.toolTipText = htmlTooltip(tooltip)
+    }
+
     override fun setTransferStatus(message: String, tooltip: String?) {
         transferStatusLabel.text = message
-        transferStatusLabel.setToolTipText(tooltip?.let { HtmlChunk.text(it) })
+        transferStatusLabel.toolTipText = htmlTooltip(tooltip)
     }
 
     private fun configurePushFileField() {
@@ -455,6 +459,17 @@ class DevicePanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLayo
         for ((i, pair) in buttons.withIndex()) {
             addFixedButton(content, pair.first, buttonWidth, 1 + (i % columns) * 2, i / columns) { pair.second() }
         }
+
+        quickCommandStatusLabel.font = JBUI.Fonts.smallFont()
+        content.add(quickCommandStatusLabel, GridBagConstraints().apply {
+            gridx = 0
+            gridy = (buttons.size + columns - 1) / columns
+            gridwidth = columns * 2 + 1
+            anchor = GridBagConstraints.WEST
+            fill = GridBagConstraints.NONE
+            weightx = 0.0
+            insets = JBUI.insets(PanelStyle.ROW_GAP, 0, 0, 0)
+        })
 
         addSectionBody(section, content)
         addSection(section, row)

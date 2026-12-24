@@ -8,6 +8,14 @@ import com.gitalive.model.DeviceInfo
  */
 interface AdbCommands {
     suspend fun executeShell(device: DeviceInfo, command: String): String
+
+    /**
+     * Executes a shell command with an operation-specific timeout. The default delegates to the
+     * two-argument form so test doubles only need to implement the base method.
+     */
+    suspend fun executeShell(device: DeviceInfo, command: String, timeoutSeconds: Long): String =
+        executeShell(device, command)
+
     suspend fun sendKeyEvent(device: DeviceInfo, key: String): String
     suspend fun sendText(device: DeviceInfo, text: String): String
     suspend fun startIntent(device: DeviceInfo, uri: String, action: String = DeeplinkCommandCodec.ACTION_VIEW): String
@@ -17,4 +25,8 @@ interface AdbCommands {
     suspend fun installMultipleApks(device: DeviceInfo, apkPaths: List<String>): String
     suspend fun pushFile(device: DeviceInfo, localPath: String, remotePath: String): String
     suspend fun runRawAdb(device: DeviceInfo, args: List<String>): String
+
+    /** Raw adb invocation with an explicit timeout; the default delegates to the two-argument form. */
+    suspend fun runRawAdb(device: DeviceInfo, args: List<String>, timeoutSeconds: Long): String =
+        runRawAdb(device, args)
 }

@@ -11,6 +11,7 @@ import com.gitalive.domain.MonkeyFields
 import com.gitalive.model.DeviceInfo
 import com.gitalive.model.KeyEventItem
 import com.gitalive.services.AdbCommands
+import com.gitalive.services.AdbProcessRunner
 import com.gitalive.services.DeviceRegistry
 import com.gitalive.services.InputHistoryState
 import com.gitalive.settings.AdbToolsSettings
@@ -67,6 +68,37 @@ class PresenterTest {
         view.onQuickCommand?.invoke("adb root")
         view.onQuickCommand?.invoke("svc wifi enable")
         assertEquals(listOf("raw:serial-1:root", "shell:serial-1:svc wifi enable"), adb.calls)
+        assertEquals("restarting adbd as root", view.lastQuickStatus)
+        assertEquals("restarting adbd as root", view.lastQuickTooltip)
+        presenter.detach()
+    }
+
+    @Test
+    fun devicePresenterReportsQuickCommandFailureAndFirstOutputLine() {
+        val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
+        val adb = FakeAdb().apply {
+            shellOutput = "ERROR: adb exited with code 1: adbd cannot run as root in production builds"
+        }
+        val view = FakeDeviceView()
+        val presenter = DevicePresenter(
+            view, devices, adb, InputHistoryState(), { emptyList() }, testScope(), Dispatchers.Unconfined
+        )
+
+        presenter.attach()
+        view.onQuickCommand?.invoke("adb root")
+        assertEquals(
+            MyMessageBundle.message(
+                "adb.status.failed",
+                "adb exited with code 1: adbd cannot run as root in production builds"
+            ),
+            view.lastQuickStatus
+        )
+        assertEquals(adb.shellOutput, view.lastQuickTooltip)
+
+        adb.shellOutput = "remount succeeded\nsecond line"
+        view.onQuickCommand?.invoke("adb remount")
+        assertEquals("remount succeeded", view.lastQuickStatus)
+        assertEquals("remount succeeded\nsecond line", view.lastQuickTooltip)
         presenter.detach()
     }
 
@@ -192,6 +224,7 @@ class PresenterTest {
         view.onMonkeyRun?.invoke(fields)
         val command = "monkey -p com.example.app -s 42 --throttle 100 -v --ignore-crashes 500"
         assertEquals(listOf("shell:serial-1:$command"), adb.calls)
+        assertEquals(AdbProcessRunner.Timeouts.MONKEY_SECONDS, adb.lastShellTimeout)
         assertEquals(command, settings.getMonkeyHistory().first())
         assertEquals(MyMessageBundle.message("adb.monkey.finished"), view.monkeyStatus)
         presenter.detach()
@@ -481,6 +514,26 @@ class PresenterTest {
     }
 
     @Test
+    fun applicationPresenterReportsUninstallFailureOutputInsteadOfSuccess() {
+        val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
+        val adb = FakeAdb()
+        val view = FakeApplicationView()
+        val presenter = ApplicationPresenter(
+            view, devices, adb, AdbToolsSettings(), testScope(), Dispatchers.Unconfined
+        )
+
+        presenter.attach()
+        adb.uninstallResult = "Failure [DELETE_FAILED_INTERNAL_ERROR]"
+        view.onUninstallApp?.invoke("com.example.app")
+
+        assertEquals(
+            MyMessageBundle.message("adb.status.failed", "Failure [DELETE_FAILED_INTERNAL_ERROR]"),
+            view.lastStatus
+        )
+        presenter.detach()
+    }
+
+    @Test
     fun applicationPresenterReportsPackageLoadFailureInsteadOfEmptyList() {
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb().apply { shellOutput = "ERROR: adb not found" }
@@ -550,8 +603,19 @@ class PresenterTest {
         val calls = mutableListOf<String>()
         var shellOutput = ""
         var installOutput = "Success"
+        var lastShellTimeout: Long? = null
 
         override suspend fun executeShell(device: DeviceInfo, command: String): String {
+            calls += "shell:${device.serial}:$command"
+            return shellOutput
+        }
+
+        override suspend fun executeShell(
+            device: DeviceInfo,
+            command: String,
+            timeoutSeconds: Long
+        ): String {
+            lastShellTimeout = timeoutSeconds
             calls += "shell:${device.serial}:$command"
             return shellOutput
         }
@@ -690,8 +754,15 @@ class PresenterTest {
         override var onKeyCompletionQuery: ((String) -> List<String>)? = null
         val history = mutableListOf<String>()
         var cleared = 0
+        var lastQuickStatus = ""
+        var lastQuickTooltip: String? = null
         var lastTransferStatus = ""
         var lastTransferTooltip: String? = null
+
+        override fun setQuickCommandStatus(message: String, tooltip: String?) {
+            lastQuickStatus = message
+            lastQuickTooltip = tooltip
+        }
 
         override fun showHistory(records: List<String>) {
             history.clear()

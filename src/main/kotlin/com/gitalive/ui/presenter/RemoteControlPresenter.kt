@@ -7,6 +7,7 @@ import com.gitalive.domain.DeeplinkFields
 import com.gitalive.domain.MonkeyCommandCodec
 import com.gitalive.domain.MonkeyFields
 import com.gitalive.services.AdbCommands
+import com.gitalive.services.AdbProcessRunner
 import com.gitalive.services.DeviceRegistry
 import com.gitalive.settings.AdbToolsSettings
 import com.gitalive.ui.view.RemoteView
@@ -144,7 +145,9 @@ class RemoteControlPresenter(
                 )
             },
         ) {
-            val output = withContext(ioDispatcher) { adb.executeShell(device, command) }
+            val output = withContext(ioDispatcher) {
+                adb.executeShell(device, command, AdbProcessRunner.Timeouts.MONKEY_SECONDS)
+            }
             val summary = output.lineSequence().map { it.trim() }.lastOrNull { it.isNotEmpty() }
                 ?: MyMessageBundle.message("adb.status.noOutput")
             val failed = MonkeyCommandCodec.isFailedOutput(output)

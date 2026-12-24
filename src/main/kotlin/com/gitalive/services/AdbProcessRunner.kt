@@ -27,6 +27,9 @@ object AdbProcessRunner {
         /** Transfers and installs can legitimately outlast short shell queries on large APKs. */
         const val INSTALL_SECONDS = 300L
         const val PUSH_SECONDS = 300L
+
+        /** Monkey stress runs inject events over minutes before finishing. */
+        const val MONKEY_SECONDS = 600L
     }
 
     private const val KILL_WAIT_TIMEOUT_MS = 2000L
@@ -41,7 +44,26 @@ object AdbProcessRunner {
         val output: String,
         val timedOut: Boolean,
         val truncated: Boolean = false,
-    )
+        val exitCode: Int? = null,
+    ) {
+        /**
+         * Renders this result using the presenter-facing convention: timeouts and non-zero exits
+         * become `ERROR: ...` so callers surface failures, otherwise the trimmed output is returned.
+         */
+        fun toAdbOutput(timeoutSeconds: Long): String {
+            if (timedOut) return "ERROR: adb command timed out after ${timeoutSeconds}s"
+            val text = output.trim()
+            val code = exitCode
+            if (code != null && code != 0) {
+                return if (text.isEmpty()) {
+                    "ERROR: adb exited with code $code"
+                } else {
+                    "ERROR: adb exited with code $code: $text"
+                }
+            }
+            return text
+        }
+    }
 
     suspend fun run(command: List<String>, timeoutSeconds: Long): Result = run(
         command,
@@ -71,17 +93,26 @@ object AdbProcessRunner {
             abort(process, reader)
             throw e
         }
-        if (!finished) {
-            process.destroyForcibly()
-            withTimeoutOrNull(KILL_WAIT_TIMEOUT_MS.milliseconds) {
-                runInterruptible { process.waitFor() }
+        val output = try {
+            if (!finished) {
+                destroyProcessTree(process)
+                withTimeoutOrNull(KILL_WAIT_TIMEOUT_MS.milliseconds) {
+                    runInterruptible { process.waitFor() }
+                }
             }
+            withTimeoutOrNull(READER_JOIN_TIMEOUT_MS.milliseconds) { reader.await() }
+        } catch (e: CancellationException) {
+            abort(process, reader)
+            throw e
+        } catch (e: InterruptedException) {
+            abort(process, reader)
+            throw e
         }
-        val output = withTimeoutOrNull(READER_JOIN_TIMEOUT_MS.milliseconds) { reader.await() }
         if (output == null) {
             abort(process, reader)
         }
-        Result(output?.first.orEmpty(), !finished, output?.second ?: false)
+        val exitCode = if (finished) runCatching { process.exitValue() }.getOrNull() else null
+        Result(output?.first.orEmpty(), !finished, output?.second ?: false, exitCode)
     }
 
     /**
@@ -90,9 +121,20 @@ object AdbProcessRunner {
      * killed to release it instead of letting the coroutineScope wait on the child job.
      */
     private fun abort(process: Process, reader: Deferred<Pair<String, Boolean>>) {
-        process.destroyForcibly()
+        destroyProcessTree(process)
         runCatching { process.inputStream.close() }
         reader.cancel()
+    }
+
+    /**
+     * Kills the process and any descendants it spawned. Descendants inherit the output pipe
+     * handles, so killing only the direct process can leave the reader thread blocked in
+     * `read` until those children exit on their own.
+     */
+    private fun destroyProcessTree(process: Process) {
+        val descendants = runCatching { process.descendants().toList() }.getOrDefault(emptyList())
+        descendants.forEach { runCatching { it.destroyForcibly() } }
+        process.destroyForcibly()
     }
 
     private fun readOutput(process: Process, maxOutputChars: Int): Pair<String, Boolean> {

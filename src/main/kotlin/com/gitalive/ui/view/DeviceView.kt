@@ -13,6 +13,7 @@ interface DeviceView {
     var onTextSend: ((String) -> Unit)?
     var onKeyCompletionQuery: ((String) -> List<String>)?
 
+    fun setQuickCommandStatus(message: String, tooltip: String?)
     fun setTransferStatus(message: String, tooltip: String?)
     fun showHistory(records: List<String>)
     fun clearTextInput()

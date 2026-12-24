@@ -142,6 +142,15 @@ class ApplicationPresenter(
          */
         private fun isAdbFailure(output: String): Boolean =
             output.startsWith(ADB_ERROR_PREFIX, ignoreCase = true)
+
+        /**
+         * `adb uninstall` reports package-manager failures such as `Failure [DELETE_FAILED_...]`
+         * in its output while still exiting with code 0, so the prefix must be checked separately.
+         */
+        private fun isUninstallFailure(output: String): Boolean {
+            val text = output.trim()
+            return isAdbFailure(text) || text.startsWith("Failure [", ignoreCase = true)
+        }
     }
 
     private fun loadPackages() {
@@ -198,8 +207,10 @@ class ApplicationPresenter(
         pendingText = { MyMessageBundle.message("adb.app.uninstalling", it) },
         action = { device, pkg -> adb.uninstallApp(device, pkg) },
         onSuccess = { result, pkg ->
-            if (isAdbFailure(result)) {
-                MyMessageBundle.message("adb.status.failed", result.removePrefix(ADB_ERROR_PREFIX).trim())
+            if (isUninstallFailure(result)) {
+                val trimmed = result.trim()
+                val detail = if (isAdbFailure(trimmed)) trimmed.removePrefix(ADB_ERROR_PREFIX).trim() else trimmed
+                MyMessageBundle.message("adb.status.failed", detail)
             } else {
                 MyMessageBundle.message("adb.app.uninstalled", pkg)
             }

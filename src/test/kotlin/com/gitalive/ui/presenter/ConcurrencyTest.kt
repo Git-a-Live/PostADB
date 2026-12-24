@@ -202,6 +202,7 @@ class ConcurrencyTest {
         override var onTextSend: ((String) -> Unit)? = null
         override var onKeyCompletionQuery: ((String) -> List<String>)? = null
 
+        override fun setQuickCommandStatus(message: String, tooltip: String?) = Unit
         override fun setTransferStatus(message: String, tooltip: String?) = Unit
         override fun showHistory(records: List<String>) = Unit
         override fun clearTextInput() = Unit
