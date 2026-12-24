@@ -27,17 +27,27 @@ abstract class BuildDateVersionValueSource : ValueSource<String, ValueSourcePara
 version = providers.of(BuildDateVersionValueSource::class) {}.get()
 
 // Resolve a local Android Studio installation:
-// Discovers every local Android Studio installation: explicit override -> Toolbox state -> platform defaults.
+// Discovers every local Android Studio installation: explicit overrides -> local.properties
+// entries (all comma/line-separated paths) -> Toolbox state -> platform defaults.
 fun findLocalAndroidStudios(): List<File> {
     val localProperties = Properties().apply {
         val localPropertiesFile = rootProject.file("local.properties")
         if (localPropertiesFile.isFile) localPropertiesFile.inputStream().use(::load)
     }
-    val explicitPaths = listOfNotNull(
-        providers.gradleProperty("androidStudioPath").orNull,
-        providers.environmentVariable("ANDROID_STUDIO_HOME").orNull,
-        localProperties.getProperty("androidStudioPath")?.takeIf { it.isNotBlank() },
-    ).distinct()
+    val localPropertyPaths = buildList {
+        localProperties.getProperty("androidStudioPaths")?.let { raw ->
+            addAll(raw.split(',', ';').map { it.trim() }.filter { it.isNotEmpty() })
+        }
+        localProperties.getProperty("androidStudioPath")?.takeIf { it.isNotBlank() }?.let { add(it.trim()) }
+    }
+    val explicitPaths = buildList {
+        providers.gradleProperty("androidStudioPath").orNull?.let { add(it.trim()) }
+        providers.gradleProperty("androidStudioPaths").orNull?.let { raw ->
+            addAll(raw.split(',', ';').map { it.trim() }.filter { it.isNotEmpty() })
+        }
+        providers.environmentVariable("ANDROID_STUDIO_HOME").orNull?.let { add(it.trim()) }
+        addAll(localPropertyPaths)
+    }.distinct()
     val explicitDirs = explicitPaths.map { path ->
         val dir = file(path)
         if (!dir.isDirectory) throw GradleException("Configured Android Studio path does not exist: ${dir.absolutePath}")
