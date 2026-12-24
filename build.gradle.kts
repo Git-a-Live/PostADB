@@ -2,7 +2,6 @@ import groovy.json.JsonSlurper
 import org.gradle.api.GradleException
 import org.gradle.api.provider.ValueSource
 import org.gradle.api.provider.ValueSourceParameters
-import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
 import java.time.LocalDate
 import java.time.ZoneId
@@ -24,7 +23,88 @@ abstract class BuildDateVersionValueSource : ValueSource<String, ValueSourcePara
     }
 }
 
-version = providers.of(BuildDateVersionValueSource::class) {}.get()
+// Allow an explicit release version, e.g. -PpluginVersion=1.2026.1225 or the workflow env var.
+val configuredVersion: String? = providers.gradleProperty("pluginVersion").orNull?.trim()?.takeIf { it.isNotEmpty() }
+    ?: providers.environmentVariable("PLUGIN_VERSION").orNull?.trim()?.takeIf { it.isNotEmpty() }
+version = configuredVersion ?: providers.of(BuildDateVersionValueSource::class) {}.get()
+
+// Pull the matching CHANGELOG section so the packaged <change-notes> stay in sync with the release.
+val changeNotesProvider: Provider<String> = providers.provider {
+    val changelogFile = rootProject.file("CHANGELOG.md")
+    if (!changelogFile.isFile) return@provider ""
+    val text = changelogFile.readText(Charsets.UTF_8)
+    val versionTag = version.toString().substringBefore('+')
+    val heading = Regex("""^## \[${Regex.escape(versionTag)}][^\n]*$""", RegexOption.MULTILINE)
+    val match = heading.find(text) ?: return@provider ""
+    val start = match.range.first + match.value.length
+    val nextHeading = Regex("""^## \[|^\[[^\]]+]: """, RegexOption.MULTILINE).find(text, start)
+    val section = text.substring(start, nextHeading?.range?.first ?: text.length).trim()
+    if (section.isEmpty()) return@provider ""
+    fun escapeHtml(raw: String): String = raw
+        .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+    fun inlineMarkdown(raw: String): String = escapeHtml(raw)
+        .replace(Regex("\\*\\*(.+?)\\*\\*"), "<b>$1</b>")
+        .replace(Regex("`([^`]+)`"), "<code>$1</code>")
+    buildString {
+        var inList = false
+        var openItem = false
+        var pending = ""
+        fun flushPending() {
+            if (pending.isNotBlank()) {
+                append("<p>").append(inlineMarkdown(pending.trim())).append("</p>")
+                pending = ""
+            }
+        }
+        fun closeItem() {
+            if (openItem) {
+                append("</li>")
+                openItem = false
+            }
+        }
+        fun closeList() {
+            closeItem()
+            if (inList) {
+                append("</ul>")
+                inList = false
+            }
+        }
+        fun item(content: String) {
+            if (!inList) {
+                append("<ul>")
+                inList = true
+            }
+            closeItem()
+            append("<li>").append(inlineMarkdown(content))
+            openItem = true
+        }
+        for (line in section.lines()) {
+            val trimmed = line.trim()
+            when {
+                trimmed.startsWith("### ") -> {
+                    closeList(); flushPending()
+                    append("<h3>").append(escapeHtml(trimmed.removePrefix("### ").trim())).append("</h3>")
+                }
+                trimmed.startsWith("- ") -> {
+                    flushPending()
+                    item(trimmed.removePrefix("- ").trim())
+                }
+                openItem && trimmed.isNotEmpty() && (line.firstOrNull()?.isWhitespace() == true) -> {
+                    // Continuation line of the previous list item: append to it while still open.
+                    append(' ').append(inlineMarkdown(trimmed))
+                }
+                trimmed.isEmpty() -> {
+                    flushPending(); closeList()
+                }
+                else -> pending += " $trimmed"
+            }
+        }
+        closeList(); flushPending()
+    }
+}
+
+changelog {
+    version.set(version.toString())
+}
 
 // Resolve a local Android Studio installation:
 // Discovers every local Android Studio installation: explicit overrides -> local.properties
@@ -126,6 +206,11 @@ dependencies {
     }
 }
 
+// Sync <change-notes> in the patched plugin.xml with the changelog section for the built version.
+tasks.named<org.jetbrains.intellij.platform.gradle.tasks.PatchPluginXmlTask>("patchPluginXml") {
+    changeNotes.set(changeNotesProvider.filter { it.isNotEmpty() })
+}
+
 intellijPlatform {
     pluginConfiguration {
         ideaVersion {
@@ -134,19 +219,26 @@ intellijPlatform {
     }
     pluginVerification {
         ides {
-            // Verify against every locally installed Android Studio first; only fall back to
-            // downloading when no local installation exists at all.
+            // Verify against every locally installed Android Studio first; when none exists
+            // (e.g. on CI) verify against the stable release instead of a hard-coded build.
             if (localAndroidStudios.isNotEmpty()) {
                 localAndroidStudios.forEach { local(it) }
             } else {
-                logger.lifecycle("No local Android Studio found; verifyPlugin will download Android Studio $fallbackAndroidStudioVersion")
-                create(IntelliJPlatformType.AndroidStudio, "2025.3.1.7")
+                logger.lifecycle("No local Android Studio found; verifyPlugin will download a stable Android Studio release")
+                recommended()
             }
         }
     }
     signing {
-        signingProperties.getProperty("signing.privateKeyFile")?.let { privateKeyFile.set(file(it)) }
-        signingProperties.getProperty("signing.certificateChainFile")?.let { certificateChainFile.set(file(it)) }
+        // local.properties (developer machines) or Gradle properties from the environment (CI secrets).
+        val privateKeyPath = signingProperties.getProperty("signing.privateKeyFile")
+            ?: providers.gradleProperty("signing.privateKeyFile").orNull
+            ?: providers.environmentVariable("SIGNING_PRIVATE_KEY_FILE").orNull
+        val certificateChainPath = signingProperties.getProperty("signing.certificateChainFile")
+            ?: providers.gradleProperty("signing.certificateChainFile").orNull
+            ?: providers.environmentVariable("SIGNING_CERTIFICATE_CHAIN_FILE").orNull
+        privateKeyPath?.let { privateKeyFile.set(file(it)) }
+        certificateChainPath?.let { certificateChainFile.set(file(it)) }
     }
 }
 

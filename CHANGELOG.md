@@ -10,6 +10,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- (No changes yet.)
+
+## [1.2026.1225] - 2026-12-25
+
+### Added
+
 - Built-in English, Simplified Chinese, French and Russian UI resources with automatic system
   language detection (unsupported languages fall back to English) and a manual language selector in
   settings.
