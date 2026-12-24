@@ -63,7 +63,10 @@ class AdbToolPanel(private val project: Project) :
     private val presenters = mutableListOf<BasePresenter>()
 
     private val deviceCombo = ComboBox<DeviceInfo>()
-    private val tabbedPane = JBTabbedPane()
+    private val tabbedPane = JBTabbedPane().apply {
+        // Keep the tab strip aligned with the device bar's left inset (DEVICE_BAR_INSET * 2).
+        border = JBUI.Borders.empty(0, DEVICE_BAR_INSET * 2)
+    }
     private var updatingDevices = false
 
     override var onDeviceSelected: ((DeviceInfo?) -> Unit)? = null
@@ -106,7 +109,11 @@ class AdbToolPanel(private val project: Project) :
     }
 
     private fun createDeviceBar(): JComponent {
-        val bar = JBPanel<JBPanel<*>>(GridBagLayout())
+        val bar = JBPanel<JBPanel<*>>(GridBagLayout()).apply {
+            // Left/right outer insets are the same value so the label and the rightmost button
+            // share an equal margin to the panel edges.
+            border = JBUI.Borders.empty(0, DEVICE_BAR_INSET * 2, 0, DEVICE_BAR_INSET * 2)
+        }
 
         deviceCombo.renderer = object : DefaultListCellRenderer() {
             override fun getListCellRendererComponent(
@@ -126,9 +133,10 @@ class AdbToolPanel(private val project: Project) :
         val deviceLabel = JBLabel(MyMessageBundle.message("adb.device.current"))
         val labelGbc = GridBagConstraints().apply {
             gridx = 0; fill = GridBagConstraints.NONE; anchor = GridBagConstraints.WEST
+            // The bar's border supplies the matching left inset; keep only vertical padding here.
             insets = JBUI.insets(
                 DEVICE_BAR_INSET,
-                DEVICE_BAR_INSET * 2,
+                0,
                 DEVICE_BAR_INSET,
                 DEVICE_BAR_INSET
             )
@@ -141,20 +149,21 @@ class AdbToolPanel(private val project: Project) :
                 DEVICE_BAR_INSET,
                 DEVICE_BAR_INSET,
                 DEVICE_BAR_INSET,
-                DEVICE_BAR_INSET * 2
+                DEVICE_BAR_INSET
             )
         }
         bar.add(deviceCombo, comboGbc)
 
         val connectBtn = PrimaryButton(MyMessageBundle.message("adb.device.connectIp"))
         connectBtn.addActionListener { showConnectDialog() }
+        // The bar's border supplies the right margin (same value as the left one).
         val btnGbc = GridBagConstraints().apply {
             gridx = 2; fill = GridBagConstraints.VERTICAL
             insets = JBUI.insets(
                 DEVICE_BAR_INSET,
                 DEVICE_BAR_INSET,
                 DEVICE_BAR_INSET,
-                DEVICE_BAR_INSET * 2
+                0
             )
         }
         bar.add(connectBtn, btnGbc)
