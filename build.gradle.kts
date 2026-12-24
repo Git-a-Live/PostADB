@@ -162,3 +162,10 @@ tasks.named("runIde") {
 tasks.named<Zip>("buildPlugin") {
     destinationDirectory.set(layout.buildDirectory.dir("output"))
 }
+
+// Compile against the lowest runtime shipped with the minimum supported platform:
+// Android Studio 2025.3.1 (build 253) bundles JetBrains Runtime 21, so emitting
+// Java 25 bytecode (the Gradle daemon toolchain) would fail with UnsupportedClassVersionError.
+kotlin {
+    jvmToolchain(21)
+}
