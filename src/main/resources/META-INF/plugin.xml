@@ -15,23 +15,22 @@
     <description><![CDATA[
         <p><b>ADBToolsWithGUI</b> adds a visual ADB control panel to Android Studio so you can operate connected devices and emulators without typing adb commands in a terminal.</p>
         <ul>
-            <li><b>Remote control</b>: D-pad and system key buttons, manual key event input with KEYCODE completion loaded from the installed Android SDK, and text input with history.</li>
-            <li><b>Device tools</b>: quick actions for screen on/off, rotation, day/night mode, Wi-Fi and mobile data, layout bounds and reboot; a structured deeplink builder; and a shell command console with output.</li>
-            <li><b>Application tools</b>: install APKs by file chooser or drag and drop, list third-party packages, start, force stop, wipe data or uninstall apps, and send intents (broadcast, start activity, start service, start foreground service) with typed extras.</li>
-            <li><b>History and convenience</b>: persistent dropdown history for manual inputs, command history for intents and deeplinks, configurable history limits, and input hints.</li>
+            <li><b>Remote control</b>: D-pad and system key buttons, manual key event input with KEYCODE completion loaded from the installed Android SDK, text input with history, and a structured deeplink builder with launch, copy and history actions.</li>
+            <li><b>Device tools</b>: quick actions for screen on/off, rotation, day/night mode, Wi-Fi and mobile data, layout bounds and reboot; plus a Custom Commands console that runs shell or full adb commands, completes from history and saved commands while typing, keeps persisted history and stores reusable command buttons.</li>
+            <li><b>Application tools</b>: install APK, APKM and APKS packages by file chooser or drag and drop (with guidance for AAB bundles), list third-party packages, start, force stop, wipe data or uninstall apps, and send intents (broadcast, start activity, start service, start foreground service) with typed extras.</li>
+            <li><b>History and convenience</b>: persistent dropdown history for manual inputs, command history for intents, deeplinks and custom commands, configurable history limits, input hints and hover tooltips for clipped button labels.</li>
+            <li><b>Languages</b>: built-in English, Simplified Chinese, French and Russian UI with automatic system language detection, manual switching in settings, and import/export of external language resource files.</li>
         </ul>
         <p>ADB commands target the device selected in the tool window. Wireless devices can be attached with Connect by IP.</p>
         <p><b>Requirements:</b> Android Studio with the Android plugin, and Android SDK platform tools (adb) available on the machine.</p>
     ]]></description>
 
     <change-notes><![CDATA[
-        <p>Initial release of ADBToolsWithGUI.</p>
         <ul>
-            <li>Visual ADB tool window with device selection, automatic polling, and Connect by IP.</li>
-            <li>Remote tab with D-pad and system keys, KEYCODE completion loaded from the Android SDK, text input, and history.</li>
-            <li>Device tab with quick commands, structured deeplink builder, and shell console.</li>
-            <li>Application tab with APK installation, third-party package actions, and generic Intent sender with typed extras.</li>
-            <li>Persistent per-field dropdown history, configurable history limits, and serialized coroutine-based ADB execution.</li>
+            <li>Multi-language UI: built-in English, Simplified Chinese, French and Russian, automatic system language detection, manual language selection in settings, and import/export of external language resource files.</li>
+            <li>Split APK installation support for APKM and APKS archives, with guidance for bundletool sets and AAB bundles.</li>
+            <li>Custom Commands console on the Device tab: shell or full adb commands, live history completion, persisted history and reusable saved commands; the deeplink builder moved to the Remote tab.</li>
+            <li>Hover tooltips for clipped button labels and unified spacing in the tool window.</li>
         </ul>
     ]]></change-notes>
 
