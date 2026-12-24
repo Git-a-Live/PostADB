@@ -23,6 +23,13 @@ dependencyResolutionManagement {
     // Configure all projects' repositories
     repositories {
         maven("https://maven.aliyun.com/repository/public")
+        // Huawei Cloud mirrors the IntelliJ dependency artifacts that Aliyun public lacks
+        // (e.g. java-compiler-ant-tasks for non-262 platform builds).
+        maven("https://mirrors.huaweicloud.com/repository/maven") {
+            content {
+                includeGroup("com.jetbrains.intellij.java")
+            }
+        }
 
         // IntelliJ Platform Gradle Plugin Repositories Extension - read more: https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin-repositories-extension.html
         // defaultRepositories() without snapshots(): the snapshots repository redirects to an unreachable CDN host
