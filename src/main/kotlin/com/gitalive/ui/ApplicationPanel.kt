@@ -8,7 +8,7 @@ import com.gitalive.domain.IntentFields
 import com.gitalive.ui.view.ApplicationView
 import com.intellij.ide.setToolTipText
 import com.intellij.openapi.fileChooser.FileChooser
-import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
+import com.intellij.openapi.fileChooser.FileChooserDescriptor
 import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.ComboBox
@@ -31,6 +31,7 @@ import java.awt.datatransfer.StringSelection
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import java.io.File
+import java.util.Locale
 import javax.swing.BorderFactory
 import javax.swing.DefaultComboBoxModel
 import javax.swing.DefaultListModel
@@ -48,7 +49,7 @@ import javax.swing.UIManager
 class ApplicationPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLayout()), ApplicationView {
 
     companion object {
-        private const val APK_EXTENSION = "apk"
+        private val INSTALL_EXTENSIONS = arrayOf("apk", "apkm", "apks", "aab")
         private const val EXTRA_FIELD_COLUMNS = 10
 
         private fun intentCommandLabels(): Array<String> = IntentCommand.entries.map { command ->
@@ -302,7 +303,8 @@ class ApplicationPanel(private val project: Project) : JBPanel<JBPanel<*>>(Borde
             }.getOrNull()?.filterIsInstance<File>()
         }
 
-        fun isApk(file: File): Boolean = file.isFile && file.extension.equals(APK_EXTENSION, ignoreCase = true)
+        fun isInstallable(file: File): Boolean =
+            file.isFile && file.extension.lowercase(Locale.ROOT) in INSTALL_EXTENSIONS
 
         val textEditor = field.childComponent.textEditor
         val handler = object : TransferHandler() {
@@ -312,7 +314,7 @@ class ApplicationPanel(private val project: Project) : JBPanel<JBPanel<*>>(Borde
                 support.isDataFlavorSupported(DataFlavor.javaFileListFlavor)
 
             override fun importData(support: TransferSupport): Boolean {
-                val file = droppedFiles(support)?.firstOrNull(::isApk) ?: return false
+                val file = droppedFiles(support)?.firstOrNull(::isInstallable) ?: return false
                 val path = file.absolutePath
                 UIUtil.invokeLaterIfNeeded {
                     field.text = path
@@ -334,7 +336,8 @@ class ApplicationPanel(private val project: Project) : JBPanel<JBPanel<*>>(Borde
         )
         apkField.preferredSize = Dimension(260, packageCombo.preferredSize.height)
         apkField.addActionListener {
-            val descriptor = FileChooserDescriptorFactory.createSingleFileDescriptor(APK_EXTENSION)
+            val descriptor = FileChooserDescriptor(true, false, false, false, false, false)
+                .withFileFilter { it.extension?.lowercase(Locale.ROOT) in INSTALL_EXTENSIONS }
                 .withTitle(MyMessageBundle.message("adb.app.chooseApk"))
             FileChooser.chooseFile(descriptor, project, null)?.let { apkField.text = it.path }
         }
@@ -359,24 +362,13 @@ class ApplicationPanel(private val project: Project) : JBPanel<JBPanel<*>>(Borde
             insets = JBUI.emptyInsets()
         })
 
-        val hint = PanelStyle.leftLabel(MyMessageBundle.message("adb.app.installDropHint"))
-        hint.font = JBUI.Fonts.smallFont()
-        hint.foreground = UIManager.getColor("Label.disabledForeground") ?: JBColor.GRAY
-        panel.add(hint, GridBagConstraints().apply {
-            gridx = 0; gridy = 1
-            anchor = GridBagConstraints.WEST
-            fill = GridBagConstraints.NONE
-            weightx = 0.0
-            insets = JBUI.insetsTop(PanelStyle.ROW_GAP)
-        })
-
         installStatusLabel.font = JBUI.Fonts.smallFont()
         panel.add(installStatusLabel, GridBagConstraints().apply {
             gridx = 1; gridy = 1
             anchor = GridBagConstraints.EAST
             fill = GridBagConstraints.NONE
             weightx = 0.0
-            insets = JBUI.insets(PanelStyle.ROW_GAP, JBUI.scale(6), 0, 0)
+            insets = JBUI.insetsTop(PanelStyle.ROW_GAP)
         })
         return panel
     }

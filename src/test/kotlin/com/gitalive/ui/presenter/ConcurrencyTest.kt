@@ -123,6 +123,7 @@ class ConcurrencyTest {
         override suspend fun uninstallApp(device: DeviceInfo, packageName: String) = Unit
         override suspend fun reboot(device: DeviceInfo) = ""
         override suspend fun installApk(device: DeviceInfo, apkPath: String) = ""
+        override suspend fun installMultipleApks(device: DeviceInfo, apkPaths: List<String>) = ""
     }
 
     private class RecordingAdb(private val expectedCalls: Int) : AdbCommands {
@@ -143,6 +144,7 @@ class ConcurrencyTest {
         override suspend fun uninstallApp(device: DeviceInfo, packageName: String) = Unit
         override suspend fun reboot(device: DeviceInfo) = ""
         override suspend fun installApk(device: DeviceInfo, apkPath: String) = ""
+        override suspend fun installMultipleApks(device: DeviceInfo, apkPaths: List<String>) = ""
     }
 
     private class FakeRemoteView : RemoteView {

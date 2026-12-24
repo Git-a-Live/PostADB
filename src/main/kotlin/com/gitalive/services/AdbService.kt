@@ -43,6 +43,9 @@ class AdbService(private val project: Project) : AdbCommands {
     override suspend fun installApk(device: DeviceInfo, apkPath: String): String =
         runAdb(device.serial, "install", "-r", apkPath)
 
+    override suspend fun installMultipleApks(device: DeviceInfo, apkPaths: List<String>): String =
+        runAdb(device.serial, "install-multiple", "-r", *apkPaths.toTypedArray())
+
     private suspend fun runAdb(serial: String, vararg args: String): String {
         return try {
             val adbPath = AndroidSdkLocator.adbPath(project.basePath) ?: return "ERROR: adb not found"

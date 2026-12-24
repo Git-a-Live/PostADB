@@ -14,4 +14,5 @@ interface AdbCommands {
     suspend fun uninstallApp(device: DeviceInfo, packageName: String)
     suspend fun reboot(device: DeviceInfo): String
     suspend fun installApk(device: DeviceInfo, apkPath: String): String
+    suspend fun installMultipleApks(device: DeviceInfo, apkPaths: List<String>): String
 }

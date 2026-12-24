@@ -188,6 +188,27 @@ class PresenterTest {
     }
 
     @Test
+    fun applicationPresenterRejectsAabWithGuidance() {
+        val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
+        val adb = FakeAdb()
+        val settings = AdbToolsSettings()
+        val view = FakeApplicationView()
+        val presenter = ApplicationPresenter(
+            view, devices, adb, settings, testScope(), Dispatchers.Unconfined
+        )
+
+        presenter.attach()
+        view.onInstall?.invoke("C:/builds/app.aab")
+
+        assertEquals(
+            MyMessageBundle.message("adb.app.aabNotInstallable"),
+            view.lastInstallStatus
+        )
+        assertEquals(emptyList<String>(), adb.calls)
+        presenter.detach()
+    }
+
+    @Test
     fun applicationPresenterLoadsPackagesAndUpdatesList() {
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb().apply { shellOutput = "package:com.b\npackage:com.a\n" }
@@ -286,6 +307,11 @@ class PresenterTest {
             calls += "install:${device.serial}:$apkPath"
             return installOutput
         }
+
+        override suspend fun installMultipleApks(device: DeviceInfo, apkPaths: List<String>): String {
+            calls += "install-multiple:${device.serial}:${apkPaths.joinToString(",")}"
+            return installOutput
+        }
     }
 
     private class FakeRemoteView : RemoteView {
@@ -343,9 +369,12 @@ class PresenterTest {
         override var onIntentHistory: (() -> Unit)? = null
         var lastStatus = ""
         var lastIntentStatus = ""
+        var lastInstallStatus = ""
         val loadedPackages = mutableListOf<String>()
 
-        override fun setInstallStatus(message: String, tooltip: String?) = Unit
+        override fun setInstallStatus(message: String, tooltip: String?) {
+            lastInstallStatus = message
+        }
 
         override fun setStatus(message: String) {
             lastStatus = message

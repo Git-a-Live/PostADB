@@ -4,6 +4,7 @@ import com.gitalive.MyMessageBundle
 import com.gitalive.domain.AdbShellCommands
 import com.gitalive.domain.IntentCommandCodec
 import com.gitalive.domain.IntentFields
+import com.gitalive.domain.SplitApkExtractor
 import com.gitalive.model.DeviceInfo
 import com.gitalive.services.AdbCommands
 import com.gitalive.services.DeviceRegistry
@@ -15,6 +16,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.Locale
 
 /**
  * Application tab presenter: APK install, package actions, generic intent builder/history.
@@ -75,6 +80,15 @@ class ApplicationPresenter(
             view.setInstallStatus(MyMessageBundle.message("adb.status.noDevice"), null)
             return
         }
+        val extension = File(path).extension.lowercase(Locale.ROOT)
+        if (extension == "aab") {
+            view.setInstallStatus(MyMessageBundle.message("adb.app.aabNotInstallable"), path)
+            return
+        }
+        if (extension !in INSTALL_EXTENSIONS) {
+            view.setInstallStatus(MyMessageBundle.message("adb.app.installFailed"), path)
+            return
+        }
         view.setInstallStatus(MyMessageBundle.message("adb.app.installing"), path)
         installJob?.cancel()
         installJob = launchSafely(
@@ -86,7 +100,10 @@ class ApplicationPresenter(
                 )
             },
         ) {
-            val output = withContext(ioDispatcher) { adb.installApk(device, path) }
+            val output = withContext(ioDispatcher) {
+                if (extension == "apk") adb.installApk(device, path)
+                else installSplitArchive(device, path)
+            }
             val success = output.contains("Success", ignoreCase = true)
             if (success) {
                 view.setInstallStatus(MyMessageBundle.message("adb.app.installComplete"), output)
@@ -97,6 +114,26 @@ class ApplicationPresenter(
                 )
             }
         }
+    }
+
+    private suspend fun installSplitArchive(device: DeviceInfo, archivePath: String): String {
+        val tempDir = Files.createTempDirectory("adbtools-apks-")
+        return try {
+            val apks = SplitApkExtractor.extractApks(Path.of(archivePath), tempDir)
+            if (apks.isEmpty()) {
+                MyMessageBundle.message("adb.app.noApkInArchive")
+            } else {
+                adb.installMultipleApks(device, apks.map { it.toString() })
+            }
+        } catch (e: SplitApkExtractor.BundleToolArchiveException) {
+            MyMessageBundle.message("adb.app.bundleToolArchive")
+        } finally {
+            SplitApkExtractor.deleteDirectory(tempDir)
+        }
+    }
+
+    companion object {
+        private val INSTALL_EXTENSIONS = setOf("apk", "apkm", "apks", "aab")
     }
 
     private fun loadPackages() {
