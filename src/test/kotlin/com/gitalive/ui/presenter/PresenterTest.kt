@@ -35,7 +35,7 @@ class PresenterTest {
         val history = InputHistoryState()
         val view = FakeRemoteView()
         val presenter = RemoteControlPresenter(
-            view, devices, adb, history, { emptyList() }, testScope(), Dispatchers.Unconfined
+            view, devices, adb, history, AdbToolsSettings(), { emptyList() }, testScope(), Dispatchers.Unconfined
         )
 
         presenter.attach()
@@ -58,6 +58,7 @@ class PresenterTest {
             devices,
             adb,
             InputHistoryState(),
+            AdbToolsSettings(),
             { listOf(KeyEventItem("KEYCODE_BACK", 4)) },
             testScope(),
             Dispatchers.Unconfined
@@ -81,6 +82,7 @@ class PresenterTest {
             devices,
             adb,
             InputHistoryState(),
+            AdbToolsSettings(),
             { listOf(KeyEventItem("KEYCODE_BACK", 4)) },
             testScope(),
             Dispatchers.Unconfined
@@ -100,7 +102,7 @@ class PresenterTest {
     }
 
     @Test
-    fun devicePresenterRunsShellAndBuildsDeeplink() {
+    fun devicePresenterRunsShellCommand() {
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb().apply { shellOutput = "hi\n" }
         val settings = AdbToolsSettings()
@@ -110,9 +112,23 @@ class PresenterTest {
         )
 
         presenter.attach()
-        view.onShellRun?.invoke("echo hi")
+        view.onCommandRun?.invoke("echo hi")
         assertEquals(listOf("shell:serial-1:echo hi"), adb.calls)
-        assertEquals("$ echo hi\nhi", view.lastShellOutput)
+        assertEquals("$ echo hi\nhi", view.lastOutput)
+        assertEquals(listOf("echo hi"), settings.getCustomCommandHistory())
+        presenter.detach()
+    }
+
+    @Test
+    fun remotePresenterBuildsDeeplinkAndRecordsHistory() {
+        val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
+        val adb = FakeAdb()
+        val settings = AdbToolsSettings()
+        val view = FakeRemoteView()
+        val presenter = RemoteControlPresenter(
+            view, devices, adb, InputHistoryState(), settings, { emptyList() },
+            testScope(), Dispatchers.Unconfined
+        )
 
         val fields = DeeplinkFields(
             action = "android.intent.action.VIEW",
@@ -121,9 +137,10 @@ class PresenterTest {
             path = "p",
             query = "q=1"
         )
+        presenter.attach()
         view.onDeeplinkGo?.invoke(fields)
         assertEquals(
-            listOf("shell:serial-1:echo hi", "intent:serial-1:android.intent.action.VIEW:demo://host/p?q=1"),
+            listOf("intent:serial-1:android.intent.action.VIEW:demo://host/p?q=1"),
             adb.calls
         )
         assertEquals(
@@ -131,6 +148,54 @@ class PresenterTest {
             settings.getDeeplinkHistory().first()
         )
         assertEquals("Finished", view.deeplinkStatus)
+        presenter.detach()
+    }
+
+    @Test
+    fun devicePresenterSavesRunsAndQueriesCustomCommands() {
+        val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
+        val adb = FakeAdb().apply { shellOutput = "result-line\n" }
+        val settings = AdbToolsSettings()
+        val view = FakeDeviceView()
+        val presenter = DevicePresenter(
+            view, devices, adb, settings, testScope(), Dispatchers.Unconfined
+        )
+
+        presenter.attach()
+        assertEquals(emptyList<String>(), view.savedCommands)
+
+        view.onCommandSave?.invoke("  dumpsys battery  ")
+        assertEquals(listOf("dumpsys battery"), settings.getCustomCommands())
+        assertEquals(listOf("dumpsys battery"), view.savedCommands)
+        assertEquals(MyMessageBundle.message("adb.device.customSaved", "dumpsys battery"), view.lastCommandStatus)
+
+        view.onCommandRun?.invoke("dumpsys battery")
+        assertEquals(listOf("shell:serial-1:dumpsys battery"), adb.calls)
+        assertEquals(listOf("dumpsys battery"), settings.getCustomCommandHistory())
+        assertEquals("$ dumpsys battery\nresult-line", view.lastOutput)
+
+        view.onCommandSave?.invoke("dumpsys battery")
+        assertEquals(listOf("dumpsys battery"), settings.getCustomCommands())
+
+        assertEquals(listOf("dumpsys battery"), view.onCommandCompletionQuery?.invoke("bat"))
+        assertEquals(emptyList<String>(), view.onCommandCompletionQuery?.invoke("wifi"))
+
+        view.onCommandHistory?.invoke()
+        assertEquals(listOf("dumpsys battery"), view.lastHistory)
+        view.lastPick?.invoke("dumpsys battery")
+        assertEquals("dumpsys battery", view.lastCommandInput)
+
+        view.onCommandDelete?.invoke("dumpsys battery")
+        assertEquals(emptyList<String>(), settings.getCustomCommands())
+        assertEquals(emptyList<String>(), view.savedCommands)
+
+        adb.calls.clear()
+        view.onCommandRun?.invoke("adb install -r \"C:/builds/app x.apk\"")
+        assertEquals(listOf("raw:serial-1:install -r C:/builds/app x.apk"), adb.calls)
+        assertEquals(
+            listOf("adb install -r \"C:/builds/app x.apk\"", "dumpsys battery"),
+            settings.getCustomCommandHistory()
+        )
         presenter.detach()
     }
 
@@ -312,6 +377,11 @@ class PresenterTest {
             calls += "install-multiple:${device.serial}:${apkPaths.joinToString(",")}"
             return installOutput
         }
+
+        override suspend fun runRawAdb(device: DeviceInfo, args: List<String>): String {
+            calls += "raw:${device.serial}:${args.joinToString(" ")}"
+            return shellOutput
+        }
     }
 
     private class FakeRemoteView : RemoteView {
@@ -319,8 +389,12 @@ class PresenterTest {
         override var onManualKeySend: ((String) -> Unit)? = null
         override var onTextSend: ((String) -> Unit)? = null
         override var onKeyCompletionQuery: ((String) -> List<String>)? = null
+        override var onDeeplinkGo: ((DeeplinkFields) -> Unit)? = null
+        override var onDeeplinkCopy: ((DeeplinkFields) -> Unit)? = null
+        override var onDeeplinkHistory: (() -> Unit)? = null
         val history = mutableListOf<String>()
         var cleared = 0
+        var deeplinkStatus = ""
 
         override fun showHistory(records: List<String>) {
             history.clear()
@@ -330,17 +404,6 @@ class PresenterTest {
         override fun clearTextInput() {
             cleared++
         }
-    }
-
-    private class FakeDeviceView : DeviceView {
-        override var onQuickCommand: ((String) -> Unit)? = null
-        override var onReboot: (() -> Unit)? = null
-        override var onDeeplinkGo: ((DeeplinkFields) -> Unit)? = null
-        override var onDeeplinkCopy: ((DeeplinkFields) -> Unit)? = null
-        override var onDeeplinkHistory: (() -> Unit)? = null
-        override var onShellRun: ((String) -> Unit)? = null
-        var deeplinkStatus = ""
-        var lastShellOutput = ""
 
         override fun setDeeplinkStatus(message: String, tooltip: String?) {
             deeplinkStatus = message
@@ -348,13 +411,46 @@ class PresenterTest {
 
         override fun setDeeplinkFields(fields: DeeplinkFields) = Unit
 
-        override fun setShellOutput(text: String) {
-            lastShellOutput = text
-        }
-
         override fun copyToClipboard(text: String) = Unit
 
         override fun showHistoryDialog(history: List<String>, onPick: (String) -> Unit) = Unit
+    }
+
+    private class FakeDeviceView : DeviceView {
+        override var onQuickCommand: ((String) -> Unit)? = null
+        override var onReboot: (() -> Unit)? = null
+        override var onCommandRun: ((String) -> Unit)? = null
+        override var onCommandSave: ((String) -> Unit)? = null
+        override var onCommandDelete: ((String) -> Unit)? = null
+        override var onCommandHistory: (() -> Unit)? = null
+        override var onCommandCompletionQuery: ((String) -> List<String>)? = null
+        var lastOutput = ""
+        var savedCommands: List<String> = emptyList()
+        var lastCommandStatus = ""
+        var lastCommandInput = ""
+        var lastHistory: List<String> = emptyList()
+        var lastPick: ((String) -> Unit)? = null
+
+        override fun setOutput(text: String) {
+            lastOutput = text
+        }
+
+        override fun setCustomCommands(commands: List<String>) {
+            savedCommands = commands
+        }
+
+        override fun setCommandStatus(message: String) {
+            lastCommandStatus = message
+        }
+
+        override fun setCommandInput(text: String) {
+            lastCommandInput = text
+        }
+
+        override fun showHistoryDialog(history: List<String>, onPick: (String) -> Unit) {
+            lastHistory = history
+            lastPick = onPick
+        }
     }
 
     private class FakeApplicationView : ApplicationView {

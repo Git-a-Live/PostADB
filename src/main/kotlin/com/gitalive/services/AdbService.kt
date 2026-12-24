@@ -46,12 +46,19 @@ class AdbService(private val project: Project) : AdbCommands {
     override suspend fun installMultipleApks(device: DeviceInfo, apkPaths: List<String>): String =
         runAdb(device.serial, "install-multiple", "-r", *apkPaths.toTypedArray())
 
-    private suspend fun runAdb(serial: String, vararg args: String): String {
+    override suspend fun runRawAdb(device: DeviceInfo, args: List<String>): String =
+        if (args.firstOrNull() == "-s") runAdbArgs(*args.toTypedArray())
+        else runAdb(device.serial, *args.toTypedArray())
+
+    private suspend fun runAdb(serial: String, vararg args: String): String =
+        runAdbArgs("-s", serial, *args)
+
+    private suspend fun runAdbArgs(vararg args: String): String {
         return try {
             val adbPath = AndroidSdkLocator.adbPath(project.basePath) ?: return "ERROR: adb not found"
             val timeoutSeconds = AdbProcessRunner.Timeouts.DEFAULT_COMMAND_SECONDS
             val result = AdbProcessRunner.run(
-                listOf(adbPath, "-s", serial) + args.toList(),
+                listOf(adbPath) + args.toList(),
                 timeoutSeconds
             )
             if (result.timedOut) {

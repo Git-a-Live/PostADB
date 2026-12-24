@@ -61,4 +61,34 @@ class StateDeserializationTest {
         settings.setLanguage("ru")
         assertEquals(AdbToolsSettings.LANGUAGE_RU, settings.languageCode)
     }
+
+    @Test
+    fun customCommandsLoadTrimmedDeduplicatedAndCapped() {
+        val root = Element("component").apply { name = "AdbToolsSettings" }
+        val entries = (1..(AdbToolsSettings.MAX_CUSTOM_COMMANDS + 5)).map { "  dumpsys service$it  " } +
+            listOf("dumpsys service1", " ", "")
+        root.addContent(Element("option").apply {
+            setAttribute("name", "customCommands")
+            addContent(Element("list").apply {
+                entries.forEach { addContent(Element("option").apply { setAttribute("value", it) }) }
+            })
+        })
+        root.addContent(Element("option").apply {
+            setAttribute("name", "customCommandHistory")
+            addContent(Element("list").apply {
+                addContent(Element("option").apply { setAttribute("value", "  dumpsys battery  ") })
+            })
+        })
+
+        val loaded = XmlSerializer.deserialize(root, AdbToolsSettings.State::class.java)
+        val settings = AdbToolsSettings().apply { loadState(loaded) }
+        assertEquals(AdbToolsSettings.MAX_CUSTOM_COMMANDS, settings.getCustomCommands().size)
+        assertEquals("dumpsys service1", settings.getCustomCommands().first())
+        assertEquals(listOf("dumpsys battery"), settings.getCustomCommandHistory())
+
+        settings.addCustomCommand(" am start -a X ")
+        assertEquals("am start -a X", settings.getCustomCommands().first())
+        settings.removeCustomCommand("am start -a X")
+        assertTrue(settings.getCustomCommands().none { it == "am start -a X" })
+    }
 }

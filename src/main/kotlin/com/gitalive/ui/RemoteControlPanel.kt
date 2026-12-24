@@ -1,13 +1,18 @@
 package com.gitalive.ui
 
 import com.gitalive.MyMessageBundle
+import com.gitalive.domain.DeeplinkCommandCodec
+import com.gitalive.domain.DeeplinkFields
 import com.gitalive.model.KeyCodes
 import com.gitalive.ui.view.RemoteView
+import com.intellij.ide.setToolTipText
 import com.intellij.codeInsight.completion.CompletionResultSet
 import com.intellij.codeInsight.completion.PlainPrefixMatcher
 import com.intellij.codeInsight.lookup.LookupElementBuilder
+import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.ComboBox
+import com.intellij.openapi.util.text.HtmlChunk
 import com.intellij.ui.components.JBTextField
 import com.intellij.ui.components.JBPanel
 import com.intellij.util.TextFieldCompletionProvider
@@ -17,13 +22,16 @@ import java.awt.BorderLayout
 import java.awt.Dimension
 import java.awt.GridBagConstraints
 import java.awt.GridBagLayout
-import java.awt.Insets
+import java.awt.datatransfer.StringSelection
 import javax.swing.DefaultComboBoxModel
+import javax.swing.JComponent
+import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.plaf.basic.BasicComboBoxEditor
 
 /**
- * Remote control view: common key events with manual key event and text sending.
+ * Remote control view: common key events with manual key event and text sending,
+ * plus a structured deeplink builder (action / scheme / host / path / query).
  */
 class RemoteControlPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLayout()), RemoteView {
 
@@ -31,9 +39,37 @@ class RemoteControlPanel(private val project: Project) : JBPanel<JBPanel<*>>(Bor
     override var onManualKeySend: ((String) -> Unit)? = null
     override var onTextSend: ((String) -> Unit)? = null
     override var onKeyCompletionQuery: ((String) -> List<String>)? = null
+    override var onDeeplinkGo: ((DeeplinkFields) -> Unit)? = null
+    override var onDeeplinkCopy: ((DeeplinkFields) -> Unit)? = null
+    override var onDeeplinkHistory: (() -> Unit)? = null
 
     private val content = ScrollableContentPanel()
     private val inputCombo = ComboBox<String>(DefaultComboBoxModel())
+    private val actionField = HistoryFields.stored(
+        HistoryFields.Keys.DEEPLINK_ACTION,
+        "adb.deeplink.actionHint"
+    ).apply { text = DeeplinkCommandCodec.ACTION_VIEW }
+    private val schemeField = HistoryFields.stored(
+        HistoryFields.Keys.DEEPLINK_SCHEME,
+        "adb.deeplink.schemeHint",
+        columns = 8
+    )
+    private val hostField = HistoryFields.stored(
+        HistoryFields.Keys.DEEPLINK_HOST,
+        "adb.deeplink.hostHint",
+        columns = 12
+    )
+    private val pathField = HistoryFields.stored(
+        HistoryFields.Keys.DEEPLINK_PATH,
+        "adb.deeplink.pathHint",
+        columns = 12
+    )
+    private val queryField = HistoryFields.stored(
+        HistoryFields.Keys.DEEPLINK_QUERY,
+        "adb.deeplink.queryHint",
+        columns = 14
+    )
+    private val deeplinkStatusLabel = JLabel(" ")
     private val keyField = TextFieldWithCompletion(
         project,
         object : TextFieldCompletionProvider(true) {
@@ -85,6 +121,7 @@ class RemoteControlPanel(private val project: Project) : JBPanel<JBPanel<*>>(Bor
         }
         content.add(createKeyEventsSection(), gbc.apply { gridy = 0 })
         content.add(createTextSection(), gbc.apply { gridy = 1 })
+        content.add(createDeeplinkSection(), gbc.apply { gridy = 2 })
         add(createVerticalScroll(content), BorderLayout.CENTER)
     }
 
@@ -97,6 +134,49 @@ class RemoteControlPanel(private val project: Project) : JBPanel<JBPanel<*>>(Bor
     override fun clearTextInput() {
         inputCombo.editor.item = ""
     }
+
+    override fun setDeeplinkStatus(message: String, tooltip: String?) {
+        deeplinkStatusLabel.text = message
+        deeplinkStatusLabel.setToolTipText(tooltip?.let { HtmlChunk.text(it) })
+    }
+
+    override fun setDeeplinkFields(fields: DeeplinkFields) {
+        actionField.text = fields.action
+        schemeField.text = fields.scheme
+        hostField.text = fields.host
+        pathField.text = fields.path
+        queryField.text = fields.query
+    }
+
+    override fun copyToClipboard(text: String) {
+        CopyPasteManager.getInstance().setContents(StringSelection(text))
+    }
+
+    override fun showHistoryDialog(history: List<String>, onPick: (String) -> Unit) {
+        CommandHistoryDialog(
+            project,
+            MyMessageBundle.message("adb.deeplink.historyTitle"),
+            MyMessageBundle.message("adb.deeplink.historyEmpty"),
+            history,
+            onPick
+        ).show()
+    }
+
+    private fun recordDeeplinkHistory() {
+        HistoryFields.record(actionField)
+        HistoryFields.record(schemeField)
+        HistoryFields.record(hostField)
+        HistoryFields.record(pathField)
+        HistoryFields.record(queryField)
+    }
+
+    private fun currentDeeplinkFields() = DeeplinkFields(
+        action = actionField.text,
+        scheme = schemeField.text,
+        host = hostField.text,
+        path = pathField.text,
+        query = queryField.text
+    )
 
     private fun createKeyEventsSection(): JPanel {
         val section = JBPanel<JBPanel<*>>(GridBagLayout())
@@ -147,6 +227,119 @@ class RemoteControlPanel(private val project: Project) : JBPanel<JBPanel<*>>(Bor
         row.add(sendBtn, BorderLayout.EAST)
 
         section.add(row, GridBagConstraints().apply {
+            gridx = 0
+            gridy = 0
+            fill = GridBagConstraints.HORIZONTAL
+            weightx = 1.0
+            insets = JBUI.insets(
+                PanelStyle.SECTION_PADDING,
+                PanelStyle.SECTION_PADDING,
+                PanelStyle.SECTION_PADDING,
+                PanelStyle.SECTION_PADDING
+            )
+        })
+        return section
+    }
+
+    private fun createDeeplinkSection(): JPanel {
+        val section = JBPanel<JBPanel<*>>(GridBagLayout())
+        section.border = PanelStyle.sectionBorder(MyMessageBundle.message("adb.tab.deeplink"))
+        val body = JBPanel<JBPanel<*>>(GridBagLayout())
+
+        fun label(text: String, y: Int) {
+            body.add(PanelStyle.leftLabel(text), GridBagConstraints().apply {
+                gridx = 0; gridy = y; gridwidth = 1
+                anchor = GridBagConstraints.WEST
+                insets = JBUI.insets(
+                    PanelStyle.CONTROL_GAP,
+                    0,
+                    PanelStyle.SECTION_PADDING,
+                    PanelStyle.CONTROL_GAP
+                )
+            })
+        }
+        fun field(f: JComponent, y: Int) {
+            body.add(f, GridBagConstraints().apply {
+                gridx = 1; gridy = y; gridwidth = 1
+                fill = GridBagConstraints.HORIZONTAL
+                weightx = 1.0
+                insets = JBUI.insets(
+                    PanelStyle.CONTROL_GAP,
+                    PanelStyle.CONTROL_GAP,
+                    PanelStyle.SECTION_PADDING,
+                    0
+                )
+            })
+        }
+
+        var rowIndex = 0
+        label(MyMessageBundle.message("adb.deeplink.actionLabel"), rowIndex); field(actionField, rowIndex++)
+        label(MyMessageBundle.message("adb.deeplink.schemeLabel"), rowIndex); field(schemeField, rowIndex++)
+        label(MyMessageBundle.message("adb.deeplink.hostLabel"), rowIndex); field(hostField, rowIndex++)
+        label(MyMessageBundle.message("adb.deeplink.pathLabel"), rowIndex); field(pathField, rowIndex++)
+        label(MyMessageBundle.message("adb.deeplink.queryLabel"), rowIndex); field(queryField, rowIndex++)
+
+        val goBtn = PrimaryButton(MyMessageBundle.message("adb.deeplink.go"))
+        goBtn.addActionListener {
+            recordDeeplinkHistory()
+            onDeeplinkGo?.invoke(currentDeeplinkFields())
+        }
+        val accentHeight = (goBtn.preferredSize.height - 2 * PrimaryButton.outlineInsetPx())
+            .coerceAtLeast(JBUI.scale(16))
+        val copyBtn = AccentButton(MyMessageBundle.message("adb.deeplink.copy"))
+        copyBtn.preferredSize = Dimension(JBUI.scale(90), accentHeight)
+        copyBtn.addActionListener {
+            recordDeeplinkHistory()
+            onDeeplinkCopy?.invoke(currentDeeplinkFields())
+        }
+        val historyBtn = AccentButton(MyMessageBundle.message("adb.deeplink.history"))
+        historyBtn.preferredSize = Dimension(JBUI.scale(100), accentHeight)
+        historyBtn.addActionListener { onDeeplinkHistory?.invoke() }
+
+        val buttonGap = JBUI.scale(6)
+        val accentToPrimaryGap = (buttonGap - PrimaryButton.outlineInsetPx()).coerceAtLeast(JBUI.scale(2))
+        val actionsRow = JBPanel<JBPanel<*>>(GridBagLayout())
+        actionsRow.add(copyBtn, GridBagConstraints().apply {
+            gridx = 0; gridy = 0
+            fill = GridBagConstraints.NONE
+            weightx = 0.0
+            insets = JBUI.insetsRight(buttonGap)
+        })
+        actionsRow.add(historyBtn, GridBagConstraints().apply {
+            gridx = 1; gridy = 0
+            fill = GridBagConstraints.NONE
+            weightx = 0.0
+            insets = JBUI.insetsRight(accentToPrimaryGap)
+        })
+        actionsRow.add(goBtn, GridBagConstraints().apply {
+            gridx = 2; gridy = 0
+            fill = GridBagConstraints.NONE
+            weightx = 0.0
+            insets = JBUI.emptyInsets()
+        })
+        body.add(actionsRow, GridBagConstraints().apply {
+            gridx = 1; gridy = rowIndex
+            fill = GridBagConstraints.NONE
+            anchor = GridBagConstraints.EAST
+            weightx = 1.0
+            insets = JBUI.insets(
+                PanelStyle.CONTROL_GAP,
+                PanelStyle.CONTROL_GAP,
+                PanelStyle.CONTROL_GAP,
+                0
+            )
+        })
+        rowIndex++
+        deeplinkStatusLabel.font = JBUI.Fonts.smallFont()
+        body.add(deeplinkStatusLabel, GridBagConstraints().apply {
+            gridx = 1; gridy = rowIndex
+            anchor = GridBagConstraints.EAST
+            fill = GridBagConstraints.NONE
+            weightx = 1.0
+            insets = JBUI.insets(PanelStyle.ROW_GAP, PanelStyle.CONTROL_GAP, 0, 0)
+        })
+
+        section.add(body, GridBagConstraints().apply {
             gridx = 0
             gridy = 0
             fill = GridBagConstraints.HORIZONTAL

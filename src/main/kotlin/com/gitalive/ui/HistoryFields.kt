@@ -30,7 +30,6 @@ internal object HistoryFields {
         const val DEEPLINK_HOST = "adbTools.history.deeplink.host"
         const val DEEPLINK_PATH = "adbTools.history.deeplink.path"
         const val DEEPLINK_QUERY = "adbTools.history.deeplink.query"
-        const val DEVICE_SHELL = "adbTools.history.device.shell"
         const val CONNECT_IP = "adbTools.history.connect.ip"
 
         fun intentExtraKey(index: Int): String = "adbTools.history.intent.extraKey.$index"

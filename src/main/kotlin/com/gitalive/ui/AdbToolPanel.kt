@@ -153,6 +153,7 @@ class AdbToolPanel(private val project: Project) :
                 devices = deviceManager,
                 adb = adbService,
                 history = historyState,
+                settings = settings,
                 loadKeyEvents = { KeyEventCatalog.load(project) },
                 scope = scope,
                 ioDispatcher = adbDispatcher

@@ -51,13 +51,13 @@ fun JButton.installOverflowTooltip() {
         override fun mouseEntered(e: MouseEvent) {
             val value = text
             val insets = insets
-            toolTipText = value?.takeIf {
-                isButtonTextClipped(it, getFontMetrics(font), width, insets.left, insets.right)
+            val clipped = value != null &&
+                isButtonTextClipped(value, getFontMetrics(font), width, insets.left, insets.right)
+            if (clipped) {
+                toolTipText = value
+            } else if (toolTipText == value) {
+                toolTipText = null
             }
-        }
-
-        override fun mouseExited(e: MouseEvent) {
-            toolTipText = null
         }
     })
 }

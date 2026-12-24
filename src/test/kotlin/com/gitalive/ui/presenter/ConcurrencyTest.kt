@@ -7,6 +7,7 @@ import com.gitalive.services.AdbCommands
 import com.gitalive.services.DeviceRegistry
 import com.gitalive.settings.AdbToolsSettings
 import com.gitalive.ui.view.ApplicationView
+import com.gitalive.ui.view.DeviceView
 import com.gitalive.ui.view.RemoteView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -14,6 +15,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Collections
@@ -68,7 +70,8 @@ class ConcurrencyTest {
             val adb = RecordingAdb(expectedCalls = 3)
             val view = FakeRemoteView()
             val presenter = RemoteControlPresenter(
-                view, devices, adb, com.gitalive.services.InputHistoryState(), { emptyList() }, scope, io
+                view, devices, adb, com.gitalive.services.InputHistoryState(), AdbToolsSettings(),
+                { emptyList() }, scope, io
             )
 
             presenter.attach()
@@ -81,6 +84,38 @@ class ConcurrencyTest {
                 listOf("key:serial-1:4", "key:serial-1:3", "key:serial-1:24"),
                 adb.calls.toList()
             )
+            presenter.detach()
+        } finally {
+            io.close()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun newCustomCommandCancelsPreviousCommand() {
+        val io = singleThreadDispatcher()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val devices = SimpleDeviceRegistry(device).apply { selectDevice(device) }
+            val adb = BlockingCommandAdb()
+            val view = FakeDeviceView()
+            val presenter = DevicePresenter(
+                view, devices, adb, AdbToolsSettings(), scope, io
+            )
+
+            presenter.attach()
+            view.onCommandRun?.invoke("slow")
+            assertTrue(adb.firstEntered.await(5, TimeUnit.SECONDS))
+            view.onCommandRun?.invoke("fast")
+            adb.releaseFirst.countDown()
+
+            assertTrue(view.freshOutput.await(5, TimeUnit.SECONDS))
+            assertEquals(listOf("slow", "fast"), adb.commands.toList())
+            assertFalse(
+                "Cancelled command must not publish its output",
+                view.outputs.any { it.contains("stale") }
+            )
+            assertEquals("$ fast\nfresh", view.outputs.last())
             presenter.detach()
         } finally {
             io.close()
@@ -124,6 +159,55 @@ class ConcurrencyTest {
         override suspend fun reboot(device: DeviceInfo) = ""
         override suspend fun installApk(device: DeviceInfo, apkPath: String) = ""
         override suspend fun installMultipleApks(device: DeviceInfo, apkPaths: List<String>) = ""
+        override suspend fun runRawAdb(device: DeviceInfo, args: List<String>) = ""
+    }
+
+    private class BlockingCommandAdb : AdbCommands {
+        val firstEntered = CountDownLatch(1)
+        val releaseFirst = CountDownLatch(1)
+        val commands: MutableList<String> = Collections.synchronizedList(mutableListOf())
+
+        override suspend fun executeShell(device: DeviceInfo, command: String): String {
+            commands += command
+            return if (command == "slow") {
+                firstEntered.countDown()
+                releaseFirst.await(5, TimeUnit.SECONDS)
+                "stale"
+            } else {
+                "fresh"
+            }
+        }
+
+        override suspend fun sendKeyEvent(device: DeviceInfo, key: String) = Unit
+        override suspend fun sendText(device: DeviceInfo, text: String) = Unit
+        override suspend fun startIntent(device: DeviceInfo, uri: String, action: String) = ""
+        override suspend fun uninstallApp(device: DeviceInfo, packageName: String) = Unit
+        override suspend fun reboot(device: DeviceInfo) = ""
+        override suspend fun installApk(device: DeviceInfo, apkPath: String) = ""
+        override suspend fun installMultipleApks(device: DeviceInfo, apkPaths: List<String>) = ""
+        override suspend fun runRawAdb(device: DeviceInfo, args: List<String>) = ""
+    }
+
+    private class FakeDeviceView : DeviceView {
+        override var onQuickCommand: ((String) -> Unit)? = null
+        override var onReboot: (() -> Unit)? = null
+        override var onCommandRun: ((String) -> Unit)? = null
+        override var onCommandSave: ((String) -> Unit)? = null
+        override var onCommandDelete: ((String) -> Unit)? = null
+        override var onCommandHistory: (() -> Unit)? = null
+        override var onCommandCompletionQuery: ((String) -> List<String>)? = null
+        val outputs: MutableList<String> = Collections.synchronizedList(mutableListOf())
+        val freshOutput = CountDownLatch(1)
+
+        override fun setOutput(text: String) {
+            outputs += text
+            if (text.contains("fresh")) freshOutput.countDown()
+        }
+
+        override fun setCustomCommands(commands: List<String>) = Unit
+        override fun setCommandStatus(message: String) = Unit
+        override fun setCommandInput(text: String) = Unit
+        override fun showHistoryDialog(history: List<String>, onPick: (String) -> Unit) = Unit
     }
 
     private class RecordingAdb(private val expectedCalls: Int) : AdbCommands {
@@ -145,6 +229,7 @@ class ConcurrencyTest {
         override suspend fun reboot(device: DeviceInfo) = ""
         override suspend fun installApk(device: DeviceInfo, apkPath: String) = ""
         override suspend fun installMultipleApks(device: DeviceInfo, apkPaths: List<String>) = ""
+        override suspend fun runRawAdb(device: DeviceInfo, args: List<String>) = ""
     }
 
     private class FakeRemoteView : RemoteView {
@@ -152,8 +237,15 @@ class ConcurrencyTest {
         override var onManualKeySend: ((String) -> Unit)? = null
         override var onTextSend: ((String) -> Unit)? = null
         override var onKeyCompletionQuery: ((String) -> List<String>)? = null
+        override var onDeeplinkGo: ((com.gitalive.domain.DeeplinkFields) -> Unit)? = null
+        override var onDeeplinkCopy: ((com.gitalive.domain.DeeplinkFields) -> Unit)? = null
+        override var onDeeplinkHistory: (() -> Unit)? = null
         override fun showHistory(records: List<String>) = Unit
         override fun clearTextInput() = Unit
+        override fun setDeeplinkStatus(message: String, tooltip: String?) = Unit
+        override fun setDeeplinkFields(fields: com.gitalive.domain.DeeplinkFields) = Unit
+        override fun copyToClipboard(text: String) = Unit
+        override fun showHistoryDialog(history: List<String>, onPick: (String) -> Unit) = Unit
     }
 
     private class FakeApplicationView : ApplicationView {

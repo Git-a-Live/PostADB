@@ -1,24 +1,31 @@
 package com.gitalive.ui.presenter
 
+import com.gitalive.MyMessageBundle
+import com.gitalive.domain.DeeplinkCommandCodec
+import com.gitalive.domain.DeeplinkFields
 import com.gitalive.model.KeyEventItem
 import com.gitalive.services.AdbCommands
 import com.gitalive.services.DeviceRegistry
 import com.gitalive.services.InputHistoryState
+import com.gitalive.settings.AdbToolsSettings
 import com.gitalive.ui.view.RemoteView
 import com.intellij.openapi.diagnostic.logger
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 
 /**
- * Remote control presenter: key event / text dispatch, key catalog completion and input history.
+ * Remote control presenter: key event / text dispatch, key catalog completion,
+ * input history and deeplink builder/history.
  */
 class RemoteControlPresenter(
     private val view: RemoteView,
     private val devices: DeviceRegistry,
     private val adb: AdbCommands,
     private val history: InputHistoryState,
+    private val settings: AdbToolsSettings,
     private val loadKeyEvents: () -> List<KeyEventItem>,
     scope: CoroutineScope,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -31,6 +38,7 @@ class RemoteControlPresenter(
     override val log = logger<RemoteControlPresenter>()
     private var keyEvents: List<KeyEventItem> = emptyList()
     private var attached = false
+    private var deeplinkJob: Job? = null
 
     fun attach() {
         if (attached) return
@@ -46,6 +54,9 @@ class RemoteControlPresenter(
         view.onKeyCompletionQuery = { query ->
             keyEvents.map { it.label }.filter { it.contains(query.trim(), ignoreCase = true) }
         }
+        view.onDeeplinkGo = { fields -> launchDeeplink(fields) }
+        view.onDeeplinkCopy = { fields -> copyDeeplink(fields) }
+        view.onDeeplinkHistory = { showDeeplinkHistory() }
         view.showHistory(history.getRecords())
         loadKeyEventCatalog()
     }
@@ -58,6 +69,9 @@ class RemoteControlPresenter(
         view.onManualKeySend = null
         view.onTextSend = null
         view.onKeyCompletionQuery = null
+        view.onDeeplinkGo = null
+        view.onDeeplinkCopy = null
+        view.onDeeplinkHistory = null
     }
 
     private fun loadKeyEventCatalog() {
@@ -96,6 +110,55 @@ class RemoteControlPresenter(
 
         launchSafely("send text") {
             withContext(ioDispatcher) { adb.sendText(device, text) }
+        }
+    }
+
+    private fun launchDeeplink(fields: DeeplinkFields) {
+        val uri = DeeplinkCommandCodec.buildUri(fields)
+        if (uri.isEmpty()) return
+        val device = devices.getCurrentDevice() ?: run {
+            view.setDeeplinkStatus(MyMessageBundle.message("adb.status.noDevice"), null)
+            return
+        }
+        val action = fields.action.trim()
+        val command = DeeplinkCommandCodec.buildCommand(fields)
+        deeplinkJob?.cancel()
+        settings.addDeeplinkHistory(command)
+        view.setDeeplinkStatus(MyMessageBundle.message("adb.status.starting"), command)
+        deeplinkJob = launchSafely(
+            "launch deeplink",
+            onError = {
+                view.setDeeplinkStatus(
+                    MyMessageBundle.message("adb.status.failed", it.message.orEmpty()),
+                    null
+                )
+            },
+        ) {
+            val output = withContext(ioDispatcher) { adb.startIntent(device, uri, action) }
+            val summary = output.lineSequence().map { it.trim() }.lastOrNull { it.isNotEmpty() }
+                ?: MyMessageBundle.message("adb.status.started")
+            val success = !output.contains("Error", ignoreCase = true) &&
+                !output.contains("unable to resolve", ignoreCase = true)
+            view.setDeeplinkStatus(
+                if (success) summary else MyMessageBundle.message("adb.status.failed", summary),
+                output
+            )
+        }
+    }
+
+    private fun copyDeeplink(fields: DeeplinkFields) {
+        val command = DeeplinkCommandCodec.buildCommand(fields)
+        if (command.isEmpty()) {
+            view.setDeeplinkStatus(MyMessageBundle.message("adb.status.nothingToCopy"), null)
+            return
+        }
+        view.copyToClipboard(command)
+        view.setDeeplinkStatus(MyMessageBundle.message("adb.status.copied"), command)
+    }
+
+    private fun showDeeplinkHistory() {
+        view.showHistoryDialog(settings.getDeeplinkHistory()) { command ->
+            view.setDeeplinkFields(DeeplinkCommandCodec.parse(command))
         }
     }
 }

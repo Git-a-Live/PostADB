@@ -20,6 +20,8 @@ class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
         const val MIN_HISTORY = 1
         const val MAX_HISTORY = 30
         const val MAX_PACKAGE_HISTORY = 20
+        const val MAX_CUSTOM_COMMANDS = 20
+        const val MAX_CUSTOM_COMMAND_HISTORY = 20
 
         const val LANGUAGE_AUTO = "auto"
         const val LANGUAGE_EN = "en"
@@ -32,6 +34,14 @@ class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
 
         private fun normalizeStoredLanguage(code: String?): String =
             code?.trim()?.lowercase(Locale.ROOT) ?: LANGUAGE_AUTO
+
+        private fun sanitizeCommands(commands: List<String?>, limit: Int): MutableList<String> =
+            commands.asSequence()
+                .mapNotNull { it?.trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
+                .take(limit)
+                .toMutableList()
 
         fun getInstance(): AdbToolsSettings = service()
     }
@@ -46,6 +56,8 @@ class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
         var maxDeeplinkHistory: Int = DEFAULT_MAX_HISTORY
         var deeplinkHistory: MutableList<String> = mutableListOf()
         var packageHistory: MutableList<String> = mutableListOf()
+        var customCommands: MutableList<String> = mutableListOf()
+        var customCommandHistory: MutableList<String> = mutableListOf()
         var language: String = LANGUAGE_AUTO
     }
 
@@ -75,6 +87,11 @@ class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
                 .distinct()
                 .take(MAX_PACKAGE_HISTORY)
                 .toMutableList()
+            customCommands = sanitizeCommands(loaded.customCommands.orEmpty(), MAX_CUSTOM_COMMANDS)
+            customCommandHistory = sanitizeCommands(
+                loaded.customCommandHistory.orEmpty(),
+                MAX_CUSTOM_COMMAND_HISTORY
+            )
             language = normalizeStoredLanguage(loaded.language)
         }
     }
@@ -132,6 +149,34 @@ class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
         state.packageHistory.add(0, packageName)
         while (state.packageHistory.size > MAX_PACKAGE_HISTORY) {
             state.packageHistory.removeAt(state.packageHistory.lastIndex)
+        }
+    }
+
+    fun getCustomCommands(): List<String> = state.customCommands.toList()
+
+    fun addCustomCommand(command: String) {
+        val trimmed = command.trim()
+        if (trimmed.isEmpty()) return
+        state.customCommands.remove(trimmed)
+        state.customCommands.add(0, trimmed)
+        while (state.customCommands.size > MAX_CUSTOM_COMMANDS) {
+            state.customCommands.removeAt(state.customCommands.lastIndex)
+        }
+    }
+
+    fun removeCustomCommand(command: String) {
+        state.customCommands.remove(command)
+    }
+
+    fun getCustomCommandHistory(): List<String> = state.customCommandHistory.toList()
+
+    fun addCustomCommandHistory(command: String) {
+        val trimmed = command.trim()
+        if (trimmed.isEmpty()) return
+        state.customCommandHistory.remove(trimmed)
+        state.customCommandHistory.add(0, trimmed)
+        while (state.customCommandHistory.size > MAX_CUSTOM_COMMAND_HISTORY) {
+            state.customCommandHistory.removeAt(state.customCommandHistory.lastIndex)
         }
     }
 
