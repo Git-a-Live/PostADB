@@ -32,7 +32,9 @@ object KeyEventCatalog {
             LOG.warn("Failed to read KEYCODE constants from Android SDK", t)
             return emptyList()
         }
-        cached = items
+        // Only cache a successful non-empty catalog; an empty result usually means no Android
+        // platform is installed yet, so later calls should retry once the SDK becomes available.
+        if (items.isNotEmpty()) cached = items
         return items
     }
 
