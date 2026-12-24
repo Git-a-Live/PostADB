@@ -47,6 +47,9 @@ class DevicePanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLayo
     override var onCancelDirectoryListings: (() -> Unit)? = null
 
     companion object {
+        private const val ADB_ROOT_COMMAND = "adb root"
+        private const val ADB_REMOUNT_COMMAND = "adb remount"
+
         private val PUSH_DIR_PRESETS = arrayOf(
             "/sdcard/",
             "/sdcard/Download/",
@@ -111,7 +114,9 @@ class DevicePanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLayo
             MyMessageBundle.message("adb.dev.dataOn") to { onQuickCommand?.invoke(AdbShellCommands.DATA_ON) },
             MyMessageBundle.message("adb.dev.dataOff") to { onQuickCommand?.invoke(AdbShellCommands.DATA_OFF) },
             MyMessageBundle.message("adb.dev.layoutBounds") to { onQuickCommand?.invoke(AdbShellCommands.TOGGLE_LAYOUT_BOUNDS) },
-            MyMessageBundle.message("adb.dev.reboot") to { onReboot?.invoke() }
+            MyMessageBundle.message("adb.dev.reboot") to { onReboot?.invoke() },
+            MyMessageBundle.message("adb.dev.tempRoot") to { onCommandRun?.invoke(ADB_ROOT_COMMAND) },
+            MyMessageBundle.message("adb.dev.remountRw") to { onCommandRun?.invoke(ADB_REMOUNT_COMMAND) }
         ))
         addFileTransferSection(row++)
         addShellSection(row)
@@ -475,12 +480,11 @@ class DevicePanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLayo
         section.border = PanelStyle.sectionBorder(title)
         val content = JBPanel<JBPanel<*>>(GridBagLayout())
 
-        // Two fixed-width button columns flanked by three equal flexible spacers:
-        // left margin = middle gap = right margin = (contentWidth - 2 * buttonWidth) / 3.
-        for ((i, pair) in buttons.withIndex()) {
-            addFixedButton(content, pair.first, 1 + (i % 2) * 2, i / 2) { pair.second() }
-        }
-        for (spacerCol in intArrayOf(0, 2, 4)) {
+        // Three fixed-width button columns flanked by four equal flexible spacers:
+        // left margin = inter-column gaps = right margin = (contentWidth - 3 * buttonWidth) / 4.
+        val columns = 3
+        val buttonWidth = quickButtonWidth(buttons)
+        for (spacerCol in 0..(columns * 2) step 2) {
             val spacer = JPanel()
             spacer.preferredSize = Dimension(0, 0)
             spacer.minimumSize = Dimension(0, 0)
@@ -490,9 +494,20 @@ class DevicePanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLayo
                 weightx = 1.0
             })
         }
+        for ((i, pair) in buttons.withIndex()) {
+            addFixedButton(content, pair.first, buttonWidth, 1 + (i % columns) * 2, i / columns) { pair.second() }
+        }
 
         addSectionBody(section, content)
         addSection(section, row)
+    }
+
+    /** Uniform button width that fits the widest label in the current button font. */
+    private fun quickButtonWidth(buttons: List<Pair<String, () -> Unit>>): Int {
+        val sample = AccentButton("")
+        val metrics = sample.getFontMetrics(sample.font)
+        val widest = buttons.maxOf { metrics.stringWidth(it.first) } + JBUI.scale(24)
+        return maxOf(JBUI.scale(160), widest)
     }
 
     /** Inner content inset matches Remote panel sections: 4 logical px from the titled border. */
@@ -530,9 +545,11 @@ class DevicePanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLayo
         content.add(section, gbc)
     }
 
-    private fun addFixedButton(section: JPanel, label: String, col: Int, row: Int, action: () -> Unit) {
+    private fun addFixedButton(
+        section: JPanel, label: String, width: Int, col: Int, row: Int, action: () -> Unit
+    ) {
         val btn = AccentButton(label)
-        btn.preferredSize = Dimension(JBUI.scale(180), JBUI.scale(32))
+        btn.preferredSize = Dimension(width, JBUI.scale(32))
         btn.addActionListener { action() }
         section.add(btn, GridBagConstraints().apply {
             gridx = col
@@ -540,8 +557,8 @@ class DevicePanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLayo
             fill = GridBagConstraints.NONE
             anchor = GridBagConstraints.WEST
             weightx = 0.0
-            // Horizontal gaps come from the three equal spacers, so no horizontal cell insets.
-            insets = JBUI.insets(PanelStyle.CONTROL_GAP, 0, PanelStyle.SECTION_PADDING, 0)
+            // Horizontal gaps come from the four equal spacers, so no horizontal cell insets.
+            insets = JBUI.insets(PanelStyle.ROW_GAP, 0, PanelStyle.ROW_GAP, 0)
         })
     }
 }
