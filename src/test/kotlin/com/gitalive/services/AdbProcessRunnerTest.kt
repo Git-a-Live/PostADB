@@ -1,6 +1,10 @@
 package com.gitalive.services
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -40,5 +44,18 @@ class AdbProcessRunnerTest {
         else listOf("sh", "-c", "sleep 10")
         val result = AdbProcessRunner.run(command, 1L)
         assertTrue(result.timedOut)
+    }
+
+    @Test
+    fun cancellingRunAbortsTheProcessWithoutHanging() = runBlocking {
+        val command = if (isWindows) listOf("cmd", "/c", "ping -n 30 127.0.0.1 > nul")
+        else listOf("sh", "-c", "sleep 30")
+        val job = async(Dispatchers.Default) { AdbProcessRunner.run(command, 60L) }
+        delay(500)
+        withTimeout(10_000) {
+            job.cancel()
+            job.join()
+        }
+        assertTrue(job.isCancelled)
     }
 }

@@ -71,13 +71,21 @@ object AdbProcessRunner {
             abort(process, reader)
             throw e
         }
-        if (!finished) {
-            process.destroyForcibly()
-            withTimeoutOrNull(KILL_WAIT_TIMEOUT_MS.milliseconds) {
-                runInterruptible { process.waitFor() }
+        val output = try {
+            if (!finished) {
+                destroyProcessTree(process)
+                withTimeoutOrNull(KILL_WAIT_TIMEOUT_MS.milliseconds) {
+                    runInterruptible { process.waitFor() }
+                }
             }
+            withTimeoutOrNull(READER_JOIN_TIMEOUT_MS.milliseconds) { reader.await() }
+        } catch (e: CancellationException) {
+            abort(process, reader)
+            throw e
+        } catch (e: InterruptedException) {
+            abort(process, reader)
+            throw e
         }
-        val output = withTimeoutOrNull(READER_JOIN_TIMEOUT_MS.milliseconds) { reader.await() }
         if (output == null) {
             abort(process, reader)
         }
@@ -90,9 +98,20 @@ object AdbProcessRunner {
      * killed to release it instead of letting the coroutineScope wait on the child job.
      */
     private fun abort(process: Process, reader: Deferred<Pair<String, Boolean>>) {
-        process.destroyForcibly()
+        destroyProcessTree(process)
         runCatching { process.inputStream.close() }
         reader.cancel()
+    }
+
+    /**
+     * Kills the process and any descendants it spawned. Descendants inherit the output pipe
+     * handles, so killing only the direct process can leave the reader thread blocked in
+     * `read` until those children exit on their own.
+     */
+    private fun destroyProcessTree(process: Process) {
+        val descendants = runCatching { process.descendants().toList() }.getOrDefault(emptyList())
+        descendants.forEach { runCatching { it.destroyForcibly() } }
+        process.destroyForcibly()
     }
 
     private fun readOutput(process: Process, maxOutputChars: Int): Pair<String, Boolean> {
