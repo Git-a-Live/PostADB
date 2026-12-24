@@ -27,19 +27,21 @@ abstract class BuildDateVersionValueSource : ValueSource<String, ValueSourcePara
 version = providers.of(BuildDateVersionValueSource::class) {}.get()
 
 // Resolve a local Android Studio installation:
-// explicit override -> local.properties -> JetBrains Toolbox state -> platform default install locations.
-fun findLocalAndroidStudio(): File? {
+// Discovers every local Android Studio installation: explicit override -> Toolbox state -> platform defaults.
+fun findLocalAndroidStudios(): List<File> {
     val localProperties = Properties().apply {
         val localPropertiesFile = rootProject.file("local.properties")
         if (localPropertiesFile.isFile) localPropertiesFile.inputStream().use(::load)
     }
-    val explicitPath = providers.gradleProperty("androidStudioPath").orNull
-        ?: providers.environmentVariable("ANDROID_STUDIO_HOME").orNull
-        ?: localProperties.getProperty("androidStudioPath")?.takeIf { it.isNotBlank() }
-    if (explicitPath != null) {
-        val dir = file(explicitPath)
+    val explicitPaths = listOfNotNull(
+        providers.gradleProperty("androidStudioPath").orNull,
+        providers.environmentVariable("ANDROID_STUDIO_HOME").orNull,
+        localProperties.getProperty("androidStudioPath")?.takeIf { it.isNotBlank() },
+    ).distinct()
+    val explicitDirs = explicitPaths.map { path ->
+        val dir = file(path)
         if (!dir.isDirectory) throw GradleException("Configured Android Studio path does not exist: ${dir.absolutePath}")
-        return dir
+        dir
     }
 
     val osName = providers.systemProperty("os.name").get().lowercase()
@@ -53,11 +55,13 @@ fun findLocalAndroidStudio(): File? {
         else -> File(userHome, ".local/share/JetBrains/Toolbox/state.json")
     }
     if (toolboxState != null && toolboxState.isFile) {
-        val tools = (JsonSlurper().parse(toolboxState) as? Map<*, *>)?.get("tools") as? List<*>
-        tools?.filterIsInstance<Map<*, *>>()
-            ?.filter { it["toolId"] == "AndroidStudio" }
-            ?.mapNotNull { it["installLocation"] as? String }
-            ?.mapTo(candidates) { File(it) }
+        runCatching {
+            val tools = (JsonSlurper().parse(toolboxState) as? Map<*, *>)?.get("tools") as? List<*>
+            tools?.filterIsInstance<Map<*, *>>()
+                ?.filter { it["toolId"] == "AndroidStudio" }
+                ?.mapNotNull { it["installLocation"] as? String }
+                ?.mapTo(candidates) { File(it) }
+        }
     }
 
     when {
@@ -73,14 +77,19 @@ fun findLocalAndroidStudio(): File? {
         }
     }
 
-    return candidates.firstOrNull { dir ->
+    val discovered = candidates.filter { dir ->
         dir.isDirectory && (File(dir, "product-info.json").isFile || File(dir, "Contents/product-info.json").isFile)
     }
+    return (explicitDirs + discovered).distinctBy { it.canonicalPath }
 }
 
-// Android Studio release downloaded by the IntelliJ Platform Gradle Plugin when no local installation is found.
+/** Preferred single local installation used as the compile/test platform. */
+fun findLocalAndroidStudio(): File? = findLocalAndroidStudios().firstOrNull()
+
+// Android Studio release downloaded by the IntelliJ Platform Gradle Plugin only when no local installation is found.
 val fallbackAndroidStudioVersion = "2026.2.3.7"
 val localAndroidStudio: File? = findLocalAndroidStudio()
+val localAndroidStudios: List<File> = findLocalAndroidStudios()
 
 // Local signing properties are ignored by Git; keys are stored outside the repository.
 val signingProperties = Properties().apply {
@@ -115,8 +124,14 @@ intellijPlatform {
     }
     pluginVerification {
         ides {
-            create(IntelliJPlatformType.AndroidStudio, "2025.3.1.7")
-            localAndroidStudio?.let { local(it) } ?: current()
+            // Verify against every locally installed Android Studio first; only fall back to
+            // downloading when no local installation exists at all.
+            if (localAndroidStudios.isNotEmpty()) {
+                localAndroidStudios.forEach { local(it) }
+            } else {
+                logger.lifecycle("No local Android Studio found; verifyPlugin will download Android Studio $fallbackAndroidStudioVersion")
+                create(IntelliJPlatformType.AndroidStudio, "2025.3.1.7")
+            }
         }
     }
     signing {
