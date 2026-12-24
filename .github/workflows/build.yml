@@ -36,7 +36,7 @@ jobs:
           java-version: '21'
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Compile and test
         run: ./gradlew compileKotlin compileTestKotlin test --console=plain
@@ -48,7 +48,7 @@ jobs:
         run: ./gradlew buildPlugin --console=plain
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ADBToolsWithGUI-build
           path: build/output/*.zip
