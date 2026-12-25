@@ -1,5 +1,6 @@
 package com.gitalive.services
 
+import com.gitalive.model.CustomCommand
 import com.gitalive.settings.AdbToolsSettings
 import com.intellij.util.xmlb.XmlSerializer
 import org.jdom.Element
@@ -114,4 +115,78 @@ class StateDeserializationTest {
         assertFalse(settings.monkeyDefaultIgnoreCrashes)
         assertTrue(settings.monkeyDefaultIgnoreTimeouts)
     }
+
+    @Test
+    fun customCommandsLoadTrimmedDeduplicatedAndCapped() {
+        val original = AdbToolsSettings.State().apply {
+            customCommands = mutableListOf(
+                customEntry(" note ", " adb devices "),
+                customEntry("dup", "adb devices"),
+                customEntry("blank", "   "),
+                customEntry("", "pm list packages"),
+            )
+        }
+        val loaded = XmlSerializer.deserialize(XmlSerializer.serialize(original), AdbToolsSettings.State::class.java)
+        val settings = AdbToolsSettings().apply { loadState(loaded) }
+
+        assertEquals(
+            listOf(
+                CustomCommand("note", "adb devices"),
+                CustomCommand("", "pm list packages"),
+            ),
+            settings.getCustomCommands()
+        )
+
+        val overflow = AdbToolsSettings.State().apply {
+            customCommands = (0..105).map { customEntry("n$it", "cmd-$it") }.toMutableList()
+        }
+        val capped = AdbToolsSettings().apply {
+            loadState(
+                XmlSerializer.deserialize(
+                    XmlSerializer.serialize(overflow),
+                    AdbToolsSettings.State::class.java
+                )
+            )
+        }
+        assertEquals(AdbToolsSettings.MAX_CUSTOM_COMMANDS, capped.getCustomCommands().size)
+    }
+
+    @Test
+    fun customCommandsSaveDuplicateLimitAndDelete() {
+        val settings = AdbToolsSettings()
+        assertEquals(
+            AdbToolsSettings.CustomCommandSaveResult.SAVED,
+            settings.saveCustomCommand(" first ", " adb devices ")
+        )
+        assertEquals(listOf(CustomCommand("first", "adb devices")), settings.getCustomCommands())
+        assertEquals(
+            AdbToolsSettings.CustomCommandSaveResult.DUPLICATE,
+            settings.saveCustomCommand("other", "adb devices ")
+        )
+        assertEquals(1, settings.getCustomCommands().size)
+
+        (1 until AdbToolsSettings.MAX_CUSTOM_COMMANDS).forEach { index ->
+            assertEquals(
+                AdbToolsSettings.CustomCommandSaveResult.SAVED,
+                settings.saveCustomCommand("", "cmd-$index")
+            )
+        }
+        assertEquals(
+            AdbToolsSettings.CustomCommandSaveResult.LIMIT_REACHED,
+            settings.saveCustomCommand("", "one-more")
+        )
+        assertEquals(AdbToolsSettings.MAX_CUSTOM_COMMANDS, settings.getCustomCommands().size)
+
+        settings.deleteCustomCommands(listOf("adb devices", "cmd-1"))
+        assertEquals(
+            AdbToolsSettings.MAX_CUSTOM_COMMANDS - 2,
+            settings.getCustomCommands().size
+        )
+    }
+
+    private fun customEntry(remark: String, command: String): AdbToolsSettings.CustomCommandEntry =
+        AdbToolsSettings.CustomCommandEntry().apply {
+            this.remark = remark
+            this.command = command
+        }
 }

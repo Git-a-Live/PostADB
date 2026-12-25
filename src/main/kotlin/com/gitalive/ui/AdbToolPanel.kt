@@ -10,8 +10,9 @@ import com.gitalive.services.KeyEventCatalog
 import com.gitalive.settings.AdbToolsSettings
 import com.gitalive.ui.presenter.AdbToolPresenter
 import com.gitalive.ui.presenter.BasePresenter
-import com.gitalive.ui.presenter.DevicePresenter
 import com.gitalive.ui.presenter.CommandsPresenter
+import com.gitalive.ui.presenter.CustomCommandsPresenter
+import com.gitalive.ui.presenter.DevicePresenter
 import com.gitalive.ui.view.AdbToolView
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.EDT
@@ -198,6 +199,18 @@ class AdbToolPanel(private val project: Project) :
                 adb = adbService,
                 scope = scope,
                 ioDispatcher = adbDispatcher
+            )
+            presenters += presenter
+            presenter.attach()
+            view
+        }
+        addTab("adb.tab.custom") {
+            val view = CustomCommandsPanel(project)
+            val presenter = CustomCommandsPresenter(
+                view = view,
+                settings = settings,
+                terminal = IdeTerminalLauncher(project),
+                scope = scope
             )
             presenters += presenter
             presenter.attach()

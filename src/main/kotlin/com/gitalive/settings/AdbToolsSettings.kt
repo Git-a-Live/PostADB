@@ -1,6 +1,7 @@
 package com.gitalive.settings
 
 import com.gitalive.ExternalLanguageRegistry
+import com.gitalive.model.CustomCommand
 import com.intellij.openapi.components.PersistentStateComponent
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.State
@@ -21,6 +22,7 @@ class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
         const val MAX_HISTORY = 30
         const val MAX_PACKAGE_HISTORY = 20
         const val MAX_MODULE_COMMAND_HISTORY = 20
+        const val MAX_CUSTOM_COMMANDS = 100
 
         const val LANGUAGE_AUTO = "auto"
         const val LANGUAGE_EN = "en"
@@ -45,6 +47,14 @@ class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
         fun getInstance(): AdbToolsSettings = service()
     }
 
+    /** Mutable bean with a no-arg constructor so XML serialization tolerates missing fields. */
+    class CustomCommandEntry {
+        var remark: String = ""
+        var command: String = ""
+    }
+
+    enum class CustomCommandSaveResult { SAVED, DUPLICATE, LIMIT_REACHED }
+
     /**
      * Persisted field names retain the legacy broadcast-oriented names so existing
      * adbToolsSettings.xml files load without migration.
@@ -63,6 +73,7 @@ class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
         var permissionHistory: MutableList<String> = mutableListOf()
         var inputHistory: MutableList<String> = mutableListOf()
         var wmHistory: MutableList<String> = mutableListOf()
+        var customCommands: MutableList<CustomCommandEntry> = mutableListOf()
         var language: String = LANGUAGE_AUTO
     }
 
@@ -105,9 +116,23 @@ class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
             permissionHistory = sanitizeCommands(loaded.permissionHistory.orEmpty(), MAX_MODULE_COMMAND_HISTORY)
             inputHistory = sanitizeCommands(loaded.inputHistory.orEmpty(), MAX_MODULE_COMMAND_HISTORY)
             wmHistory = sanitizeCommands(loaded.wmHistory.orEmpty(), MAX_MODULE_COMMAND_HISTORY)
+            customCommands = sanitizeCustomCommands(loaded.customCommands.orEmpty())
             language = normalizeStoredLanguage(loaded.language)
         }
     }
+
+    private fun sanitizeCustomCommands(entries: List<CustomCommandEntry>): MutableList<CustomCommandEntry> =
+        entries.asSequence()
+            .map { entry ->
+                CustomCommandEntry().apply {
+                    remark = entry.remark.orEmpty().trim()
+                    command = entry.command.orEmpty().trim()
+                }
+            }
+            .filter { it.command.isNotEmpty() }
+            .distinctBy { it.command }
+            .take(MAX_CUSTOM_COMMANDS)
+            .toMutableList()
 
     val languageCode: String
         get() = state.language.takeIf {
@@ -210,6 +235,38 @@ class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
     fun addInputHistory(command: String) = addModuleHistory(state.inputHistory, command)
 
     fun getWmHistory(): List<String> = state.wmHistory.toList()
+
+    fun getCustomCommands(): List<CustomCommand> =
+        state.customCommands.map { CustomCommand(remark = it.remark, command = it.command) }
+
+    /**
+     * Saves a new quick command at the top of the list.
+     * An existing record with the same command text blocks the save; reaching [MAX_CUSTOM_COMMANDS]
+     * also blocks the save and leaves deletion to the user.
+     */
+    fun saveCustomCommand(remark: String, command: String): CustomCommandSaveResult {
+        val trimmedCommand = command.trim()
+        if (state.customCommands.any { it.command == trimmedCommand }) {
+            return CustomCommandSaveResult.DUPLICATE
+        }
+        if (state.customCommands.size >= MAX_CUSTOM_COMMANDS) {
+            return CustomCommandSaveResult.LIMIT_REACHED
+        }
+        state.customCommands.add(
+            0,
+            CustomCommandEntry().apply {
+                this.remark = remark.trim()
+                this.command = trimmedCommand
+            }
+        )
+        return CustomCommandSaveResult.SAVED
+    }
+
+    fun deleteCustomCommands(commands: Collection<String>) {
+        if (commands.isEmpty()) return
+        val targets = commands.toSet()
+        state.customCommands.removeAll { it.command in targets }
+    }
 
     fun addWmHistory(command: String) = addModuleHistory(state.wmHistory, command)
 
