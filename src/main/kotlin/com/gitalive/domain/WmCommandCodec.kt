@@ -28,6 +28,7 @@ data class WmFields(
     val bottom: String = "",
     val scaling: String = "",
     val immersive: String = "",
+    val displayId: String = "",
 )
 
 /**
@@ -109,6 +110,14 @@ object WmCommandCodec {
             WmCommandType.IMMERSIVE -> fields.immersive.trim().takeIf { it.isNotEmpty() }?.let { parts += it }
             WmCommandType.DISMISS_KEYGUARD -> {}
         }
+        val displayId = fields.displayId.trim()
+        val supportsDisplay = fields.type == WmCommandType.SIZE ||
+            fields.type == WmCommandType.DENSITY ||
+            fields.type == WmCommandType.SCALING
+        if (supportsDisplay && displayId.isNotEmpty()) {
+            parts += "-d"
+            parts += displayId
+        }
         return parts.joinToString(" ")
     }
 
@@ -139,8 +148,16 @@ object WmCommandCodec {
         if (tokens.firstOrNull() == "wm") tokens.removeAt(0)
         if (tokens.isEmpty()) return WmFields()
         val type = WmCommandType.entries.firstOrNull { it.subcommand == tokens[0] } ?: WmCommandType.SIZE
-        val value = tokens.drop(1).joinToString(" ")
-        return when (type) {
+        val rest = tokens.drop(1).toMutableList()
+        var displayId = ""
+        val displayIndex = rest.indexOf("-d")
+        if (displayIndex >= 0 && displayIndex + 1 < rest.size) {
+            displayId = rest[displayIndex + 1]
+            rest.removeAt(displayIndex + 1)
+            rest.removeAt(displayIndex)
+        }
+        val value = rest.joinToString(" ")
+        val parsed = when (type) {
             WmCommandType.SIZE -> parseSize(value)
             WmCommandType.DENSITY -> parseDensity(value)
             WmCommandType.OVERSCAN -> parseOverscan(value)
@@ -148,6 +165,7 @@ object WmCommandCodec {
             WmCommandType.IMMERSIVE -> WmFields(type = type, action = WmAction.SET, immersive = value)
             WmCommandType.DISMISS_KEYGUARD -> WmFields(type = type, action = WmAction.SET)
         }
+        return parsed.copy(displayId = displayId)
     }
 
     private fun parseSize(value: String): WmFields {

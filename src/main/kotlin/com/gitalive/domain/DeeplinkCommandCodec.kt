@@ -6,6 +6,7 @@ data class DeeplinkFields(
     val host: String = "",
     val path: String = "",
     val query: String = "",
+    val displayId: String = "",
 )
 
 /**
@@ -36,25 +37,29 @@ object DeeplinkCommandCodec {
         if (uri.isEmpty()) return ""
         val action = fields.action.trim()
         val actionPart = if (action.isEmpty()) "" else "-a $action "
-        return "am start ${actionPart}-d \"$uri\""
+        val displayId = fields.displayId.trim()
+        val displayPart = if (displayId.isEmpty()) "" else "--display $displayId "
+        return "am start ${actionPart}${displayPart}-d \"$uri\""
     }
 
     fun parse(command: String): DeeplinkFields {
         val tokens = CommandTokenizer.tokenize(command)
         var action = ""
         var uri = ""
+        var displayId = ""
         var i = 0
         while (i < tokens.size) {
             when (tokens[i]) {
                 "-a" -> { if (i + 1 < tokens.size) action = tokens[i + 1]; i += 2 }
                 "-d" -> { if (i + 1 < tokens.size) uri = tokens[i + 1]; i += 2 }
+                "--display" -> { if (i + 1 < tokens.size) displayId = tokens[i + 1]; i += 2 }
                 else -> i++
             }
         }
-        if (uri.isEmpty()) return DeeplinkFields(action = action)
+        if (uri.isEmpty()) return DeeplinkFields(action = action, displayId = displayId)
 
         val schemeEnd = uri.indexOf("://")
-        if (schemeEnd < 0) return DeeplinkFields(action = action, host = uri)
+        if (schemeEnd < 0) return DeeplinkFields(action = action, host = uri, displayId = displayId)
         val scheme = uri.substring(0, schemeEnd)
         var rest = uri.substring(schemeEnd + 3)
         var query = ""
@@ -70,6 +75,6 @@ object DeeplinkCommandCodec {
             host = rest.substring(0, slashIdx)
             path = rest.substring(slashIdx + 1)
         }
-        return DeeplinkFields(action, scheme, host, path, query)
+        return DeeplinkFields(action, scheme, host, path, query, displayId)
     }
 }

@@ -4,13 +4,14 @@ import com.gitalive.MyMessageBundle
 import com.gitalive.domain.ContentFields
 import com.gitalive.domain.DeviceDirectoryListing
 import com.gitalive.domain.IntentFields
+import com.gitalive.domain.PackageAction
 import com.gitalive.domain.PermissionFields
 import com.gitalive.model.DeviceInfo
 import com.gitalive.services.AdbCommands
 import com.gitalive.services.DeviceRegistry
 import com.gitalive.services.InputHistoryState
 import com.gitalive.settings.AdbToolsSettings
-import com.gitalive.ui.view.ApplicationView
+import com.gitalive.ui.view.CommonOperationsView
 import com.gitalive.ui.view.DeviceView
 import com.gitalive.ui.view.CommandsView
 import kotlinx.coroutines.CoroutineScope
@@ -44,9 +45,9 @@ class ConcurrencyTest {
         try {
             val devices = SimpleDeviceRegistry(device).apply { selectDevice(device) }
             val adb = BlockingPackagesAdb()
-            val view = FakeApplicationView()
-            val presenter = ApplicationPresenter(
-                view, devices, adb, AdbToolsSettings(), scope, io
+            val view = FakeCommonOperationsView()
+            val presenter = CommonOperationsPresenter(
+                view, devices, adb, AdbToolsSettings(), InputHistoryState(), { emptyList() }, scope, io
             )
 
             presenter.attach()
@@ -72,15 +73,15 @@ class ConcurrencyTest {
         try {
             val devices = SimpleDeviceRegistry(device).apply { selectDevice(device) }
             val adb = RecordingAdb(expectedCalls = 3)
-            val view = FakeDeviceView()
-            val presenter = DevicePresenter(
-                view, devices, adb, InputHistoryState(), { emptyList() }, scope, io
+            val view = FakeCommonOperationsView()
+            val presenter = CommonOperationsPresenter(
+                view, devices, adb, AdbToolsSettings(), InputHistoryState(), { emptyList() }, scope, io
             )
 
             presenter.attach()
-            view.onKeyClick?.invoke(4)
-            view.onKeyClick?.invoke(3)
-            view.onKeyClick?.invoke(24)
+            view.onManualKeySend?.invoke("4", "", "")
+            view.onManualKeySend?.invoke("3", "", "")
+            view.onManualKeySend?.invoke("24", "", "")
 
             assertTrue(adb.allDone.await(5, TimeUnit.SECONDS))
             assertEquals(
@@ -123,13 +124,13 @@ class ConcurrencyTest {
             }
         }
 
-        override suspend fun sendKeyEvent(device: DeviceInfo, key: String): String = ""
-        override suspend fun sendText(device: DeviceInfo, text: String): String = ""
+        override suspend fun sendKeyEvent(device: DeviceInfo, key: String, displayId: String): String = ""
+        override suspend fun sendText(device: DeviceInfo, text: String, displayId: String): String = ""
         override suspend fun startIntent(device: DeviceInfo, uri: String, action: String) = ""
         override suspend fun uninstallApp(device: DeviceInfo, packageName: String): String = "Success"
         override suspend fun reboot(device: DeviceInfo) = ""
-        override suspend fun installApk(device: DeviceInfo, apkPath: String) = ""
-        override suspend fun installMultipleApks(device: DeviceInfo, apkPaths: List<String>) = ""
+        override suspend fun installApk(device: DeviceInfo, apkPath: String, args: List<String>) = ""
+        override suspend fun installMultipleApks(device: DeviceInfo, apkPaths: List<String>, args: List<String>) = ""
         override suspend fun pushFile(device: DeviceInfo, localPath: String, remotePath: String) = ""
         override suspend fun runRawAdb(device: DeviceInfo, args: List<String>) = ""
     }
@@ -137,18 +138,8 @@ class ConcurrencyTest {
     private class FakeDeviceView : DeviceView {
         override var onQuickCommand: ((String) -> Unit)? = null
         override var onReboot: (() -> Unit)? = null
-        override var onPushFile: ((String, String) -> Unit)? = null
-        override var onListDirectories: ((String, (DeviceDirectoryListing) -> Unit) -> Unit)? = null
-        override var onCancelDirectoryListings: (() -> Unit)? = null
-        override var onKeyClick: ((Int) -> Unit)? = null
-        override var onManualKeySend: ((String) -> Unit)? = null
-        override var onTextSend: ((String) -> Unit)? = null
-        override var onKeyCompletionQuery: ((String) -> List<String>)? = null
 
         override fun setQuickCommandStatus(message: String, tooltip: String?) = Unit
-        override fun setTransferStatus(message: String, tooltip: String?) = Unit
-        override fun showHistory(records: List<String>) = Unit
-        override fun clearTextInput() = Unit
     }
 
     private class RecordingAdb(private val expectedCalls: Int) : AdbCommands {
@@ -161,27 +152,30 @@ class ConcurrencyTest {
         }
 
         override suspend fun executeShell(device: DeviceInfo, command: String): String = ""
-        override suspend fun sendKeyEvent(device: DeviceInfo, key: String): String {
+        override suspend fun sendKeyEvent(device: DeviceInfo, key: String, displayId: String): String {
             record("key:${device.serial}:$key")
             return ""
         }
-        override suspend fun sendText(device: DeviceInfo, text: String): String = ""
+        override suspend fun sendText(device: DeviceInfo, text: String, displayId: String): String = ""
         override suspend fun startIntent(device: DeviceInfo, uri: String, action: String) = ""
         override suspend fun uninstallApp(device: DeviceInfo, packageName: String): String = "Success"
         override suspend fun reboot(device: DeviceInfo) = ""
-        override suspend fun installApk(device: DeviceInfo, apkPath: String) = ""
-        override suspend fun installMultipleApks(device: DeviceInfo, apkPaths: List<String>) = ""
+        override suspend fun installApk(device: DeviceInfo, apkPath: String, args: List<String>) = ""
+        override suspend fun installMultipleApks(device: DeviceInfo, apkPaths: List<String>, args: List<String>) = ""
         override suspend fun pushFile(device: DeviceInfo, localPath: String, remotePath: String) = ""
         override suspend fun runRawAdb(device: DeviceInfo, args: List<String>) = ""
     }
 
-    private class FakeApplicationView : ApplicationView {
-        override var onInstall: ((String) -> Unit)? = null
+    private class FakeCommonOperationsView : CommonOperationsView {
+        override var onInstall: ((String, String, String) -> Unit)? = null
         override var onLoadPackages: (() -> Unit)? = null
-        override var onStartApp: ((String) -> Unit)? = null
-        override var onForceStopApp: ((String) -> Unit)? = null
-        override var onWipeData: ((String) -> Unit)? = null
-        override var onUninstallApp: ((String) -> Unit)? = null
+        override var onPackageAction: ((PackageAction, String, String) -> Unit)? = null
+        override var onPushFile: ((String, String) -> Unit)? = null
+        override var onListDirectories: ((String, (DeviceDirectoryListing) -> Unit) -> Unit)? = null
+        override var onCancelDirectoryListings: (() -> Unit)? = null
+        override var onManualKeySend: ((String, String, String) -> Unit)? = null
+        override var onTextSend: ((String, String) -> Unit)? = null
+        override var onKeyCompletionQuery: ((String) -> List<String>)? = null
 
         val loadedPackages = mutableListOf<String>()
         var lastStatus = ""
@@ -198,6 +192,11 @@ class ConcurrencyTest {
         override fun clearPackages() {
             loadedPackages.clear()
         }
+        override fun clearPackageList() = Unit
         override fun setPackageHistory(history: List<String>) = Unit
+        override fun setTransferStatus(message: String, tooltip: String?) = Unit
+        override fun showHistory(records: List<String>) = Unit
+        override fun clearTextInput() = Unit
+        override fun setKeyEventHint(message: String?) = Unit
     }
 }

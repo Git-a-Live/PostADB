@@ -17,6 +17,7 @@ internal object HistoryFields {
 
     object Keys {
         const val APP_APK = "adbTools.history.app.apk"
+        const val APP_INSTALL_USER = "adbTools.history.app.install.user"
         const val INTENT_ACTION = "adbTools.history.intent.action"
         const val INTENT_DATA = "adbTools.history.intent.data"
         const val INTENT_MIME = "adbTools.history.intent.mime"
@@ -62,6 +63,10 @@ internal object HistoryFields {
         const val PERMISSION_PACKAGE = "adbTools.history.permission.package"
         const val PERMISSION_PERMISSION = "adbTools.history.permission.permission"
         const val PERMISSION_USER = "adbTools.history.permission.user"
+        const val PACKAGE_ACTION_USER = "adbTools.history.app.action.user"
+        const val KEY_EVENT_DELAY = "adbTools.history.keyevent.delay"
+        const val KEY_EVENT_DURATION = "adbTools.history.keyevent.duration"
+        const val DISPLAY_ID = "adbTools.history.display.id"
 
         fun intentExtraKey(index: Int): String = "adbTools.history.intent.extraKey.$index"
         fun intentExtraValue(index: Int): String = "adbTools.history.intent.extraValue.$index"

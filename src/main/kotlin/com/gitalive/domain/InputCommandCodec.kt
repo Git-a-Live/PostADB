@@ -35,6 +35,7 @@ data class InputFields(
     val keyEvents: String = "",
     val text: String = "",
     val options: String = "",
+    val displayId: String = "",
 )
 
 /**
@@ -70,6 +71,8 @@ object InputCommandCodec {
         val parts = mutableListOf("input")
         val source = fields.source.token
         if (source.isNotEmpty()) parts += source
+        val displayId = fields.displayId.trim()
+        if (displayId.isNotEmpty()) parts += listOf("-d", displayId)
         parts += fields.gesture.subcommand
         val options = fields.options.trim()
         if (options.isNotEmpty()) parts += options
@@ -124,6 +127,11 @@ object InputCommandCodec {
         var index = 0
         val source = InputSource.entries.firstOrNull { it.token == tokens[0] && it.token.isNotEmpty() }
         if (source != null) index++
+        var displayId = ""
+        if (tokens.getOrNull(index) == "-d" && index + 1 < tokens.size) {
+            displayId = tokens[index + 1]
+            index += 2
+        }
         val gesture = InputGesture.entries.firstOrNull { it.subcommand == tokens.getOrNull(index) }
             ?: return InputFields()
         index++
@@ -137,6 +145,7 @@ object InputCommandCodec {
             gesture = gesture,
             source = source ?: InputSource.DEFAULT,
             options = options.joinToString(" "),
+            displayId = displayId,
         )
         return when (gesture) {
             InputGesture.TAP -> base.copy(

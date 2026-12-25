@@ -12,6 +12,13 @@ object AdbShellCommands {
 
     fun forceStop(packageName: String): String = "am force-stop $packageName"
 
+    /** Positive integer user id, defaults to 0 (primary user). */
+    fun disablePackage(packageName: String, userId: String = "0"): String =
+        "pm disable-user --user $userId $packageName"
+
+    fun enablePackage(packageName: String, userId: String = "0"): String =
+        "pm enable --user $userId $packageName"
+
     fun clearData(packageName: String): String = "pm clear $packageName"
 
     const val SCREEN_OFF = "input keyevent 223"

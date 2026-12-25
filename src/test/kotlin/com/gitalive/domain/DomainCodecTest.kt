@@ -296,4 +296,53 @@ class DomainCodecTest {
             WmCommandCodec.build(WmFields(type = WmCommandType.DISMISS_KEYGUARD)))
     }
 
+
+    @Test
+    fun displayTargetRoundTripsForStructuredCommands() {
+        val input = InputFields(
+            gesture = InputGesture.KEYEVENT, source = InputSource.KEYBOARD,
+            keyEvents = "KEYCODE_BACK", options = "--longpress", displayId = "2"
+        )
+        assertEquals("input keyboard -d 2 keyevent --longpress KEYCODE_BACK", InputCommandCodec.build(input))
+        assertEquals(input, InputCommandCodec.parse("input keyboard -d 2 keyevent --longpress KEYCODE_BACK"))
+
+        val intent = IntentFields(
+            command = IntentCommand.START, action = "com.example.ACTION", displayId = "3"
+        )
+        assertEquals("am start --display 3 -a com.example.ACTION", IntentCommandCodec.build(intent))
+        val parsedIntent = IntentCommandCodec.parse("am start --display 3 -a com.example.ACTION")
+        assertEquals("3", parsedIntent.displayId)
+        assertEquals("com.example.ACTION", parsedIntent.action)
+        assertEquals(
+            "am broadcast -a com.example.ACTION",
+            IntentCommandCodec.build(IntentFields(command = IntentCommand.BROADCAST, action = "com.example.ACTION", displayId = "3"))
+        )
+
+        val deeplink = DeeplinkFields(
+            action = "android.intent.action.VIEW", scheme = "demo", host = "host", path = "p", query = "q=1", displayId = "4"
+        )
+        assertEquals(
+            "am start -a android.intent.action.VIEW --display 4 -d \"demo://host/p?q=1\"",
+            DeeplinkCommandCodec.buildCommand(deeplink)
+        )
+        assertEquals(
+            deeplink,
+            DeeplinkCommandCodec.parse("am start -a android.intent.action.VIEW --display 4 -d \"demo://host/p?q=1\"")
+        )
+
+        val wmSize = WmFields(type = WmCommandType.SIZE, action = WmAction.SET, width = "1080", height = "1920", displayId = "5")
+        assertEquals("wm size 1080x1920 -d 5", WmCommandCodec.build(wmSize))
+        assertEquals(wmSize, WmCommandCodec.parse("wm size 1080x1920 -d 5"))
+        val wmDensity = WmFields(type = WmCommandType.DENSITY, action = WmAction.SET, density = "420", displayId = "5")
+        assertEquals("wm density 420 -d 5", WmCommandCodec.build(wmDensity))
+        assertEquals(wmDensity, WmCommandCodec.parse("wm density 420 -d 5"))
+        assertEquals(
+            "wm scaling auto -d 5",
+            WmCommandCodec.build(WmFields(type = WmCommandType.SCALING, action = WmAction.SET, scaling = "auto", displayId = "5"))
+        )
+        assertEquals(
+            "wm immersive 1",
+            WmCommandCodec.build(WmFields(type = WmCommandType.IMMERSIVE, action = WmAction.SET, immersive = "1", displayId = "5"))
+        )
+    }
 }

@@ -54,13 +54,17 @@ class AdbService(private val project: Project) : AdbCommands {
         timeoutSeconds: Long
     ): String = runAdb(device.serial, timeoutSeconds, "shell", command)
 
-    override suspend fun sendKeyEvent(device: DeviceInfo, key: String): String =
-        executeShell(device, "input keyevent $key")
+    override suspend fun sendKeyEvent(device: DeviceInfo, key: String, displayId: String): String =
+        executeShell(device, "input ${displayPrefix(displayId)}keyevent $key")
 
-    override suspend fun sendText(device: DeviceInfo, text: String): String {
+    override suspend fun sendText(device: DeviceInfo, text: String, displayId: String): String {
         val escaped = InputTextEscaper.escape(text)
-        return executeShell(device, "input text \"$escaped\"")
+        return executeShell(device, "input ${displayPrefix(displayId)}text \"$escaped\"")
     }
+
+    /** `input [-d DISPLAY_ID] <command>` places the display option before the subcommand. */
+    private fun displayPrefix(displayId: String): String =
+        displayId.trim().takeIf { it.isNotEmpty() }?.let { "-d $it " }.orEmpty()
 
     override suspend fun startIntent(device: DeviceInfo, uri: String, action: String): String {
         val actionPart = if (action.isBlank()) "" else "-a $action "
@@ -71,17 +75,20 @@ class AdbService(private val project: Project) : AdbCommands {
         runAdb(device.serial, "uninstall", packageName)
     override suspend fun reboot(device: DeviceInfo): String = runAdb(device.serial, "reboot")
 
-    override suspend fun installApk(device: DeviceInfo, apkPath: String): String =
-        runAdb(device.serial, AdbProcessRunner.Timeouts.INSTALL_SECONDS, "install", "-r", apkPath)
+    override suspend fun installApk(device: DeviceInfo, apkPath: String, args: List<String>): String =
+        runAdb(device.serial, AdbProcessRunner.Timeouts.INSTALL_SECONDS, "install", *args.toTypedArray(), apkPath)
 
-    override suspend fun installMultipleApks(device: DeviceInfo, apkPaths: List<String>): String =
-        runAdb(
-            device.serial,
-            AdbProcessRunner.Timeouts.INSTALL_SECONDS,
-            "install-multiple",
-            "-r",
-            *apkPaths.toTypedArray()
-        )
+    override suspend fun installMultipleApks(
+        device: DeviceInfo,
+        apkPaths: List<String>,
+        args: List<String>
+    ): String = runAdb(
+        device.serial,
+        AdbProcessRunner.Timeouts.INSTALL_SECONDS,
+        "install-multiple",
+        *args.toTypedArray(),
+        *apkPaths.toTypedArray()
+    )
 
     override suspend fun pushFile(device: DeviceInfo, localPath: String, remotePath: String): String =
         runAdb(device.serial, AdbProcessRunner.Timeouts.PUSH_SECONDS, "push", localPath, remotePath)

@@ -16,13 +16,13 @@ interface AdbCommands {
     suspend fun executeShell(device: DeviceInfo, command: String, timeoutSeconds: Long): String =
         executeShell(device, command)
 
-    suspend fun sendKeyEvent(device: DeviceInfo, key: String): String
-    suspend fun sendText(device: DeviceInfo, text: String): String
+    suspend fun sendKeyEvent(device: DeviceInfo, key: String, displayId: String = ""): String
+    suspend fun sendText(device: DeviceInfo, text: String, displayId: String = ""): String
     suspend fun startIntent(device: DeviceInfo, uri: String, action: String = DeeplinkCommandCodec.ACTION_VIEW): String
     suspend fun uninstallApp(device: DeviceInfo, packageName: String): String
     suspend fun reboot(device: DeviceInfo): String
-    suspend fun installApk(device: DeviceInfo, apkPath: String): String
-    suspend fun installMultipleApks(device: DeviceInfo, apkPaths: List<String>): String
+    suspend fun installApk(device: DeviceInfo, apkPath: String, args: List<String> = emptyList()): String
+    suspend fun installMultipleApks(device: DeviceInfo, apkPaths: List<String>, args: List<String> = emptyList()): String
     suspend fun pushFile(device: DeviceInfo, localPath: String, remotePath: String): String
     suspend fun runRawAdb(device: DeviceInfo, args: List<String>): String
 

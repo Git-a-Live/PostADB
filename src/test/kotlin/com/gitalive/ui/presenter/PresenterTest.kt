@@ -6,6 +6,8 @@ import com.gitalive.domain.ContentCommand
 import com.gitalive.domain.ContentCommandCodec
 import com.gitalive.domain.ContentFields
 import com.gitalive.domain.DeviceDirectoryListing
+import com.gitalive.domain.InstallOption
+import com.gitalive.domain.KeyEventOption
 import com.gitalive.domain.IntentCommand
 import com.gitalive.domain.IntentCommandCodec
 import com.gitalive.domain.IntentExtra
@@ -15,6 +17,7 @@ import com.gitalive.domain.InputSource
 import com.gitalive.domain.IntentFields
 import com.gitalive.domain.DeeplinkFields
 import com.gitalive.domain.MonkeyFields
+import com.gitalive.domain.PackageAction
 import com.gitalive.domain.PermissionAction
 import com.gitalive.domain.WmAction
 import com.gitalive.domain.WmCommandType
@@ -29,7 +32,7 @@ import com.gitalive.services.InputHistoryState
 import com.gitalive.services.TerminalLauncher
 import com.gitalive.settings.AdbToolsSettings
 import com.gitalive.ui.view.AdbToolView
-import com.gitalive.ui.view.ApplicationView
+import com.gitalive.ui.view.CommonOperationsView
 import com.gitalive.ui.view.DeviceView
 import com.gitalive.ui.view.CommandsView
 import kotlinx.coroutines.CoroutineScope
@@ -54,17 +57,21 @@ class PresenterTest {
         val adb = FakeAdb()
         val history = InputHistoryState()
         val view = FakeDeviceView()
-        val presenter = DevicePresenter(
-            view, devices, adb, history, { emptyList() }, testScope(), Dispatchers.Unconfined
+        val presenter = CommonOperationsPresenter(
+            view, devices, adb, AdbToolsSettings(), history, { emptyList() }, testScope(), Dispatchers.Unconfined
         )
 
         presenter.attach()
-        view.onTextSend?.invoke("  hello world  ")
+        view.onTextSend?.invoke("  hello world  ", "")
 
         assertEquals(listOf("text:serial-1:hello world"), adb.calls)
         assertEquals(listOf("hello world"), history.getRecords())
         assertEquals(listOf("hello world"), view.history)
         assertEquals(1, view.cleared)
+
+        adb.calls.clear()
+        view.onTextSend?.invoke("second", "2")
+        assertEquals(listOf("text:serial-1:-d 2 second"), adb.calls)
         presenter.detach()
     }
 
@@ -72,9 +79,9 @@ class PresenterTest {
     fun devicePresenterRoutesQuickCommandsThroughAdbParsing() {
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb().apply { shellOutput = "restarting adbd as root" }
-        val view = FakeDeviceView()
+        val view = FakeQuickDeviceView()
         val presenter = DevicePresenter(
-            view, devices, adb, InputHistoryState(), { emptyList() }, testScope(), Dispatchers.Unconfined
+            view, devices, adb, testScope(), Dispatchers.Unconfined
         )
 
         presenter.attach()
@@ -92,9 +99,9 @@ class PresenterTest {
         val adb = FakeAdb().apply {
             shellOutput = "ERROR: adb exited with code 1: adbd cannot run as root in production builds"
         }
-        val view = FakeDeviceView()
+        val view = FakeQuickDeviceView()
         val presenter = DevicePresenter(
-            view, devices, adb, InputHistoryState(), { emptyList() }, testScope(), Dispatchers.Unconfined
+            view, devices, adb, testScope(), Dispatchers.Unconfined
         )
 
         presenter.attach()
@@ -120,10 +127,11 @@ class PresenterTest {
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb()
         val view = FakeDeviceView()
-        val presenter = DevicePresenter(
+        val presenter = CommonOperationsPresenter(
             view,
             devices,
             adb,
+            AdbToolsSettings(),
             InputHistoryState(),
             { listOf(KeyEventItem("KEYCODE_BACK", 4)) },
             testScope(),
@@ -132,7 +140,7 @@ class PresenterTest {
 
         presenter.attach()
         assertEquals(listOf("KEYCODE_BACK (4)"), view.onKeyCompletionQuery?.invoke("back"))
-        view.onManualKeySend?.invoke("KEYCODE_BACK (4)")
+        view.onManualKeySend?.invoke("KEYCODE_BACK (4)", "", "")
 
         assertEquals(listOf("key:serial-1:4"), adb.calls)
         presenter.detach()
@@ -143,10 +151,11 @@ class PresenterTest {
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb()
         val view = FakeDeviceView()
-        val presenter = DevicePresenter(
+        val presenter = CommonOperationsPresenter(
             view,
             devices,
             adb,
+            AdbToolsSettings(),
             InputHistoryState(),
             { listOf(KeyEventItem("KEYCODE_BACK", 4)) },
             testScope(),
@@ -154,10 +163,10 @@ class PresenterTest {
         )
 
         presenter.attach()
-        view.onManualKeySend?.invoke("BACK")
-        view.onManualKeySend?.invoke("KEYCODE_BACK")
-        view.onManualKeySend?.invoke("4")
-        view.onManualKeySend?.invoke("KEYCODE_UNKNOWN")
+        view.onManualKeySend?.invoke("BACK", "", "")
+        view.onManualKeySend?.invoke("KEYCODE_BACK", "", "")
+        view.onManualKeySend?.invoke("4", "", "")
+        view.onManualKeySend?.invoke("KEYCODE_UNKNOWN", "", "")
 
         assertEquals(
             listOf("key:serial-1:4", "key:serial-1:4", "key:serial-1:4", "key:serial-1:KEYCODE_UNKNOWN"),
@@ -281,8 +290,9 @@ class PresenterTest {
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb()
         val view = FakeDeviceView()
-        val presenter = DevicePresenter(
-            view, devices, adb, InputHistoryState(), { emptyList() }, testScope(), Dispatchers.Unconfined
+        val presenter = CommonOperationsPresenter(
+            view, devices, adb, AdbToolsSettings(), InputHistoryState(), { emptyList() },
+            testScope(), Dispatchers.Unconfined
         )
         val localFile = Files.createTempFile("adbtools-push-", ".txt").toFile()
         try {
@@ -453,17 +463,17 @@ class PresenterTest {
     }
 
     @Test
-    fun applicationPresenterRejectsAabWithGuidance() {
+    fun commonOperationsPresenterRejectsAabWithGuidance() {
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb()
         val settings = AdbToolsSettings()
-        val view = FakeApplicationView()
-        val presenter = ApplicationPresenter(
-            view, devices, adb, settings, testScope(), Dispatchers.Unconfined
+        val view = FakeCommonOperationsView()
+        val presenter = CommonOperationsPresenter(
+            view, devices, adb, settings, InputHistoryState(), { emptyList() }, testScope(), Dispatchers.Unconfined
         )
 
         presenter.attach()
-        view.onInstall?.invoke("C:/builds/app.aab")
+        view.onInstall?.invoke("C:/builds/app.aab", "-r", "")
 
         assertEquals(
             MyMessageBundle.message("adb.app.aabNotInstallable"),
@@ -478,8 +488,9 @@ class PresenterTest {
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb().apply { shellOutput = "Download/\nDCIM/\nnotes.txt\n" }
         val view = FakeDeviceView()
-        val presenter = DevicePresenter(
-            view, devices, adb, InputHistoryState(), { emptyList() }, testScope(), Dispatchers.Unconfined
+        val presenter = CommonOperationsPresenter(
+            view, devices, adb, AdbToolsSettings(), InputHistoryState(), { emptyList() },
+            testScope(), Dispatchers.Unconfined
         )
         presenter.attach()
 
@@ -498,8 +509,8 @@ class PresenterTest {
         assertEquals("ls: /data: Permission denied", listing?.error)
 
         val noDeviceView = FakeDeviceView()
-        val noDevicePresenter = DevicePresenter(
-            noDeviceView, FakeDeviceRegistry(device), adb, InputHistoryState(), { emptyList() },
+        val noDevicePresenter = CommonOperationsPresenter(
+            noDeviceView, FakeDeviceRegistry(device), adb, AdbToolsSettings(), InputHistoryState(), { emptyList() },
             testScope(), Dispatchers.Unconfined
         )
         noDevicePresenter.attach()
@@ -515,12 +526,12 @@ class PresenterTest {
     }
 
     @Test
-    fun applicationPresenterLoadsPackagesAndUpdatesList() {
+    fun commonOperationsPresenterLoadsPackagesAndUpdatesList() {
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb().apply { shellOutput = "package:com.b\npackage:com.a\n" }
-        val view = FakeApplicationView()
-        val presenter = ApplicationPresenter(
-            view, devices, adb, AdbToolsSettings(), testScope(), Dispatchers.Unconfined
+        val view = FakeCommonOperationsView()
+        val presenter = CommonOperationsPresenter(
+            view, devices, adb, AdbToolsSettings(), InputHistoryState(), { emptyList() }, testScope(), Dispatchers.Unconfined
         )
 
         presenter.attach()
@@ -532,17 +543,152 @@ class PresenterTest {
     }
 
     @Test
-    fun applicationPresenterReportsUninstallFailureInsteadOfSuccess() {
+    fun keyEventOptionsPassFlagsAndValueArgsBeforeKeyCode() {
+        KeyEventOption.entries.forEach { option ->
+            val label = option.label()
+            assertTrue("$label should start with flag ${option.flag}", label.startsWith(option.flag))
+            assertTrue("$label should carry an explanation", label.length > option.flag.length + 1)
+            assertFalse("${option.flag} should not carry description", option.flag.contains(' '))
+        }
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb()
-        val view = FakeApplicationView()
-        val presenter = ApplicationPresenter(
-            view, devices, adb, AdbToolsSettings(), testScope(), Dispatchers.Unconfined
+        val view = FakeCommonOperationsView()
+        val presenter = CommonOperationsPresenter(
+            view, devices, adb, AdbToolsSettings(), InputHistoryState(),
+            { listOf(KeyEventItem("KEYCODE_BACK", 4)) },
+            testScope(), Dispatchers.Unconfined
+        )
+
+        presenter.attach()
+        view.onManualKeySend?.invoke("BACK", "--longpress --async --delay 100", "")
+        assertEquals(
+            listOf("key:serial-1:--longpress --async --delay 100 4"),
+            adb.calls
+        )
+
+        adb.calls.clear()
+        view.onManualKeySend?.invoke("BACK", "--longpress --duration 500", "")
+        assertTrue(adb.calls.isEmpty())
+        assertEquals(
+            MyMessageBundle.message("adb.remote.keyOption.conflict"),
+            view.lastKeyHint
+        )
+
+        adb.calls.clear()
+        view.onManualKeySend?.invoke("4", "", "2")
+        assertEquals(listOf("key:serial-1:-d 2 4"), adb.calls)
+        presenter.detach()
+    }
+
+    @Test
+    fun installOptionLabelsContainDescriptionButOnlyFlagIsPassed() {
+        assertEquals(
+            "-r -d -g -t --grant-all-runtime-permissions --instant --force-sdk --streaming",
+            InstallOption.entries.joinToString(" ") { it.flag }
+        )
+        InstallOption.entries.forEach { option ->
+            val label = option.label()
+            assertTrue("$label should start with flag ${option.flag}", label.startsWith(option.flag))
+            assertTrue("$label should carry an explanation", label.length > option.flag.length + 1)
+            assertFalse("${option.flag} should not carry description", option.flag.contains(' '))
+        }
+    }
+
+    @Test
+    fun commonOperationsPresenterPassesInstallFlagsAndOptions() {
+        val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
+        val adb = FakeAdb().apply { installOutput = "Success" }
+        val view = FakeCommonOperationsView()
+        val presenter = CommonOperationsPresenter(
+            view, devices, adb, AdbToolsSettings(), InputHistoryState(), { emptyList() },
+            testScope(), Dispatchers.Unconfined
+        )
+        val apk = Files.createTempFile("adbtools-install-", ".apk").toFile()
+        try {
+            presenter.attach()
+            view.onInstall?.invoke(apk.absolutePath, "-r -g -d", "--user 0 -r")
+            assertEquals(
+                listOf("install:serial-1:-r -g -d --user 0:${apk.absolutePath}"),
+                adb.calls
+            )
+            assertEquals(MyMessageBundle.message("adb.app.installComplete"), view.lastInstallStatus)
+            presenter.detach()
+        } finally {
+            apk.delete()
+        }
+    }
+
+    @Test
+    fun commonOperationsPresenterExecutesDisableAndEnableActions() {
+        val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
+        val adb = FakeAdb().apply { shellOutput = "Package com.example.app new state: disabled-user" }
+        val view = FakeCommonOperationsView()
+        val presenter = CommonOperationsPresenter(
+            view, devices, adb, AdbToolsSettings(), InputHistoryState(), { emptyList() },
+            testScope(), Dispatchers.Unconfined
+        )
+
+        presenter.attach()
+        view.onPackageAction?.invoke(PackageAction.DISABLE, "com.example.app", "10")
+        assertEquals(
+            listOf("shell:serial-1:pm disable-user --user 10 com.example.app"),
+            adb.calls
+        )
+        assertEquals(
+            MyMessageBundle.message("adb.app.actionDone", PackageAction.DISABLE.label(), "com.example.app"),
+            view.lastStatus
+        )
+
+        adb.calls.clear()
+        adb.shellOutput = "Package com.example.app new state: enabled"
+        view.onPackageAction?.invoke(PackageAction.ENABLE, "com.example.app", "0")
+        assertEquals(listOf("shell:serial-1:pm enable --user 0 com.example.app"), adb.calls)
+        assertEquals(
+            MyMessageBundle.message("adb.app.actionDone", PackageAction.ENABLE.label(), "com.example.app"),
+            view.lastStatus
+        )
+        presenter.detach()
+    }
+
+    @Test
+    fun commonOperationsPresenterReportsPackageActionFailures() {
+        val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
+        val adb = FakeAdb().apply { shellOutput = "Error: java.lang.SecurityException" }
+        val view = FakeCommonOperationsView()
+        val presenter = CommonOperationsPresenter(
+            view, devices, adb, AdbToolsSettings(), InputHistoryState(), { emptyList() },
+            testScope(), Dispatchers.Unconfined
+        )
+
+        presenter.attach()
+        adb.shellOutput = "Failure [DELETE_FAILED_INTERNAL_ERROR]"
+        view.onPackageAction?.invoke(PackageAction.ENABLE, "com.example.app", "0")
+        assertEquals(
+            MyMessageBundle.message("adb.status.failed", "Failure [DELETE_FAILED_INTERNAL_ERROR]"),
+            view.lastStatus
+        )
+        adb.calls.clear()
+        view.onPackageAction?.invoke(PackageAction.DISABLE, "com.example.app", "abc")
+        assertTrue(adb.calls.isEmpty())
+        assertEquals(
+            MyMessageBundle.message("adb.app.invalidUser", "abc"),
+            view.lastStatus
+        )
+        presenter.detach()
+    }
+
+    @Test
+    fun commonOperationsPresenterReportsUninstallFailureInsteadOfSuccess() {
+        val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
+        val adb = FakeAdb()
+        val view = FakeCommonOperationsView()
+        val presenter = CommonOperationsPresenter(
+            view, devices, adb, AdbToolsSettings(), InputHistoryState(), { emptyList() }, testScope(), Dispatchers.Unconfined
         )
 
         presenter.attach()
         adb.uninstallResult = "ERROR: adb command timed out after 30s"
-        view.onUninstallApp?.invoke("com.example.app")
+        view.onPackageAction?.invoke(PackageAction.UNINSTALL, "com.example.app", "0")
 
         assertEquals(
             MyMessageBundle.message("adb.status.failed", "adb command timed out after 30s"),
@@ -552,17 +698,17 @@ class PresenterTest {
     }
 
     @Test
-    fun applicationPresenterReportsUninstallFailureOutputInsteadOfSuccess() {
+    fun commonOperationsPresenterReportsUninstallFailureOutputInsteadOfSuccess() {
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb()
-        val view = FakeApplicationView()
-        val presenter = ApplicationPresenter(
-            view, devices, adb, AdbToolsSettings(), testScope(), Dispatchers.Unconfined
+        val view = FakeCommonOperationsView()
+        val presenter = CommonOperationsPresenter(
+            view, devices, adb, AdbToolsSettings(), InputHistoryState(), { emptyList() }, testScope(), Dispatchers.Unconfined
         )
 
         presenter.attach()
         adb.uninstallResult = "Failure [DELETE_FAILED_INTERNAL_ERROR]"
-        view.onUninstallApp?.invoke("com.example.app")
+        view.onPackageAction?.invoke(PackageAction.UNINSTALL, "com.example.app", "0")
 
         assertEquals(
             MyMessageBundle.message("adb.status.failed", "Failure [DELETE_FAILED_INTERNAL_ERROR]"),
@@ -572,12 +718,12 @@ class PresenterTest {
     }
 
     @Test
-    fun applicationPresenterReportsPackageLoadFailureInsteadOfEmptyList() {
+    fun commonOperationsPresenterReportsPackageLoadFailureInsteadOfEmptyList() {
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb().apply { shellOutput = "ERROR: adb not found" }
-        val view = FakeApplicationView()
-        val presenter = ApplicationPresenter(
-            view, devices, adb, AdbToolsSettings(), testScope(), Dispatchers.Unconfined
+        val view = FakeCommonOperationsView()
+        val presenter = CommonOperationsPresenter(
+            view, devices, adb, AdbToolsSettings(), InputHistoryState(), { emptyList() }, testScope(), Dispatchers.Unconfined
         )
 
         presenter.attach()
@@ -658,13 +804,13 @@ class PresenterTest {
             return shellOutput
         }
 
-        override suspend fun sendKeyEvent(device: DeviceInfo, key: String): String {
-            calls += "key:${device.serial}:$key"
+        override suspend fun sendKeyEvent(device: DeviceInfo, key: String, displayId: String): String {
+            calls += "key:${device.serial}:${if (displayId.isBlank()) "" else "-d $displayId "}$key"
             return ""
         }
 
-        override suspend fun sendText(device: DeviceInfo, text: String): String {
-            calls += "text:${device.serial}:$text"
+        override suspend fun sendText(device: DeviceInfo, text: String, displayId: String): String {
+            calls += "text:${device.serial}:${if (displayId.isBlank()) "" else "-d $displayId "}$text"
             return ""
         }
 
@@ -684,13 +830,13 @@ class PresenterTest {
             return ""
         }
 
-        override suspend fun installApk(device: DeviceInfo, apkPath: String): String {
-            calls += "install:${device.serial}:$apkPath"
+        override suspend fun installApk(device: DeviceInfo, apkPath: String, args: List<String>): String {
+            calls += "install:${device.serial}:${args.joinToString(" ")}:$apkPath"
             return installOutput
         }
 
-        override suspend fun installMultipleApks(device: DeviceInfo, apkPaths: List<String>): String {
-            calls += "install-multiple:${device.serial}:${apkPaths.joinToString(",")}"
+        override suspend fun installMultipleApks(device: DeviceInfo, apkPaths: List<String>, args: List<String>): String {
+            calls += "install-multiple:${device.serial}:${args.joinToString(" ")}:${apkPaths.joinToString(",")}"
             return installOutput
         }
 
@@ -869,27 +1015,28 @@ class PresenterTest {
         }
     }
 
-    private class FakeDeviceView : DeviceView {
-        override var onQuickCommand: ((String) -> Unit)? = null
-        override var onReboot: (() -> Unit)? = null
+    private class FakeDeviceView : CommonOperationsView {
+        override var onInstall: ((String, String, String) -> Unit)? = null
+        override var onLoadPackages: (() -> Unit)? = null
+        override var onPackageAction: ((PackageAction, String, String) -> Unit)? = null
         override var onPushFile: ((String, String) -> Unit)? = null
         override var onListDirectories: ((String, (DeviceDirectoryListing) -> Unit) -> Unit)? = null
         override var onCancelDirectoryListings: (() -> Unit)? = null
-        override var onKeyClick: ((Int) -> Unit)? = null
-        override var onManualKeySend: ((String) -> Unit)? = null
-        override var onTextSend: ((String) -> Unit)? = null
+        override var onManualKeySend: ((String, String, String) -> Unit)? = null
+        override var onTextSend: ((String, String) -> Unit)? = null
         override var onKeyCompletionQuery: ((String) -> List<String>)? = null
         val history = mutableListOf<String>()
         var cleared = 0
-        var lastQuickStatus = ""
-        var lastQuickTooltip: String? = null
+        var lastKeyHint: String? = null
         var lastTransferStatus = ""
         var lastTransferTooltip: String? = null
 
-        override fun setQuickCommandStatus(message: String, tooltip: String?) {
-            lastQuickStatus = message
-            lastQuickTooltip = tooltip
-        }
+        override fun setInstallStatus(message: String, tooltip: String?) = Unit
+        override fun setStatus(message: String) = Unit
+        override fun setPackages(packages: List<String>) = Unit
+        override fun clearPackages() = Unit
+        override fun clearPackageList() = Unit
+        override fun setPackageHistory(history: List<String>) = Unit
 
         override fun showHistory(records: List<String>) {
             history.clear()
@@ -900,21 +1047,42 @@ class PresenterTest {
             cleared++
         }
 
+        override fun setKeyEventHint(message: String?) {
+            lastKeyHint = message
+        }
+
         override fun setTransferStatus(message: String, tooltip: String?) {
             lastTransferStatus = message
             lastTransferTooltip = tooltip
         }
     }
 
-    private class FakeApplicationView : ApplicationView {
-        override var onInstall: ((String) -> Unit)? = null
+    private class FakeQuickDeviceView : DeviceView {
+        override var onQuickCommand: ((String) -> Unit)? = null
+        override var onReboot: (() -> Unit)? = null
+        var lastQuickStatus = ""
+        var lastQuickTooltip: String? = null
+
+        override fun setQuickCommandStatus(message: String, tooltip: String?) {
+            lastQuickStatus = message
+            lastQuickTooltip = tooltip
+        }
+    }
+
+    private class FakeCommonOperationsView : CommonOperationsView {
+        override var onInstall: ((String, String, String) -> Unit)? = null
         override var onLoadPackages: (() -> Unit)? = null
-        override var onStartApp: ((String) -> Unit)? = null
-        override var onForceStopApp: ((String) -> Unit)? = null
-        override var onWipeData: ((String) -> Unit)? = null
-        override var onUninstallApp: ((String) -> Unit)? = null
+        override var onPackageAction: ((PackageAction, String, String) -> Unit)? = null
+        override var onPushFile: ((String, String) -> Unit)? = null
+        override var onListDirectories: ((String, (DeviceDirectoryListing) -> Unit) -> Unit)? = null
+        override var onCancelDirectoryListings: (() -> Unit)? = null
+        override var onManualKeySend: ((String, String, String) -> Unit)? = null
+        override var onTextSend: ((String, String) -> Unit)? = null
+        override var onKeyCompletionQuery: ((String) -> List<String>)? = null
         var lastStatus = ""
         var lastInstallStatus = ""
+        var lastKeyHint: String? = null
+        var packageListCleared = 0
         val loadedPackages = mutableListOf<String>()
 
         override fun setInstallStatus(message: String, tooltip: String?) {
@@ -933,7 +1101,18 @@ class PresenterTest {
             loadedPackages.clear()
         }
 
+
+        override fun clearPackageList() {
+            packageListCleared++
+        }
+
         override fun setPackageHistory(history: List<String>) = Unit
+        override fun setTransferStatus(message: String, tooltip: String?) = Unit
+        override fun showHistory(records: List<String>) = Unit
+        override fun clearTextInput() = Unit
+        override fun setKeyEventHint(message: String?) {
+            lastKeyHint = message
+        }
     }
 
     private class FakeToolView : AdbToolView {

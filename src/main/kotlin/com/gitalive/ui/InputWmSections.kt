@@ -34,6 +34,7 @@ internal class InputSection(project: Project) : CommandSection(project) {
     private val keyField = HistoryFields.stored(HistoryFields.Keys.INPUT_KEYS, "adb.input.keyHint")
     private val textField = HistoryFields.stored(HistoryFields.Keys.INPUT_TEXT, "adb.input.textHint")
     private val optionsField = HistoryFields.stored(HistoryFields.Keys.INPUT_OPTIONS, "adb.input.optionsHint")
+    private val displayField = HistoryFields.stored(HistoryFields.Keys.DISPLAY_ID, "adb.input.displayHint", 6)
 
     companion object {
         private val GESTURES = InputGesture.entries
@@ -73,6 +74,7 @@ internal class InputSection(project: Project) : CommandSection(project) {
     init {
         addRow("adb.input.gestureLabel", gestureCombo)
         addRow("adb.input.sourceLabel", sourceCombo)
+        addRow("adb.input.displayLabel", displayField)
         addRow("adb.input.xLabel", xField) { isTapOrSwipe() }
         addRow("adb.input.yLabel", yField) { isTapOrSwipe() }
         addRow("adb.input.x2Label", x2Field) { isSwipe() }
@@ -118,6 +120,7 @@ internal class InputSection(project: Project) : CommandSection(project) {
         keyEvents = keyField.text.trim(),
         text = textField.text.trim(),
         options = optionsField.text.trim(),
+        displayId = displayField.text.trim(),
     )
 
     fun setFields(fields: InputFields) {
@@ -131,6 +134,7 @@ internal class InputSection(project: Project) : CommandSection(project) {
         keyField.text = fields.keyEvents
         textField.text = fields.text
         optionsField.text = fields.options
+        displayField.text = fields.displayId
         refreshVisibility()
     }
 
@@ -139,7 +143,7 @@ internal class InputSection(project: Project) : CommandSection(project) {
     }
 
     fun recordHistory() {
-        listOf(xField, yField, x2Field, y2Field, durationField, keyField, textField, optionsField)
+        listOf(xField, yField, x2Field, y2Field, durationField, keyField, textField, optionsField, displayField)
             .forEach { HistoryFields.record(it) }
     }
 }
@@ -172,6 +176,7 @@ internal class WmSection(project: Project) : CommandSection(project) {
     private val immersiveCombo = ComboBox(
         DefaultComboBoxModel(WmCommandCodec.IMMERSIVE_POLICIES.map { immersiveLabel(it) }.toTypedArray())
     ).applyWrapContentWidth()
+    private val displayField = HistoryFields.stored(HistoryFields.Keys.DISPLAY_ID, "adb.wm.displayHint", 6)
 
     companion object {
         private val TYPES = WmCommandType.entries
@@ -192,6 +197,7 @@ internal class WmSection(project: Project) : CommandSection(project) {
     init {
         addRow("adb.wm.typeLabel", typeCombo)
         addRow("adb.wm.actionLabel", actionCombo) { currentType() != WmCommandType.DISMISS_KEYGUARD }
+        addRow("adb.wm.displayLabel", displayField) { supportsDisplay() }
         addRow("adb.wm.sizeLabel", horizontalRow(widthField, heightField, unitCombo)) {
             currentType() == WmCommandType.SIZE && currentAction() == WmAction.SET
         }
@@ -242,6 +248,11 @@ internal class WmSection(project: Project) : CommandSection(project) {
     private fun currentAction(): WmAction =
         if (actionCombo.selectedIndex == 1) WmAction.RESET else WmAction.SET
 
+    private fun supportsDisplay(): Boolean =
+        currentType() == WmCommandType.SIZE ||
+            currentType() == WmCommandType.DENSITY ||
+            currentType() == WmCommandType.SCALING
+
     private fun isOverscanSet(): Boolean =
         currentType() == WmCommandType.OVERSCAN && currentAction() == WmAction.SET
 
@@ -264,6 +275,7 @@ internal class WmSection(project: Project) : CommandSection(project) {
         bottom = bottomField.text.trim(),
         scaling = scalingMode(),
         immersive = immersivePolicy(),
+        displayId = displayField.text.trim(),
     )
 
     fun setFields(fields: WmFields) {
@@ -283,6 +295,7 @@ internal class WmSection(project: Project) : CommandSection(project) {
         if (fields.immersive.isNotEmpty()) {
             immersiveCombo.selectedIndex = WmCommandCodec.IMMERSIVE_POLICIES.indexOf(fields.immersive).coerceAtLeast(0)
         }
+        displayField.text = fields.displayId
         refreshVisibility()
     }
 
@@ -291,7 +304,7 @@ internal class WmSection(project: Project) : CommandSection(project) {
     }
 
     fun recordHistory() {
-        listOf(widthField, heightField, densityField, leftField, topField, rightField, bottomField)
+        listOf(widthField, heightField, densityField, leftField, topField, rightField, bottomField, displayField)
             .forEach { HistoryFields.record(it) }
     }
 }

@@ -24,6 +24,7 @@ data class IntentFields(
     val flags: String = "",
     val options: String = "",
     val extras: List<IntentExtra> = emptyList(),
+    val displayId: String = "",
 )
 
 /**
@@ -80,6 +81,11 @@ object IntentCommandCodec {
         val parts = mutableListOf(COMMAND_PREFIX, fields.command.subcommand)
         val options = fields.options.trim()
         if (options.isNotEmpty()) parts += options
+        val displayId = fields.displayId.trim()
+        if (fields.command == IntentCommand.START && displayId.isNotEmpty()) {
+            parts += "--display"
+            parts += displayId
+        }
 
         fun opt(flag: String, value: String) {
             val trimmed = value.trim()
@@ -132,6 +138,7 @@ object IntentCommandCodec {
         var component = ""
         var packageName = ""
         var flags = ""
+        var displayId = ""
         val options = mutableListOf<String>()
         val extras = mutableListOf<IntentExtra>()
 
@@ -145,6 +152,7 @@ object IntentCommandCodec {
                 token == "-n" && i + 1 < tokens.size -> { component = tokens[i + 1]; i += 2 }
                 token == "-p" && i + 1 < tokens.size -> { packageName = tokens[i + 1]; i += 2 }
                 token == "-f" && i + 1 < tokens.size -> { flags = tokens[i + 1]; i += 2 }
+                token == "--display" && i + 1 < tokens.size -> { displayId = tokens[i + 1]; i += 2 }
                 token in EXTRA_FLAG_SET -> {
                     if (i + 1 >= tokens.size) {
                         i++
@@ -187,6 +195,7 @@ object IntentCommandCodec {
             flags = flags,
             options = options.joinToString(" "),
             extras = extras,
+            displayId = displayId,
         )
     }
 
