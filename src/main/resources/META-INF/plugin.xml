@@ -15,10 +15,10 @@
     <description><![CDATA[
         <p><b>ADBToolsWithGUI</b> adds a visual ADB control panel to Android Studio so you can operate connected devices and emulators without typing adb commands in a terminal.</p>
         <ul>
-            <li><b>Commands</b>: a structured deeplink builder with launch, copy and history actions; a structured Monkey stress-test builder with run, stop, copy and history actions; and a Custom Commands console that runs shell or full adb commands, completes from history and saved commands while typing, keeps persisted history and stores reusable command buttons.</li>
+            <li><b>Commands</b>: a structured deeplink builder with launch, copy and history actions; a structured Monkey stress-test builder with run, stop, copy and history actions; and structured Content and Permission builders.</li>
             <li><b>Device tools</b>: quick actions for screen state, rotation, day/night mode, Wi-Fi and mobile data, layout bounds, reboot, temporary root and filesystem remount; file push with a directory tree picker; plus D-pad and system key buttons, manual key event input with KEYCODE completion loaded from the installed Android SDK, and text input with history.</li>
             <li><b>Application tools</b>: install APK, APKM and APKS packages by file chooser or drag and drop (with guidance for AAB bundles), list third-party packages, start, force stop, wipe data or uninstall apps, and send intents (broadcast, start activity, start service, start foreground service) with typed extras.</li>
-            <li><b>History and convenience</b>: persistent dropdown history for manual inputs, command history for intents, deeplinks and custom commands, configurable history limits, input hints and hover tooltips for clipped button labels.</li>
+            <li><b>History and convenience</b>: persistent dropdown history for manual inputs, command history for intents, deeplinks, Monkey and the structured builders, configurable history limits, input hints and hover tooltips for clipped button labels.</li>
             <li><b>Languages</b>: built-in English, Simplified Chinese, French and Russian UI with automatic system language detection, manual switching in settings, and import/export of external language resource files.</li>
         </ul>
         <p>ADB commands target the device selected in the tool window. Wireless devices can be attached with Connect by IP.</p>
@@ -29,7 +29,7 @@
         <ul>
             <li>Multi-language UI: built-in English, Simplified Chinese, French and Russian, automatic system language detection, manual language selection in settings, and import/export of external language resource files.</li>
             <li>Split APK installation support for APKM and APKS archives, with guidance for bundletool sets and AAB bundles.</li>
-            <li>Commands tab: custom command console (shell or full adb commands, live history completion, persisted history and reusable saved commands), structured deeplink builder and Monkey stress-test builder; key events and text input on the Device tab; Application tab placed first.</li>
+            <li>Commands tab: structured Deeplink, Monkey, Content and Permission builders; key events and text input on the Device tab; Application tab placed first.</li>
             <li>Hover tooltips for clipped button labels and unified spacing in the tool window.</li>
         </ul>
     ]]></change-notes>
@@ -38,6 +38,7 @@
          Read more: https://plugins.jetbrains.com/docs/intellij/plugin-compatibility.html -->
     <depends>com.intellij.modules.platform</depends>
     <depends>org.jetbrains.android</depends>
+    <depends>org.jetbrains.plugins.terminal</depends>
 
     <idea-version since-build="253.29346.138"/>
 

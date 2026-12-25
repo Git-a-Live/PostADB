@@ -24,6 +24,9 @@ object PanelStyle {
     /** Gap between adjacent controls inside a section (button cells, field rows). */
     val CONTROL_GAP: Int get() = JBUI.scale(2)
 
+    /** Gap between adjacent buttons in an action row. */
+    val BUTTON_GAP: Int get() = JBUI.scale(6)
+
     /** Vertical gap between stacked rows/elements inside a section (e.g. field row to hint/status). */
     val ROW_GAP: Int get() = JBUI.scale(6)
 

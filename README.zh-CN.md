@@ -2,7 +2,7 @@
 
 [![English](https://img.shields.io/badge/README-English-lightgrey.svg)](README.md) [![简体中文](https://img.shields.io/badge/README-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-blue.svg)](#)
 
-ADBToolsWithGUI 为 Android Studio 提供可视化的 ADB 控制面板。无需离开 IDE 或在终端中手动输入命令，即可控制已连接的设备与模拟器、发送 Intent 与按键事件、构建并启动 Deeplink、执行 Shell 或完整 `adb` 命令并保存自定义命令，以及管理已安装应用。
+ADBToolsWithGUI 为 Android Studio 提供可视化的 ADB 控制面板。无需离开 IDE 或在终端中手动输入命令，即可控制已连接的设备与模拟器、发送 Intent 与按键事件、构建并启动 Deeplink、运行结构化的 ADB 命令，以及管理已安装应用。
 
 ## 功能
 
@@ -10,7 +10,6 @@ ADBToolsWithGUI 为 Android Studio 提供可视化的 ADB 控制面板。无需�
 - **命令（Commands）标签页**：
   - 结构化 Deeplink 构建器（Action、Scheme、Host、Path、Query），支持启动、复制与历史记录。
   - 结构化 Monkey 压测构建器（包名、事件数、随机种子、事件间隔、详细级别、忽略崩溃/超时开关与附加选项），支持运行、停止、复制与历史记录。
-  - **自定义命令（Custom Commands）**控制台：多行可滚动输入框，既接受普通 Shell 命令（`dumpsys battery`），也接受完整 adb 命令（`adb install -r "C:/builds/app x.apk"`、`adb push`、`adb shell ...`）。输入时自动匹配命令历史与已保存命令作为补全项。**保存**将命令固定为按钮，**历史**打开持久化的命令历史，**运行**在当前选中设备上执行并在控制台区域输出结果。已保存命令以可点击按钮展示，并提供删除控件。
 - **设备（Device）标签页**：
   - 快捷命令：熄屏、唤醒、顺时针/逆时针旋转、日间/夜间模式、Wi-Fi 与移动数据开关、布局边界显示、重启、获取临时 Root 与设置文件系统可写。
   - 方向键与系统按键（返回、主页、菜单、音量-、删除、音量+）。
@@ -50,7 +49,7 @@ ADBToolsWithGUI 为 Android Studio 提供可视化的 ADB 控制面板。无需�
 2. 在顶部选择设备，或点击 **Connect by IP** 输入形如 `192.168.1.100:5555` 的地址。
 3. 选择标签页：
    - **应用（Application）**：安装 APK/APKM/APKS、加载包列表、执行包操作，或编写并发送 Intent。使用**历史**可回填之前的命令，使用**复制**可将其放入剪贴板。
-   - **命令（Commands）**：在**自定义命令**中输入 Shell 或完整 adb 命令，保存复用、查看历史，并在控制台区域查看输出；构建并启动 Deeplink；构建并运行 Monkey 压测。
+   - **命令（Commands）**：构建并启动 Deeplink、运行 Monkey 压测，以及使用结构化的 Content、权限、Input 与 Wm 构建器。自由形式的 Shell 或 `adb` 命令请使用 IDE 终端。
    - **设备（Device）**：运行快捷命令、点击按键按钮、发送文本或传输文件。
 4. 手动输入的值保存在各字段的下拉历史中，并按各自上限截断。
 

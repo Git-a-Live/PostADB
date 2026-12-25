@@ -8,9 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-### Added
+### Removed
 
-- (No changes yet.)
+- The Custom Commands tab, its presenter, view, settings (`customCommands`,
+  `customCommandHistory`) and related string resources; use the IDE Terminal for free-form ADB
+  commands.
 
 ## [1.2026.1225] - 2026-12-25
 

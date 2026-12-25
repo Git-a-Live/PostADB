@@ -187,4 +187,113 @@ class DomainCodecTest {
             MonkeyCommandCodec.isFailedOutput("Events injected: 500\n** Monkey finished")
         )
     }
+
+    @Test
+    fun contentBuildAndParseRoundTrip() {
+        val fields = ContentFields(
+            command = ContentCommand.QUERY,
+            uri = "content://settings/secure",
+            user = "0",
+            projection = "name:value",
+            where = "name='new_setting'",
+            sort = "name ASC",
+            binds = listOf(ContentBind("extra", "s", "a b"))
+        )
+        val command = "content query --uri content://settings/secure --user 0 --projection name:value " +
+            "--where \"name='new_setting'\" --sort \"name ASC\" --extra \"extra:s:a b\""
+        assertEquals(command, ContentCommandCodec.build(fields))
+        assertEquals(fields, ContentCommandCodec.parse(command))
+    }
+
+    @Test
+    fun contentBindFlagDependsOnSubcommand() {
+        val insert = ContentFields(
+            command = ContentCommand.INSERT,
+            uri = "content://settings/secure",
+            binds = listOf(ContentBind("name", "s", "new_setting"), ContentBind("flag", "b", "true"))
+        )
+        assertEquals(
+            "content insert --uri content://settings/secure --bind name:s:new_setting --bind flag:b:true",
+            ContentCommandCodec.build(insert)
+        )
+        assertEquals(insert, ContentCommandCodec.parse(ContentCommandCodec.build(insert)))
+
+        val delete = ContentFields(
+            command = ContentCommand.DELETE,
+            uri = "content://settings/secure",
+            where = "name='new_setting'",
+            binds = listOf(ContentBind("key", "s", "value"))
+        )
+        assertEquals(
+            "content delete --uri content://settings/secure --where \"name='new_setting'\" --extra key:s:value",
+            ContentCommandCodec.build(delete)
+        )
+        assertEquals(delete, ContentCommandCodec.parse(ContentCommandCodec.build(delete)))
+
+        val call = ContentFields(
+            command = ContentCommand.CALL,
+            uri = "content://settings/secure",
+            user = "10",
+            method = "ping",
+            arg = "hello"
+        )
+        assertEquals(
+            "content call --uri content://settings/secure --method ping --arg hello",
+            ContentCommandCodec.build(call)
+        )
+        assertTrue(ContentCommandCodec.isEmpty(ContentFields(command = ContentCommand.QUERY)))
+    }
+
+    @Test
+    fun permissionBuildAndParseRoundTrip() {
+        val fields = PermissionFields(
+            action = PermissionAction.REVOKE,
+            packageName = "com.example.app",
+            permission = "android.permission.CAMERA",
+            user = "10"
+        )
+        val command = "pm revoke --user 10 com.example.app android.permission.CAMERA"
+        assertEquals(command, PermissionCommandCodec.build(fields))
+        assertEquals(fields, PermissionCommandCodec.parse(command))
+        assertTrue(PermissionCommandCodec.isEmpty(PermissionFields()))
+    }
+    @Test
+    fun inputBuildAndParseRoundTrip() {
+        val fields = InputFields(
+            gesture = InputGesture.SWIPE,
+            source = InputSource.TOUCHSCREEN,
+            x = "100", y = "200", x2 = "300", y2 = "400", durationMs = "500"
+        )
+        val command = "input touchscreen swipe 100 200 300 400 500"
+        assertEquals(command, InputCommandCodec.build(fields))
+        assertEquals(fields, InputCommandCodec.parse(command))
+        assertEquals("input text hello%sworld", InputCommandCodec.build(InputFields(gesture = InputGesture.TEXT, text = "hello world")))
+        assertTrue(InputCommandCodec.isEmpty(InputFields()))
+    }
+
+    @Test
+    fun wmSizeBuildAndParseRoundTrip() {
+        val fields = WmFields(
+            type = WmCommandType.SIZE, action = WmAction.SET,
+            width = "1080", height = "1920", dp = true
+        )
+        assertEquals("wm size 1080x1920dp", WmCommandCodec.build(fields))
+        assertEquals(fields, WmCommandCodec.parse("wm size 1080x1920dp"))
+        assertEquals("wm size reset", WmCommandCodec.build(WmFields(type = WmCommandType.SIZE, action = WmAction.RESET)))
+        assertEquals("wm size", WmCommandCodec.build(WmFields(type = WmCommandType.SIZE, action = WmAction.QUERY)))
+        assertTrue(WmCommandCodec.isEmpty(WmFields(type = WmCommandType.SIZE, action = WmAction.SET)))
+    }
+
+    @Test
+    fun wmOverscanBuildAndParseRoundTrip() {
+        val fields = WmFields(
+            type = WmCommandType.OVERSCAN, action = WmAction.SET,
+            left = "0", top = "0", right = "0", bottom = "100"
+        )
+        assertEquals("wm overscan 0,0,0,100", WmCommandCodec.build(fields))
+        assertEquals(fields, WmCommandCodec.parse("wm overscan 0,0,0,100"))
+        assertEquals("wm dismiss-keyguard",
+            WmCommandCodec.build(WmFields(type = WmCommandType.DISMISS_KEYGUARD)))
+    }
+
 }

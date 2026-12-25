@@ -2,6 +2,7 @@ package com.gitalive.ui
 
 import com.intellij.ide.ui.laf.darcula.DarculaUIUtil
 import com.intellij.ui.JBColor
+import com.intellij.util.ui.JBInsets
 import com.intellij.util.ui.JBUI
 import java.awt.Color
 import java.awt.Cursor
@@ -11,6 +12,9 @@ import java.awt.FontMetrics
 import java.awt.Graphics
 import java.awt.Graphics2D
 import java.awt.RenderingHints
+import javax.swing.JComboBox
+import javax.swing.JComponent
+import javax.swing.JList
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import javax.swing.JButton
@@ -53,6 +57,29 @@ fun JButton.applyWrapContentSize(height: Int, maxChars: Int? = null) {
     val width = minOf(metrics.stringWidth(text) + padding, maxWidth)
     preferredSize = Dimension(width, height)
     minimumSize = Dimension(width, height)
+}
+
+/** Sizes a combo box to wrap its widest item (measured through its renderer), so labels are never clipped. */
+fun <T> JComboBox<T>.applyWrapContentWidth(): JComboBox<T> = apply {
+    val comboModel = model
+    val probe = JList<T>()
+    probe.font = font
+    val cellRenderer = renderer
+    val widths = (0 until comboModel.size).map { index ->
+        val item = comboModel.getElementAt(index)
+        val component = cellRenderer?.getListCellRendererComponent(probe, item, index, false, false)
+        val insets = if (component is JComponent) component.insets else JBInsets.emptyInsets()
+        val width = component?.preferredSize?.width ?: getFontMetrics(font).stringWidth(item?.toString().orEmpty())
+        width + insets.left + insets.right
+    }
+    val itemWidth = widths.maxOrNull() ?: 0
+    val index = selectedIndex
+    val currentWidth = if (index >= 0) widths.getOrElse(index) { 0 } else 0
+    val chromeWidth = (preferredSize.width - currentWidth).coerceAtLeast(0)
+    val width = itemWidth + chromeWidth
+    preferredSize = Dimension(width, preferredSize.height)
+    minimumSize = Dimension(width, minimumSize.height)
+    maximumSize = Dimension(width, preferredSize.height)
 }
 
 /** Shows the full button label on hover only when the current width clips it. */
@@ -135,11 +162,11 @@ class PrimaryButton(text: String) : JButton(text) {
          */
         fun outlineInsetPx(): Int =
             (JBUI.scale(3) - DarculaUIUtil.LW.get() / 2).coerceAtLeast(0)
-    }
 
-    // 与 Darcula ComboBox/TextField 标准高度一致：minimumSize.height + JBUI.insets(3) 上下边距
-    private fun controlHeight(): Int =
-        JBUI.CurrentTheme.ComboBox.minimumSize().height + JBUI.scale(6)
+        /** Height matching Darcula ComboBox/TextField controls: minimumSize.height + 3px inset on both sides. */
+        fun controlHeight(): Int =
+            JBUI.CurrentTheme.ComboBox.minimumSize().height + JBUI.scale(6)
+    }
 
     // Darcula 边框逻辑 insets 为 3，未选中描边居中绘制，外缘距组件边界为 3 - LW/2
     private fun outlineInset(): Int = outlineInsetPx()

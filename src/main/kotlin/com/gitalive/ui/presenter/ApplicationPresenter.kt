@@ -2,8 +2,6 @@ package com.gitalive.ui.presenter
 
 import com.gitalive.MyMessageBundle
 import com.gitalive.domain.AdbShellCommands
-import com.gitalive.domain.IntentCommandCodec
-import com.gitalive.domain.IntentFields
 import com.gitalive.domain.SplitApkExtractor
 import com.gitalive.model.DeviceInfo
 import com.gitalive.services.AdbCommands
@@ -22,7 +20,7 @@ import java.nio.file.Path
 import java.util.Locale
 
 /**
- * Application tab presenter: APK install, package actions, generic intent builder/history.
+ * Application tab presenter: APK install and package actions.
  */
 class ApplicationPresenter(
     private val view: ApplicationView,
@@ -38,7 +36,6 @@ class ApplicationPresenter(
     private var installJob: Job? = null
     private var loadPackagesJob: Job? = null
     private var packageActionJob: Job? = null
-    private var intentJob: Job? = null
 
     fun attach() {
         if (attached) return
@@ -49,9 +46,6 @@ class ApplicationPresenter(
         view.onForceStopApp = { pkg -> forceStopApp(pkg) }
         view.onWipeData = { pkg -> wipeData(pkg) }
         view.onUninstallApp = { pkg -> uninstallApp(pkg) }
-        view.onIntentSend = { fields -> sendIntent(fields) }
-        view.onIntentCopy = { fields -> copyIntent(fields) }
-        view.onIntentHistory = { showIntentHistory() }
         view.setPackageHistory(settings.getPackageHistory())
     }
 
@@ -65,9 +59,6 @@ class ApplicationPresenter(
         view.onForceStopApp = null
         view.onWipeData = null
         view.onUninstallApp = null
-        view.onIntentSend = null
-        view.onIntentCopy = null
-        view.onIntentHistory = null
     }
 
     private fun installApk(rawPath: String) {
@@ -248,71 +239,4 @@ class ApplicationPresenter(
         settings.addPackageHistory(pkg)
         view.setPackageHistory(settings.getPackageHistory())
     }
-
-    private fun sendIntent(fields: IntentFields) {
-        if (IntentCommandCodec.isEmpty(fields)) {
-            view.setIntentStatus(MyMessageBundle.message("adb.intent.nothingToSend"), null)
-            return
-        }
-        val command = IntentCommandCodec.build(fields)
-        val device = devices.getCurrentDevice() ?: run {
-            view.setIntentStatus(MyMessageBundle.message("adb.status.noDevice"), null)
-            return
-        }
-        settings.addIntentHistory(command)
-        intentJob?.cancel()
-        view.setIntentStatus(MyMessageBundle.message("adb.intent.sending"), command)
-        intentJob = launchSafely(
-            "send intent",
-            onError = {
-                view.setIntentStatus(
-                    MyMessageBundle.message("adb.status.failed", it.message.orEmpty()),
-                    null
-                )
-            },
-        ) {
-            val output = withContext(ioDispatcher) { adb.executeShell(device, command) }
-            if (isAdbFailure(output)) {
-                view.setIntentStatus(
-                    MyMessageBundle.message("adb.status.failed", output.removePrefix(ADB_ERROR_PREFIX).trim()),
-                    output
-                )
-                return@launchSafely
-            }
-            val summary = output.lineSequence().map { it.trim() }.lastOrNull { it.isNotEmpty() }
-                ?: MyMessageBundle.message("adb.status.noOutput")
-            val failed = isFailedIntentOutput(output)
-            view.setIntentStatus(
-                if (failed) MyMessageBundle.message("adb.status.failed", summary) else summary,
-                output
-            )
-        }
-    }
-
-    private fun isFailedIntentOutput(output: String): Boolean {
-        if (output.isBlank()) return true
-        return output.lineSequence().map { it.trim() }.any { line ->
-            line.startsWith("Error:", ignoreCase = true) ||
-                line.startsWith("Failure", ignoreCase = true) ||
-                line.startsWith("Exception", ignoreCase = true) ||
-                line.contains("Exception occurred while executing", ignoreCase = true)
-        }
-    }
-
-    private fun copyIntent(fields: IntentFields) {
-        if (IntentCommandCodec.isEmpty(fields)) {
-            view.setIntentStatus(MyMessageBundle.message("adb.status.nothingToCopy"), null)
-            return
-        }
-        val command = IntentCommandCodec.build(fields)
-        view.copyToClipboard(command)
-        view.setIntentStatus(MyMessageBundle.message("adb.status.copied"), command)
-    }
-
-    private fun showIntentHistory() {
-        view.showIntentHistory(settings.getIntentHistory()) { command ->
-            view.setIntentFields(IntentCommandCodec.parse(command))
-        }
-    }
-
 }

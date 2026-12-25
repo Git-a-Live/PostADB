@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import java.text.MessageFormat
 import java.util.Locale
 import java.util.ResourceBundle
@@ -59,6 +60,26 @@ class MyMessageBundleTest {
                     assertTrue(formatted.isNotBlank())
                 }
             }
+        }
+    }
+
+    @Test
+    fun sourceCodeMessageKeysExistInAllBundles() {
+        val control = ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_PROPERTIES)
+        val locales = listOf(Locale.ENGLISH, Locale.SIMPLIFIED_CHINESE, Locale.FRENCH, Locale.forLanguageTag("ru"))
+        val bundles = locales.map { ResourceBundle.getBundle("messages.MyMessageBundle", it, control) }
+        val keyPattern = Regex("\"(adb\\.[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+)\"")
+        val sourceRoot = File("src/main/kotlin")
+        val referencedKeys = sourceRoot.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .flatMap { keyPattern.findAll(it.readText(Charsets.UTF_8)) }
+            .map { it.groupValues[1] }
+            .toSet()
+
+        assertTrue("No message keys found in $sourceRoot", referencedKeys.isNotEmpty())
+        bundles.forEach { bundle ->
+            val missing = (referencedKeys - bundle.keySet()).sorted()
+            assertTrue("Missing keys in $bundle: $missing", missing.isEmpty())
         }
     }
 }

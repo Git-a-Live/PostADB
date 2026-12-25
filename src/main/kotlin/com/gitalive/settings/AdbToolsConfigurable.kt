@@ -4,6 +4,7 @@ import com.gitalive.ExternalLanguageRegistry
 import com.gitalive.MyMessageBundle
 import com.gitalive.refreshToolWindow
 import com.gitalive.systemTemplateLanguageCode
+import com.gitalive.ui.applyWrapContentWidth
 import com.gitalive.ui.installOverflowTooltip
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.fileChooser.FileChooser
@@ -100,6 +101,7 @@ class AdbToolsConfigurable : SearchableConfigurable {
         }
         val language = ComboBox(languageOptions().toTypedArray())
         language.selectedItem = languageOptions().firstOrNull { it.code == settings.languageCode }
+        language.applyWrapContentWidth()
         languageCombo = language
 
         val exportButton = JButton(MyMessageBundle.message("adb.settings.exportTemplate")).apply {
@@ -203,6 +205,7 @@ class AdbToolsConfigurable : SearchableConfigurable {
         val options = languageOptions()
         combo.model = DefaultComboBoxModel(options.toTypedArray())
         combo.selectedItem = options.firstOrNull { it.code == selectedCode }
+        combo.applyWrapContentWidth()
     }
 
     override fun isModified(): Boolean {

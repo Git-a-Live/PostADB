@@ -20,8 +20,7 @@ class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
         const val MIN_HISTORY = 1
         const val MAX_HISTORY = 30
         const val MAX_PACKAGE_HISTORY = 20
-        const val MAX_CUSTOM_COMMANDS = 20
-        const val MAX_CUSTOM_COMMAND_HISTORY = 20
+        const val MAX_MODULE_COMMAND_HISTORY = 20
 
         const val LANGUAGE_AUTO = "auto"
         const val LANGUAGE_EN = "en"
@@ -60,8 +59,10 @@ class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
         var monkeyDefaultIgnoreCrashes: Boolean = false
         var monkeyDefaultIgnoreTimeouts: Boolean = false
         var packageHistory: MutableList<String> = mutableListOf()
-        var customCommands: MutableList<String> = mutableListOf()
-        var customCommandHistory: MutableList<String> = mutableListOf()
+        var contentHistory: MutableList<String> = mutableListOf()
+        var permissionHistory: MutableList<String> = mutableListOf()
+        var inputHistory: MutableList<String> = mutableListOf()
+        var wmHistory: MutableList<String> = mutableListOf()
         var language: String = LANGUAGE_AUTO
     }
 
@@ -100,11 +101,10 @@ class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
                 .distinct()
                 .take(MAX_PACKAGE_HISTORY)
                 .toMutableList()
-            customCommands = sanitizeCommands(loaded.customCommands.orEmpty(), MAX_CUSTOM_COMMANDS)
-            customCommandHistory = sanitizeCommands(
-                loaded.customCommandHistory.orEmpty(),
-                MAX_CUSTOM_COMMAND_HISTORY
-            )
+            contentHistory = sanitizeCommands(loaded.contentHistory.orEmpty(), MAX_MODULE_COMMAND_HISTORY)
+            permissionHistory = sanitizeCommands(loaded.permissionHistory.orEmpty(), MAX_MODULE_COMMAND_HISTORY)
+            inputHistory = sanitizeCommands(loaded.inputHistory.orEmpty(), MAX_MODULE_COMMAND_HISTORY)
+            wmHistory = sanitizeCommands(loaded.wmHistory.orEmpty(), MAX_MODULE_COMMAND_HISTORY)
             language = normalizeStoredLanguage(loaded.language)
         }
     }
@@ -197,31 +197,29 @@ class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
         }
     }
 
-    fun getCustomCommands(): List<String> = state.customCommands.toList()
+    fun getContentHistory(): List<String> = state.contentHistory.toList()
 
-    fun addCustomCommand(command: String) {
+    fun addContentHistory(command: String) = addModuleHistory(state.contentHistory, command)
+
+    fun getPermissionHistory(): List<String> = state.permissionHistory.toList()
+
+    fun addPermissionHistory(command: String) = addModuleHistory(state.permissionHistory, command)
+
+    fun getInputHistory(): List<String> = state.inputHistory.toList()
+
+    fun addInputHistory(command: String) = addModuleHistory(state.inputHistory, command)
+
+    fun getWmHistory(): List<String> = state.wmHistory.toList()
+
+    fun addWmHistory(command: String) = addModuleHistory(state.wmHistory, command)
+
+    private fun addModuleHistory(target: MutableList<String>, command: String) {
         val trimmed = command.trim()
         if (trimmed.isEmpty()) return
-        state.customCommands.remove(trimmed)
-        state.customCommands.add(0, trimmed)
-        while (state.customCommands.size > MAX_CUSTOM_COMMANDS) {
-            state.customCommands.removeAt(state.customCommands.lastIndex)
-        }
-    }
-
-    fun removeCustomCommand(command: String) {
-        state.customCommands.remove(command)
-    }
-
-    fun getCustomCommandHistory(): List<String> = state.customCommandHistory.toList()
-
-    fun addCustomCommandHistory(command: String) {
-        val trimmed = command.trim()
-        if (trimmed.isEmpty()) return
-        state.customCommandHistory.remove(trimmed)
-        state.customCommandHistory.add(0, trimmed)
-        while (state.customCommandHistory.size > MAX_CUSTOM_COMMAND_HISTORY) {
-            state.customCommandHistory.removeAt(state.customCommandHistory.lastIndex)
+        target.remove(trimmed)
+        target.add(0, trimmed)
+        while (target.size > MAX_MODULE_COMMAND_HISTORY) {
+            target.removeAt(target.lastIndex)
         }
     }
 

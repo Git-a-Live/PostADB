@@ -8,9 +8,9 @@
 
 ## [未发布]
 
-### 新增
+### 移除
 
-- （暂无变更。）
+- 移除自定义命令标签页及其 Presenter、View、设置项（`customCommands`、`customCommandHistory`）和相关字符串资源；自由形式的 ADB 命令请使用 IDE 终端。
 
 ## [1.2026.1225] - 2026-12-25
 

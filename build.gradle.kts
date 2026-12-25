@@ -226,6 +226,7 @@ dependencies {
         }
         testFramework(TestFrameworkType.Platform)
         bundledPlugin("org.jetbrains.android")
+        bundledPlugin("org.jetbrains.plugins.terminal")
         zipSigner("0.1.45")
         pluginVerifier("1.411")
     }

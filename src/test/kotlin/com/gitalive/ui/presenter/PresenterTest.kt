@@ -1,24 +1,37 @@
 package com.gitalive.ui.presenter
 
 import com.gitalive.MyMessageBundle
+import com.gitalive.domain.ContentBind
+import com.gitalive.domain.ContentCommand
+import com.gitalive.domain.ContentCommandCodec
+import com.gitalive.domain.ContentFields
 import com.gitalive.domain.DeviceDirectoryListing
 import com.gitalive.domain.IntentCommand
 import com.gitalive.domain.IntentCommandCodec
 import com.gitalive.domain.IntentExtra
+import com.gitalive.domain.InputFields
+import com.gitalive.domain.InputGesture
+import com.gitalive.domain.InputSource
 import com.gitalive.domain.IntentFields
 import com.gitalive.domain.DeeplinkFields
 import com.gitalive.domain.MonkeyFields
+import com.gitalive.domain.PermissionAction
+import com.gitalive.domain.WmAction
+import com.gitalive.domain.WmCommandType
+import com.gitalive.domain.WmFields
+import com.gitalive.domain.PermissionFields
 import com.gitalive.model.DeviceInfo
 import com.gitalive.model.KeyEventItem
 import com.gitalive.services.AdbCommands
 import com.gitalive.services.AdbProcessRunner
 import com.gitalive.services.DeviceRegistry
 import com.gitalive.services.InputHistoryState
+import com.gitalive.services.TerminalLauncher
 import com.gitalive.settings.AdbToolsSettings
 import com.gitalive.ui.view.AdbToolView
 import com.gitalive.ui.view.ApplicationView
 import com.gitalive.ui.view.DeviceView
-import com.gitalive.ui.view.RemoteView
+import com.gitalive.ui.view.CommandsView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -154,31 +167,13 @@ class PresenterTest {
     }
 
     @Test
-    fun remotePresenterRunsShellCommand() {
-        val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
-        val adb = FakeAdb().apply { shellOutput = "hi\n" }
-        val settings = AdbToolsSettings()
-        val view = FakeRemoteView()
-        val presenter = RemoteControlPresenter(
-            view, devices, adb, settings, testScope(), Dispatchers.Unconfined
-        )
-
-        presenter.attach()
-        view.onCommandRun?.invoke("echo hi")
-        assertEquals(listOf("shell:serial-1:echo hi"), adb.calls)
-        assertEquals("$ echo hi\nhi", view.lastOutput)
-        assertEquals(listOf("echo hi"), settings.getCustomCommandHistory())
-        presenter.detach()
-    }
-
-    @Test
     fun remotePresenterBuildsDeeplinkAndRecordsHistory() {
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb()
         val settings = AdbToolsSettings()
-        val view = FakeRemoteView()
-        val presenter = RemoteControlPresenter(
-            view, devices, adb, settings, testScope(), Dispatchers.Unconfined
+        val view = FakeCommandsView()
+        val presenter = CommandsPresenter(
+            view, devices, adb, settings, testScope(), Dispatchers.Unconfined, FakeTerminalLauncher()
         )
 
         val fields = DeeplinkFields(
@@ -198,7 +193,7 @@ class PresenterTest {
             "am start -a android.intent.action.VIEW -d \"demo://host/p?q=1\"",
             settings.getDeeplinkHistory().first()
         )
-        assertEquals("Finished", view.deeplinkStatus)
+        assertEquals("Finished", view.lastResult?.summary)
         presenter.detach()
     }
 
@@ -207,9 +202,9 @@ class PresenterTest {
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb().apply { shellOutput = "Events injected: 500\n** Monkey finished" }
         val settings = AdbToolsSettings()
-        val view = FakeRemoteView()
-        val presenter = RemoteControlPresenter(
-            view, devices, adb, settings, testScope(), Dispatchers.Unconfined
+        val view = FakeCommandsView()
+        val presenter = CommandsPresenter(
+            view, devices, adb, settings, testScope(), Dispatchers.Unconfined, FakeTerminalLauncher()
         )
 
         val fields = MonkeyFields(
@@ -226,7 +221,7 @@ class PresenterTest {
         assertEquals(listOf("shell:serial-1:$command"), adb.calls)
         assertEquals(AdbProcessRunner.Timeouts.MONKEY_SECONDS, adb.lastShellTimeout)
         assertEquals(command, settings.getMonkeyHistory().first())
-        assertEquals(MyMessageBundle.message("adb.monkey.finished"), view.monkeyStatus)
+        assertEquals(MyMessageBundle.message("adb.monkey.finished"), view.lastResult?.summary)
         presenter.detach()
     }
 
@@ -236,10 +231,10 @@ class PresenterTest {
             setMonkeyDefaultIgnoreCrashes(true)
             setMonkeyDefaultIgnoreTimeouts(false)
         }
-        val view = FakeRemoteView()
-        val presenter = RemoteControlPresenter(
+        val view = FakeCommandsView()
+        val presenter = CommandsPresenter(
             view, FakeDeviceRegistry(device), FakeAdb(), settings,
-            testScope(), Dispatchers.Unconfined
+            testScope(), Dispatchers.Unconfined, FakeTerminalLauncher()
         )
 
         presenter.attach()
@@ -253,71 +248,32 @@ class PresenterTest {
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb().apply { shellOutput = "killall: monkey: no process killed" }
         val settings = AdbToolsSettings()
-        val view = FakeRemoteView()
-        val presenter = RemoteControlPresenter(
-            view, devices, adb, settings, testScope(), Dispatchers.Unconfined
+        val view = FakeCommandsView()
+        val presenter = CommandsPresenter(
+            view, devices, adb, settings, testScope(), Dispatchers.Unconfined, FakeTerminalLauncher()
         )
 
         presenter.attach()
         view.onMonkeyStop?.invoke()
         assertEquals(listOf("shell:serial-1:killall monkey"), adb.calls)
-        assertEquals(MyMessageBundle.message("adb.monkey.stopped"), view.monkeyStatus)
+        assertEquals(MyMessageBundle.message("adb.monkey.stopped"), view.lastResult?.summary)
 
         view.onMonkeyCopy?.invoke(MonkeyFields(eventCount = "100"))
         assertEquals("monkey -v 100", view.copiedText)
 
         view.onMonkeyRun?.invoke(MonkeyFields())
-        assertEquals(MyMessageBundle.message("adb.monkey.nothingToRun"), view.monkeyStatus)
+        assertEquals(MyMessageBundle.message("adb.monkey.nothingToRun"), view.lastResult?.summary)
         assertEquals(1, adb.calls.size)
         presenter.detach()
     }
 
     @Test
-    fun remotePresenterSavesRunsAndQueriesCustomCommands() {
-        val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
-        val adb = FakeAdb().apply { shellOutput = "result-line\n" }
-        val settings = AdbToolsSettings()
-        val view = FakeRemoteView()
-        val presenter = RemoteControlPresenter(
-            view, devices, adb, settings, testScope(), Dispatchers.Unconfined
-        )
-
-        presenter.attach()
-        assertEquals(emptyList<String>(), view.savedCommands)
-
-        view.onCommandSave?.invoke("  dumpsys battery  ")
-        assertEquals(listOf("dumpsys battery"), settings.getCustomCommands())
-        assertEquals(listOf("dumpsys battery"), view.savedCommands)
-        assertEquals(MyMessageBundle.message("adb.device.customSaved", "dumpsys battery"), view.lastCommandStatus)
-
-        view.onCommandRun?.invoke("dumpsys battery")
-        assertEquals(listOf("shell:serial-1:dumpsys battery"), adb.calls)
-        assertEquals(listOf("dumpsys battery"), settings.getCustomCommandHistory())
-        assertEquals("$ dumpsys battery\nresult-line", view.lastOutput)
-
-        view.onCommandSave?.invoke("dumpsys battery")
-        assertEquals(listOf("dumpsys battery"), settings.getCustomCommands())
-
-        assertEquals(listOf("dumpsys battery"), view.onCommandCompletionQuery?.invoke("bat"))
-        assertEquals(emptyList<String>(), view.onCommandCompletionQuery?.invoke("wifi"))
-
-        view.onCommandHistory?.invoke()
-        assertEquals(listOf("dumpsys battery"), view.lastHistory)
-        view.lastPick?.invoke("dumpsys battery")
-        assertEquals("dumpsys battery", view.lastCommandInput)
-
-        view.onCommandDelete?.invoke("dumpsys battery")
-        assertEquals(emptyList<String>(), settings.getCustomCommands())
-        assertEquals(emptyList<String>(), view.savedCommands)
-
-        adb.calls.clear()
-        view.onCommandRun?.invoke("adb install -r \"C:/builds/app x.apk\"")
-        assertEquals(listOf("raw:serial-1:install -r C:/builds/app x.apk"), adb.calls)
-        assertEquals(
-            listOf("adb install -r \"C:/builds/app x.apk\"", "dumpsys battery"),
-            settings.getCustomCommandHistory()
-        )
-        presenter.detach()
+    fun contentBindTypeLabelsRoundTripThroughLocalizedNames() {
+        val integerLabel = "Integer"
+        assertEquals("i", ContentCommandCodec.bindTypeFromLabel("$integerLabel：i"))
+        assertEquals("i", ContentCommandCodec.bindTypeFromLabel("Entier：i"))
+        assertEquals("s", ContentCommandCodec.bindTypeFromLabel(integerLabel))
+        assertEquals("b", ContentCommandCodec.bindTypeFromLabel("布尔值：b"))
     }
 
     @Test
@@ -362,15 +318,15 @@ class PresenterTest {
     }
 
     @Test
-    fun applicationPresenterSendsIntentAndRecordsHistory() {
+    fun remotePresenterSendsIntentAndRecordsHistory() {
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb().apply {
             shellOutput = "Broadcasting: Intent { act=com.example.ACTION }\nBroadcast completed: result=0\n"
         }
         val settings = AdbToolsSettings()
-        val view = FakeApplicationView()
-        val presenter = ApplicationPresenter(
-            view, devices, adb, settings, testScope(), Dispatchers.Unconfined
+        val view = FakeCommandsView()
+        val presenter = CommandsPresenter(
+            view, devices, adb, settings, testScope(), Dispatchers.Unconfined, FakeTerminalLauncher()
         )
 
         val fields = IntentFields(
@@ -384,21 +340,25 @@ class PresenterTest {
 
         val command = IntentCommandCodec.build(fields)
         assertEquals(listOf("shell:serial-1:$command"), adb.calls)
-        assertEquals("Broadcast completed: result=0", view.lastIntentStatus)
+        assertEquals("Broadcast completed: result=0", view.lastResult?.summary)
+        assertEquals(
+            "\$ $command\nBroadcasting: Intent { act=com.example.ACTION }\nBroadcast completed: result=0\n",
+            view.lastResult?.output
+        )
         assertEquals(command, settings.getIntentHistory().first())
         presenter.detach()
     }
 
     @Test
-    fun applicationPresenterReportsFailedStartIntent() {
+    fun remotePresenterReportsFailedStartIntent() {
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb().apply {
             shellOutput = "Starting: Intent { act=com.example.ACTION }\nError: Activity not started, unable to resolve Intent\n"
         }
         val settings = AdbToolsSettings()
-        val view = FakeApplicationView()
-        val presenter = ApplicationPresenter(
-            view, devices, adb, settings, testScope(), Dispatchers.Unconfined
+        val view = FakeCommandsView()
+        val presenter = CommandsPresenter(
+            view, devices, adb, settings, testScope(), Dispatchers.Unconfined, FakeTerminalLauncher()
         )
 
         val fields = IntentFields(command = IntentCommand.START, action = "com.example.ACTION")
@@ -409,8 +369,86 @@ class PresenterTest {
         assertEquals("am start -a com.example.ACTION", command)
         assertEquals(
             MyMessageBundle.message("adb.status.failed", "Error: Activity not started, unable to resolve Intent"),
-            view.lastIntentStatus
+            view.lastResult?.summary
         )
+        presenter.detach()
+    }
+
+    @Test
+    fun remotePresenterExecutesContentAndPermissionCommands() {
+        val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
+        val adb = FakeAdb().apply { shellOutput = "Row: 0 {name=foo}\n" }
+        val settings = AdbToolsSettings()
+        val view = FakeCommandsView()
+        val presenter = CommandsPresenter(
+            view, devices, adb, settings, testScope(), Dispatchers.Unconfined, FakeTerminalLauncher()
+        )
+
+        presenter.attach()
+        val contentCommand = "content query --uri content://settings/secure --where \"name='foo'\""
+        view.onContentRun?.invoke(
+            ContentFields(command = ContentCommand.QUERY, uri = "content://settings/secure", where = "name='foo'")
+        )
+        assertEquals(listOf("shell:serial-1:$contentCommand"), adb.calls)
+        assertEquals("Row: 0 {name=foo}", view.lastResult?.summary)
+        assertEquals("\$ $contentCommand\nRow: 0 {name=foo}\n", view.lastResult?.output)
+        assertEquals(contentCommand, settings.getContentHistory().first())
+
+        adb.shellOutput = ""
+        val permissionCommand = "pm grant --user 0 com.example.app android.permission.CAMERA"
+        view.onPermissionRun?.invoke(
+            PermissionFields(
+                action = PermissionAction.GRANT,
+                packageName = "com.example.app",
+                permission = "android.permission.CAMERA",
+                user = "0"
+            )
+        )
+        assertEquals(
+            listOf("shell:serial-1:$contentCommand", "shell:serial-1:$permissionCommand"),
+            adb.calls
+        )
+        assertEquals(MyMessageBundle.message("adb.result.shellDone"), view.lastResult?.summary)
+        assertEquals(permissionCommand, settings.getPermissionHistory().first())
+        presenter.detach()
+    }
+
+    @Test
+    fun remotePresenterCopiesAndRestoresNewModuleHistory() {
+        val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
+        val settings = AdbToolsSettings()
+        val view = FakeCommandsView()
+        val presenter = CommandsPresenter(
+            view, devices, FakeAdb(), settings, testScope(), Dispatchers.Unconfined, FakeTerminalLauncher()
+        )
+        presenter.attach()
+
+        val contentCommand = "content insert --uri content://settings/secure --bind name:s:key --bind value:s:val"
+        view.onContentCopy?.invoke(
+            ContentFields(
+                command = ContentCommand.INSERT,
+                uri = "content://settings/secure",
+                binds = listOf(ContentBind("name", "s", "key"), ContentBind("value", "s", "val"))
+            )
+        )
+        assertEquals(contentCommand, view.copiedText)
+        view.onContentHistory?.invoke()
+        view.lastContentPick?.invoke(contentCommand)
+        assertEquals(ContentCommand.INSERT, view.appliedContentFields.command)
+        assertEquals(2, view.appliedContentFields.binds.size)
+
+        val permissionCommand = "pm revoke com.example.app android.permission.CAMERA"
+        view.onPermissionCopy?.invoke(
+            PermissionFields(
+                action = PermissionAction.REVOKE,
+                packageName = "com.example.app",
+                permission = "android.permission.CAMERA"
+            )
+        )
+        assertEquals(permissionCommand, view.copiedText)
+        view.onPermissionHistory?.invoke()
+        view.lastPermissionPick?.invoke(permissionCommand)
+        assertEquals(PermissionAction.REVOKE, view.appliedPermissionFields.action)
         presenter.detach()
     }
 
@@ -668,7 +706,72 @@ class PresenterTest {
         }
     }
 
-    private class FakeRemoteView : RemoteView {
+    @Test
+    fun remotePresenterExecutesInputCommand() {
+        val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
+        val adb = FakeAdb()
+        val settings = AdbToolsSettings()
+        val view = FakeCommandsView()
+        val presenter = CommandsPresenter(
+            view, devices, adb, settings, testScope(), Dispatchers.Unconfined, FakeTerminalLauncher()
+        )
+
+        presenter.attach()
+        view.onInputRun?.invoke(
+            InputFields(gesture = InputGesture.TAP, x = "100", y = "200")
+        )
+        assertEquals(listOf("shell:serial-1:input tap 100 200"), adb.calls)
+        assertEquals("input tap 100 200", settings.getInputHistory().first())
+        view.onInputCopy?.invoke(InputFields(gesture = InputGesture.TEXT, text = "hello world"))
+        assertEquals("input text hello%sworld", view.copiedText)
+        view.onInputHistory?.invoke()
+        view.lastInputPick?.invoke("input tap 100 200")
+        assertEquals(InputFields(gesture = InputGesture.TAP, x = "100", y = "200"), view.appliedInputFields)
+        presenter.detach()
+    }
+
+    @Test
+    fun remotePresenterExecutesWmCommand() {
+        val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
+        val adb = FakeAdb()
+        val settings = AdbToolsSettings()
+        val view = FakeCommandsView()
+        val presenter = CommandsPresenter(
+            view, devices, adb, settings, testScope(), Dispatchers.Unconfined, FakeTerminalLauncher()
+        )
+
+        presenter.attach()
+        val size = WmFields(type = WmCommandType.SIZE, action = WmAction.SET, width = "1080", height = "1920")
+        view.onWmRun?.invoke(size)
+        assertEquals(listOf("shell:serial-1:wm size 1080x1920"), adb.calls)
+        assertEquals("wm size 1080x1920", settings.getWmHistory().first())
+        val density = WmFields(type = WmCommandType.DENSITY, action = WmAction.SET, density = "420")
+        view.onWmCopy?.invoke(density)
+        assertEquals("wm density 420", view.copiedText)
+        view.onWmHistory?.invoke()
+        view.lastWmPick?.invoke("wm size 1080x1920")
+        assertEquals(size, view.appliedWmFields)
+        presenter.detach()
+    }
+
+    private data class ResultDialog(val title: String, val summary: String, val output: String)
+
+    private class FakeTerminalLauncher : TerminalLauncher {
+        var lastTitle: String? = null
+        var lastCommand: String? = null
+
+        override suspend fun resolveAdbPath(): String = "C:/sdk/platform-tools/adb.exe"
+
+        override fun executeInNewTab(title: String, command: String) {
+            lastTitle = title
+            lastCommand = command
+        }
+    }
+
+    private class FakeCommandsView : CommandsView {
+        override var onIntentSend: ((IntentFields) -> Unit)? = null
+        override var onIntentCopy: ((IntentFields) -> Unit)? = null
+        override var onIntentHistory: (() -> Unit)? = null
         override var onDeeplinkGo: ((DeeplinkFields) -> Unit)? = null
         override var onDeeplinkCopy: ((DeeplinkFields) -> Unit)? = null
         override var onDeeplinkHistory: (() -> Unit)? = null
@@ -676,34 +779,39 @@ class PresenterTest {
         override var onMonkeyStop: (() -> Unit)? = null
         override var onMonkeyCopy: ((MonkeyFields) -> Unit)? = null
         override var onMonkeyHistory: (() -> Unit)? = null
-        override var onCommandRun: ((String) -> Unit)? = null
-        override var onCommandSave: ((String) -> Unit)? = null
-        override var onCommandDelete: ((String) -> Unit)? = null
-        override var onCommandHistory: (() -> Unit)? = null
-        override var onCommandCompletionQuery: ((String) -> List<String>)? = null
-        var deeplinkStatus = ""
-        var monkeyStatus = ""
+        override var onContentRun: ((ContentFields) -> Unit)? = null
+        override var onContentCopy: ((ContentFields) -> Unit)? = null
+        override var onContentHistory: (() -> Unit)? = null
+        override var onPermissionRun: ((PermissionFields) -> Unit)? = null
+        override var onPermissionCopy: ((PermissionFields) -> Unit)? = null
+        override var onPermissionHistory: (() -> Unit)? = null
+        override var onInputRun: ((InputFields) -> Unit)? = null
+        override var onInputCopy: ((InputFields) -> Unit)? = null
+        override var onInputHistory: (() -> Unit)? = null
+        override var onWmRun: ((WmFields) -> Unit)? = null
+        override var onWmCopy: ((WmFields) -> Unit)? = null
+        override var onWmHistory: (() -> Unit)? = null
         var appliedMonkeyFields = MonkeyFields()
         var defaultIgnoreCrashes = false
         var defaultIgnoreTimeouts = false
         var copiedText = ""
-        var savedCommands: List<String> = emptyList()
-        var lastCommandStatus = ""
-        var lastCommandInput = ""
-        var lastOutput = ""
-        var lastHistory: List<String> = emptyList()
-        var lastPick: ((String) -> Unit)? = null
+        var lastResult: ResultDialog? = null
+        var appliedContentFields = ContentFields()
+        var appliedPermissionFields = PermissionFields()
+        var lastContentHistory: List<String> = emptyList()
+        var lastPermissionHistory: List<String> = emptyList()
+        var lastContentPick: ((String) -> Unit)? = null
+        var appliedInputFields = InputFields()
+        var appliedWmFields = WmFields()
+        var lastInputHistory: List<String> = emptyList()
+        var lastWmHistory: List<String> = emptyList()
+        var lastInputPick: ((String) -> Unit)? = null
+        var lastWmPick: ((String) -> Unit)? = null
+        var lastPermissionPick: ((String) -> Unit)? = null
 
-        override fun setDeeplinkStatus(message: String, tooltip: String?) {
-            deeplinkStatus = message
-        }
-
+        override fun setIntentFields(fields: IntentFields) = Unit
+        override fun showIntentHistory(history: List<String>, onPick: (String) -> Unit) = Unit
         override fun setDeeplinkFields(fields: DeeplinkFields) = Unit
-
-        override fun setMonkeyStatus(message: String, tooltip: String?) {
-            monkeyStatus = message
-        }
-
         override fun setMonkeyFields(fields: MonkeyFields) {
             appliedMonkeyFields = fields
         }
@@ -720,25 +828,44 @@ class PresenterTest {
         override fun showHistoryDialog(history: List<String>, onPick: (String) -> Unit) = Unit
         override fun showMonkeyHistory(history: List<String>, onPick: (String) -> Unit) = Unit
 
-        override fun showCommandHistory(history: List<String>, onPick: (String) -> Unit) {
-            lastHistory = history
-            lastPick = onPick
+        override fun setContentFields(fields: ContentFields) {
+            appliedContentFields = fields
         }
 
-        override fun setCustomCommands(commands: List<String>) {
-            savedCommands = commands
+        override fun showContentHistory(history: List<String>, onPick: (String) -> Unit) {
+            lastContentHistory = history
+            lastContentPick = onPick
         }
 
-        override fun setCommandStatus(message: String) {
-            lastCommandStatus = message
+        override fun setPermissionFields(fields: PermissionFields) {
+            appliedPermissionFields = fields
         }
 
-        override fun setCommandInput(text: String) {
-            lastCommandInput = text
+        override fun showPermissionHistory(history: List<String>, onPick: (String) -> Unit) {
+            lastPermissionHistory = history
+            lastPermissionPick = onPick
         }
 
-        override fun setOutput(text: String) {
-            lastOutput = text
+        override fun setInputFields(fields: InputFields) {
+            appliedInputFields = fields
+        }
+
+        override fun showInputHistory(history: List<String>, onPick: (String) -> Unit) {
+            lastInputHistory = history
+            lastInputPick = onPick
+        }
+
+        override fun setWmFields(fields: WmFields) {
+            appliedWmFields = fields
+        }
+
+        override fun showWmHistory(history: List<String>, onPick: (String) -> Unit) {
+            lastWmHistory = history
+            lastWmPick = onPick
+        }
+
+        override fun showResultDialog(title: String, summary: String, output: String) {
+            lastResult = ResultDialog(title, summary, output)
         }
     }
 
@@ -786,11 +913,7 @@ class PresenterTest {
         override var onForceStopApp: ((String) -> Unit)? = null
         override var onWipeData: ((String) -> Unit)? = null
         override var onUninstallApp: ((String) -> Unit)? = null
-        override var onIntentSend: ((IntentFields) -> Unit)? = null
-        override var onIntentCopy: ((IntentFields) -> Unit)? = null
-        override var onIntentHistory: (() -> Unit)? = null
         var lastStatus = ""
-        var lastIntentStatus = ""
         var lastInstallStatus = ""
         val loadedPackages = mutableListOf<String>()
 
@@ -811,16 +934,6 @@ class PresenterTest {
         }
 
         override fun setPackageHistory(history: List<String>) = Unit
-
-        override fun setIntentStatus(message: String, tooltip: String?) {
-            lastIntentStatus = message
-        }
-
-        override fun setIntentFields(fields: IntentFields) = Unit
-
-        override fun copyToClipboard(text: String) = Unit
-
-        override fun showIntentHistory(history: List<String>, onPick: (String) -> Unit) = Unit
     }
 
     private class FakeToolView : AdbToolView {

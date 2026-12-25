@@ -3,9 +3,8 @@
 [![English](https://img.shields.io/badge/README-English-lightgrey.svg)](#) [![简体中文](https://img.shields.io/badge/README-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-blue.svg)](README.zh-CN.md)
 
 ADBToolsWithGUI brings a visual ADB control panel into Android Studio. It lets you control connected
-devices and emulators, send intents and key events, build and launch deeplinks, run shell or full
-`adb` commands with saved custom commands, and manage installed applications without leaving the
-IDE or typing raw commands in a terminal.
+devices and emulators, send intents and key events, build and launch deeplinks, run structured
+ADB commands, and manage installed applications without leaving the IDE.
 
 ## Features
 
@@ -15,12 +14,6 @@ IDE or typing raw commands in a terminal.
   - Structured deeplink builder (Action, Scheme, Host, Path, Query) with Go, Copy and History.
   - Structured Monkey stress-test builder (package, event count, seed, throttle, verbosity,
     ignore-crashes/timeouts flags and extra options) with Run, Stop, Copy and History.
-  - **Custom Commands** console: a multi-line, scrollable input that accepts either a plain shell
-    command (`dumpsys battery`) or a full adb command (`adb install -r "C:/builds/app x.apk"`,
-    `adb push`, `adb shell ...`). While typing, matching entries from command history and saved
-    commands are offered as completion. **Save** pins the command as a button, **History** opens the
-    persisted command history, **Run** executes on the selected device and prints the output in the
-    console area. Saved commands are shown as clickable buttons with a delete control.
 - **Device tab**:
   - Quick commands: screen off, wake, rotate clockwise/counter-clockwise, day/night mode, Wi-Fi and
     mobile data toggles, layout bounds, reboot, temporary root and filesystem remount.
@@ -88,9 +81,9 @@ archive locally (see [Building from source](#building-from-source)) and install 
    - **Application**: install an APK/APKM/APKS, load packages, run package actions, or compose and
      send an intent. Use **History** to reload a previous command and **Copy** to place it on the
      clipboard.
-   - **Commands**: type a shell or full adb command in **Custom Commands**, save it for reuse,
-     browse history, and read the output in the console area; build and launch a deeplink; build and
-     run Monkey stress tests.
+   - **Commands**: build and launch deeplinks, run Monkey stress tests, and use the structured
+     Content and Permission builders (plus the Input and Wm builders). For free-form shell or
+     `adb` commands, use the IDE Terminal.
    - **Device**: run quick commands, tap key buttons, send text, or transfer files.
 4. Manually entered values are stored in per-field dropdown histories and truncated to their
    history limits.

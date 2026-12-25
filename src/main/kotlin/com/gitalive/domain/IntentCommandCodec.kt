@@ -42,6 +42,36 @@ object IntentCommandCodec {
     )
     private val EXTRA_FLAG_SET = EXTRA_FLAGS.toSet()
 
+    fun commandLabelKey(command: IntentCommand): String = when (command) {
+        IntentCommand.BROADCAST -> "adb.intent.type.broadcast"
+        IntentCommand.START -> "adb.intent.type.start"
+        IntentCommand.START_SERVICE -> "adb.intent.type.startService"
+        IntentCommand.START_FOREGROUND_SERVICE -> "adb.intent.type.startForegroundService"
+    }
+
+    fun extraFlagLabelKey(flag: String): String? = when (flag) {
+        "--es" -> "adb.intent.extraFlag.es"
+        "--esn" -> "adb.intent.extraFlag.esn"
+        "--ez" -> "adb.intent.extraFlag.ez"
+        "--ei" -> "adb.intent.extraFlag.ei"
+        "--el" -> "adb.intent.extraFlag.el"
+        "--ef" -> "adb.intent.extraFlag.ef"
+        "--ed" -> "adb.intent.extraFlag.ed"
+        "--eu" -> "adb.intent.extraFlag.eu"
+        "--ecn" -> "adb.intent.extraFlag.ecn"
+        "--eia" -> "adb.intent.extraFlag.eia"
+        "--ela" -> "adb.intent.extraFlag.ela"
+        "--efa" -> "adb.intent.extraFlag.efa"
+        "--esa" -> "adb.intent.extraFlag.esa"
+        else -> null
+    }
+
+    fun flagFromLabel(label: String): String {
+        val text = label.trim()
+        if (text.startsWith("--")) return text
+        return text.substringAfterLast('：').substringAfterLast(' ')
+    }
+
     fun baseCommand(command: IntentCommand): String = "$COMMAND_PREFIX ${command.subcommand}"
 
     fun isEmpty(fields: IntentFields): Boolean = build(fields) == baseCommand(fields.command)

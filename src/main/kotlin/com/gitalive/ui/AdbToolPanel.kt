@@ -4,6 +4,7 @@ import com.gitalive.MyMessageBundle
 import com.gitalive.model.DeviceInfo
 import com.gitalive.services.AdbService
 import com.gitalive.services.DeviceManager
+import com.gitalive.services.IdeTerminalLauncher
 import com.gitalive.services.InputHistoryState
 import com.gitalive.services.KeyEventCatalog
 import com.gitalive.settings.AdbToolsSettings
@@ -11,7 +12,7 @@ import com.gitalive.ui.presenter.AdbToolPresenter
 import com.gitalive.ui.presenter.ApplicationPresenter
 import com.gitalive.ui.presenter.BasePresenter
 import com.gitalive.ui.presenter.DevicePresenter
-import com.gitalive.ui.presenter.RemoteControlPresenter
+import com.gitalive.ui.presenter.CommandsPresenter
 import com.gitalive.ui.view.AdbToolView
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.EDT
@@ -173,23 +174,24 @@ class AdbToolPanel(private val project: Project) :
     }
 
     private fun createTabContent(): JComponent {
-        addTab("adb.tab.application") {
-            val view = ApplicationPanel(project)
-            val presenter = ApplicationPresenter(view, deviceManager, adbService, settings, scope, adbDispatcher)
-            presenters += presenter
-            presenter.attach()
-            view
-        }
-        addTab("adb.tab.remote") {
-            val view = RemoteControlPanel(project)
-            val presenter = RemoteControlPresenter(
+        addTab("adb.tab.commands") {
+            val view = CommandsPanel(project)
+            val presenter = CommandsPresenter(
                 view = view,
                 devices = deviceManager,
                 adb = adbService,
                 settings = settings,
                 scope = scope,
-                ioDispatcher = adbDispatcher
+                ioDispatcher = adbDispatcher,
+                terminal = IdeTerminalLauncher(project)
             )
+            presenters += presenter
+            presenter.attach()
+            view
+        }
+        addTab("adb.tab.application") {
+            val view = ApplicationPanel(project)
+            val presenter = ApplicationPresenter(view, deviceManager, adbService, settings, scope, adbDispatcher)
             presenters += presenter
             presenter.attach()
             view

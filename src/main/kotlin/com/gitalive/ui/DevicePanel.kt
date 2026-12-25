@@ -58,7 +58,7 @@ class DevicePanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLayo
 
     private val content = ScrollableContentPanel()
     private val pushFileField = TextFieldWithHistoryWithBrowseButton()
-    private val pushDirCombo = ComboBox<String>(DefaultComboBoxModel(PUSH_DIR_PRESETS))
+    private val pushDirCombo = ComboBox<String>(DefaultComboBoxModel(PUSH_DIR_PRESETS)).applyWrapContentWidth()
     private val quickCommandStatusLabel = JLabel(" ")
     private val transferStatusLabel = JLabel(" ")
     private val inputCombo = ComboBox<String>(DefaultComboBoxModel())
