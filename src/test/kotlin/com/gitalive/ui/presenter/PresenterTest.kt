@@ -32,9 +32,9 @@ import com.gitalive.services.InputHistoryState
 import com.gitalive.services.TerminalLauncher
 import com.gitalive.settings.AdbToolsSettings
 import com.gitalive.ui.view.AdbToolView
-import com.gitalive.ui.view.CommonOperationsView
 import com.gitalive.ui.view.DeviceView
 import com.gitalive.ui.view.CommandsView
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -51,13 +51,26 @@ class PresenterTest {
 
     private fun testScope() = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
 
+    private fun legacyCommandsPresenter(
+        view: CommandsView,
+        devices: DeviceRegistry,
+        adb: AdbCommands,
+        settings: AdbToolsSettings,
+        history: InputHistoryState,
+        loadKeyEvents: () -> List<KeyEventItem>,
+        scope: CoroutineScope,
+        ioDispatcher: CoroutineDispatcher,
+    ): CommandsPresenter = CommandsPresenter(
+        view, devices, adb, settings, scope, ioDispatcher, FakeTerminalLauncher(), history, loadKeyEvents
+    )
+
     @Test
     fun devicePresenterSendsTextAndRecordsHistory() {
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb()
         val history = InputHistoryState()
-        val view = FakeDeviceView()
-        val presenter = CommonOperationsPresenter(
+        val view = FakeCommandsView()
+        val presenter = legacyCommandsPresenter(
             view, devices, adb, AdbToolsSettings(), history, { emptyList() }, testScope(), Dispatchers.Unconfined
         )
 
@@ -126,8 +139,8 @@ class PresenterTest {
     fun devicePresenterResolvesCompletionLabelToKeyCode() {
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb()
-        val view = FakeDeviceView()
-        val presenter = CommonOperationsPresenter(
+        val view = FakeCommandsView()
+        val presenter = legacyCommandsPresenter(
             view,
             devices,
             adb,
@@ -150,8 +163,8 @@ class PresenterTest {
     fun devicePresenterResolvesManualKeyNameAndRawCode() {
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb()
-        val view = FakeDeviceView()
-        val presenter = CommonOperationsPresenter(
+        val view = FakeCommandsView()
+        val presenter = legacyCommandsPresenter(
             view,
             devices,
             adb,
@@ -289,8 +302,8 @@ class PresenterTest {
     fun devicePresenterPushesFileAndReportsStatus() {
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb()
-        val view = FakeDeviceView()
-        val presenter = CommonOperationsPresenter(
+        val view = FakeCommandsView()
+        val presenter = legacyCommandsPresenter(
             view, devices, adb, AdbToolsSettings(), InputHistoryState(), { emptyList() },
             testScope(), Dispatchers.Unconfined
         )
@@ -467,8 +480,8 @@ class PresenterTest {
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb()
         val settings = AdbToolsSettings()
-        val view = FakeCommonOperationsView()
-        val presenter = CommonOperationsPresenter(
+        val view = FakeCommandsView()
+        val presenter = legacyCommandsPresenter(
             view, devices, adb, settings, InputHistoryState(), { emptyList() }, testScope(), Dispatchers.Unconfined
         )
 
@@ -487,8 +500,8 @@ class PresenterTest {
     fun devicePresenterListsDirectoriesAndMapsErrors() {
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb().apply { shellOutput = "Download/\nDCIM/\nnotes.txt\n" }
-        val view = FakeDeviceView()
-        val presenter = CommonOperationsPresenter(
+        val view = FakeCommandsView()
+        val presenter = legacyCommandsPresenter(
             view, devices, adb, AdbToolsSettings(), InputHistoryState(), { emptyList() },
             testScope(), Dispatchers.Unconfined
         )
@@ -508,8 +521,8 @@ class PresenterTest {
         )
         assertEquals("ls: /data: Permission denied", listing?.error)
 
-        val noDeviceView = FakeDeviceView()
-        val noDevicePresenter = CommonOperationsPresenter(
+        val noDeviceView = FakeCommandsView()
+        val noDevicePresenter = legacyCommandsPresenter(
             noDeviceView, FakeDeviceRegistry(device), adb, AdbToolsSettings(), InputHistoryState(), { emptyList() },
             testScope(), Dispatchers.Unconfined
         )
@@ -529,8 +542,8 @@ class PresenterTest {
     fun commonOperationsPresenterLoadsPackagesAndUpdatesList() {
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb().apply { shellOutput = "package:com.b\npackage:com.a\n" }
-        val view = FakeCommonOperationsView()
-        val presenter = CommonOperationsPresenter(
+        val view = FakeCommandsView()
+        val presenter = legacyCommandsPresenter(
             view, devices, adb, AdbToolsSettings(), InputHistoryState(), { emptyList() }, testScope(), Dispatchers.Unconfined
         )
 
@@ -552,8 +565,8 @@ class PresenterTest {
         }
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb()
-        val view = FakeCommonOperationsView()
-        val presenter = CommonOperationsPresenter(
+        val view = FakeCommandsView()
+        val presenter = legacyCommandsPresenter(
             view, devices, adb, AdbToolsSettings(), InputHistoryState(),
             { listOf(KeyEventItem("KEYCODE_BACK", 4)) },
             testScope(), Dispatchers.Unconfined
@@ -598,8 +611,8 @@ class PresenterTest {
     fun commonOperationsPresenterPassesInstallFlagsAndOptions() {
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb().apply { installOutput = "Success" }
-        val view = FakeCommonOperationsView()
-        val presenter = CommonOperationsPresenter(
+        val view = FakeCommandsView()
+        val presenter = legacyCommandsPresenter(
             view, devices, adb, AdbToolsSettings(), InputHistoryState(), { emptyList() },
             testScope(), Dispatchers.Unconfined
         )
@@ -622,8 +635,8 @@ class PresenterTest {
     fun commonOperationsPresenterExecutesDisableAndEnableActions() {
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb().apply { shellOutput = "Package com.example.app new state: disabled-user" }
-        val view = FakeCommonOperationsView()
-        val presenter = CommonOperationsPresenter(
+        val view = FakeCommandsView()
+        val presenter = legacyCommandsPresenter(
             view, devices, adb, AdbToolsSettings(), InputHistoryState(), { emptyList() },
             testScope(), Dispatchers.Unconfined
         )
@@ -654,8 +667,8 @@ class PresenterTest {
     fun commonOperationsPresenterReportsPackageActionFailures() {
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb().apply { shellOutput = "Error: java.lang.SecurityException" }
-        val view = FakeCommonOperationsView()
-        val presenter = CommonOperationsPresenter(
+        val view = FakeCommandsView()
+        val presenter = legacyCommandsPresenter(
             view, devices, adb, AdbToolsSettings(), InputHistoryState(), { emptyList() },
             testScope(), Dispatchers.Unconfined
         )
@@ -681,8 +694,8 @@ class PresenterTest {
     fun commonOperationsPresenterReportsUninstallFailureInsteadOfSuccess() {
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb()
-        val view = FakeCommonOperationsView()
-        val presenter = CommonOperationsPresenter(
+        val view = FakeCommandsView()
+        val presenter = legacyCommandsPresenter(
             view, devices, adb, AdbToolsSettings(), InputHistoryState(), { emptyList() }, testScope(), Dispatchers.Unconfined
         )
 
@@ -701,8 +714,8 @@ class PresenterTest {
     fun commonOperationsPresenterReportsUninstallFailureOutputInsteadOfSuccess() {
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb()
-        val view = FakeCommonOperationsView()
-        val presenter = CommonOperationsPresenter(
+        val view = FakeCommandsView()
+        val presenter = legacyCommandsPresenter(
             view, devices, adb, AdbToolsSettings(), InputHistoryState(), { emptyList() }, testScope(), Dispatchers.Unconfined
         )
 
@@ -721,8 +734,8 @@ class PresenterTest {
     fun commonOperationsPresenterReportsPackageLoadFailureInsteadOfEmptyList() {
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb().apply { shellOutput = "ERROR: adb not found" }
-        val view = FakeCommonOperationsView()
-        val presenter = CommonOperationsPresenter(
+        val view = FakeCommandsView()
+        val presenter = legacyCommandsPresenter(
             view, devices, adb, AdbToolsSettings(), InputHistoryState(), { emptyList() }, testScope(), Dispatchers.Unconfined
         )
 
@@ -914,7 +927,7 @@ class PresenterTest {
         }
     }
 
-    private class FakeCommandsView : CommandsView {
+    private class FakeCommandsView : CommandsViewStub() {
         override var onIntentSend: ((IntentFields) -> Unit)? = null
         override var onIntentCopy: ((IntentFields) -> Unit)? = null
         override var onIntentHistory: (() -> Unit)? = null
@@ -937,6 +950,15 @@ class PresenterTest {
         override var onWmRun: ((WmFields) -> Unit)? = null
         override var onWmCopy: ((WmFields) -> Unit)? = null
         override var onWmHistory: (() -> Unit)? = null
+        val history = mutableListOf<String>()
+        var cleared = 0
+        var lastKeyHint: String? = null
+        var lastTransferStatus = ""
+        var lastTransferTooltip: String? = null
+        var lastStatus = ""
+        var lastInstallStatus = ""
+        var packageListCleared = 0
+        val loadedPackages = mutableListOf<String>()
         var appliedMonkeyFields = MonkeyFields()
         var defaultIgnoreCrashes = false
         var defaultIgnoreTimeouts = false
@@ -1013,77 +1035,6 @@ class PresenterTest {
         override fun showResultDialog(title: String, summary: String, output: String) {
             lastResult = ResultDialog(title, summary, output)
         }
-    }
-
-    private class FakeDeviceView : CommonOperationsView {
-        override var onInstall: ((String, String, String) -> Unit)? = null
-        override var onLoadPackages: (() -> Unit)? = null
-        override var onPackageAction: ((PackageAction, String, String) -> Unit)? = null
-        override var onPushFile: ((String, String) -> Unit)? = null
-        override var onListDirectories: ((String, (DeviceDirectoryListing) -> Unit) -> Unit)? = null
-        override var onCancelDirectoryListings: (() -> Unit)? = null
-        override var onManualKeySend: ((String, String, String) -> Unit)? = null
-        override var onTextSend: ((String, String) -> Unit)? = null
-        override var onKeyCompletionQuery: ((String) -> List<String>)? = null
-        val history = mutableListOf<String>()
-        var cleared = 0
-        var lastKeyHint: String? = null
-        var lastTransferStatus = ""
-        var lastTransferTooltip: String? = null
-
-        override fun setInstallStatus(message: String, tooltip: String?) = Unit
-        override fun setStatus(message: String) = Unit
-        override fun setPackages(packages: List<String>) = Unit
-        override fun clearPackages() = Unit
-        override fun clearPackageList() = Unit
-        override fun setPackageHistory(history: List<String>) = Unit
-
-        override fun showHistory(records: List<String>) {
-            history.clear()
-            history.addAll(records)
-        }
-
-        override fun clearTextInput() {
-            cleared++
-        }
-
-        override fun setKeyEventHint(message: String?) {
-            lastKeyHint = message
-        }
-
-        override fun setTransferStatus(message: String, tooltip: String?) {
-            lastTransferStatus = message
-            lastTransferTooltip = tooltip
-        }
-    }
-
-    private class FakeQuickDeviceView : DeviceView {
-        override var onQuickCommand: ((String) -> Unit)? = null
-        override var onReboot: (() -> Unit)? = null
-        var lastQuickStatus = ""
-        var lastQuickTooltip: String? = null
-
-        override fun setQuickCommandStatus(message: String, tooltip: String?) {
-            lastQuickStatus = message
-            lastQuickTooltip = tooltip
-        }
-    }
-
-    private class FakeCommonOperationsView : CommonOperationsView {
-        override var onInstall: ((String, String, String) -> Unit)? = null
-        override var onLoadPackages: (() -> Unit)? = null
-        override var onPackageAction: ((PackageAction, String, String) -> Unit)? = null
-        override var onPushFile: ((String, String) -> Unit)? = null
-        override var onListDirectories: ((String, (DeviceDirectoryListing) -> Unit) -> Unit)? = null
-        override var onCancelDirectoryListings: (() -> Unit)? = null
-        override var onManualKeySend: ((String, String, String) -> Unit)? = null
-        override var onTextSend: ((String, String) -> Unit)? = null
-        override var onKeyCompletionQuery: ((String) -> List<String>)? = null
-        var lastStatus = ""
-        var lastInstallStatus = ""
-        var lastKeyHint: String? = null
-        var packageListCleared = 0
-        val loadedPackages = mutableListOf<String>()
 
         override fun setInstallStatus(message: String, tooltip: String?) {
             lastInstallStatus = message
@@ -1101,17 +1052,40 @@ class PresenterTest {
             loadedPackages.clear()
         }
 
-
         override fun clearPackageList() {
             packageListCleared++
         }
 
         override fun setPackageHistory(history: List<String>) = Unit
-        override fun setTransferStatus(message: String, tooltip: String?) = Unit
-        override fun showHistory(records: List<String>) = Unit
-        override fun clearTextInput() = Unit
+
+        override fun setTransferStatus(message: String, tooltip: String?) {
+            lastTransferStatus = message
+            lastTransferTooltip = tooltip
+        }
+
+        override fun showHistory(records: List<String>) {
+            history.clear()
+            history.addAll(records)
+        }
+
+        override fun clearTextInput() {
+            cleared++
+        }
+
         override fun setKeyEventHint(message: String?) {
             lastKeyHint = message
+        }
+    }
+
+    private class FakeQuickDeviceView : DeviceView {
+        override var onQuickCommand: ((String) -> Unit)? = null
+        override var onReboot: (() -> Unit)? = null
+        var lastQuickStatus = ""
+        var lastQuickTooltip: String? = null
+
+        override fun setQuickCommandStatus(message: String, tooltip: String?) {
+            lastQuickStatus = message
+            lastQuickTooltip = tooltip
         }
     }
 

@@ -1,5 +1,7 @@
 package com.gitalive.ui.view
 
+import com.gitalive.domain.DeviceDirectoryListing
+import com.gitalive.domain.PackageAction
 import com.gitalive.domain.ContentFields
 import com.gitalive.domain.DeeplinkFields
 import com.gitalive.domain.InputFields
@@ -31,6 +33,15 @@ interface CommandsView {
     var onWmRun: ((WmFields) -> Unit)?
     var onWmCopy: ((WmFields) -> Unit)?
     var onWmHistory: (() -> Unit)?
+    var onInstall: ((String, String, String) -> Unit)?
+    var onLoadPackages: (() -> Unit)?
+    var onPackageAction: ((PackageAction, String, String) -> Unit)?
+    var onPushFile: ((String, String) -> Unit)?
+    var onListDirectories: ((String, (DeviceDirectoryListing) -> Unit) -> Unit)?
+    var onCancelDirectoryListings: (() -> Unit)?
+    var onManualKeySend: ((String, String, String) -> Unit)?
+    var onTextSend: ((String, String) -> Unit)?
+    var onKeyCompletionQuery: ((String) -> List<String>)?
 
     fun setIntentFields(fields: IntentFields)
     fun showIntentHistory(history: List<String>, onPick: (String) -> Unit)
@@ -49,4 +60,14 @@ interface CommandsView {
     fun showHistoryDialog(history: List<String>, onPick: (String) -> Unit)
     fun showMonkeyHistory(history: List<String>, onPick: (String) -> Unit)
     fun showResultDialog(title: String, summary: String, output: String)
+    fun setInstallStatus(message: String, tooltip: String?)
+    fun setStatus(message: String)
+    fun setPackages(packages: List<String>)
+    fun clearPackages()
+    fun clearPackageList()
+    fun setPackageHistory(history: List<String>)
+    fun setTransferStatus(message: String, tooltip: String?)
+    fun showHistory(records: List<String>)
+    fun clearTextInput()
+    fun setKeyEventHint(message: String?)
 }

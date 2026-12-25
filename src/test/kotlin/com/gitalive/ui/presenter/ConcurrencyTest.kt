@@ -7,11 +7,11 @@ import com.gitalive.domain.IntentFields
 import com.gitalive.domain.PackageAction
 import com.gitalive.domain.PermissionFields
 import com.gitalive.model.DeviceInfo
+import com.gitalive.model.KeyEventItem
 import com.gitalive.services.AdbCommands
 import com.gitalive.services.DeviceRegistry
 import com.gitalive.services.InputHistoryState
 import com.gitalive.settings.AdbToolsSettings
-import com.gitalive.ui.view.CommonOperationsView
 import com.gitalive.ui.view.DeviceView
 import com.gitalive.ui.view.CommandsView
 import kotlinx.coroutines.CoroutineScope
@@ -33,6 +33,24 @@ class ConcurrencyTest {
 
     private val device = DeviceInfo("serial-1", "Pixel")
 
+    private fun legacyCommandsPresenter(
+        view: CommandsView,
+        devices: DeviceRegistry,
+        adb: AdbCommands,
+        settings: AdbToolsSettings,
+        history: InputHistoryState,
+        loadKeyEvents: () -> List<KeyEventItem>,
+        scope: CoroutineScope,
+        ioDispatcher: kotlinx.coroutines.CoroutineDispatcher,
+    ): CommandsPresenter = CommandsPresenter(
+        view, devices, adb, settings, scope, ioDispatcher,
+        object : com.gitalive.services.TerminalLauncher {
+            override suspend fun resolveAdbPath(): String = "adb"
+            override fun executeInNewTab(title: String, command: String) = Unit
+        },
+        history, loadKeyEvents
+    )
+
     private fun singleThreadDispatcher() =
         Executors.newSingleThreadExecutor { r ->
             Thread(r, "Test-ADB-Queue").apply { isDaemon = true }
@@ -45,8 +63,8 @@ class ConcurrencyTest {
         try {
             val devices = SimpleDeviceRegistry(device).apply { selectDevice(device) }
             val adb = BlockingPackagesAdb()
-            val view = FakeCommonOperationsView()
-            val presenter = CommonOperationsPresenter(
+            val view = CommandsViewFake()
+            val presenter = legacyCommandsPresenter(
                 view, devices, adb, AdbToolsSettings(), InputHistoryState(), { emptyList() }, scope, io
             )
 
@@ -73,8 +91,8 @@ class ConcurrencyTest {
         try {
             val devices = SimpleDeviceRegistry(device).apply { selectDevice(device) }
             val adb = RecordingAdb(expectedCalls = 3)
-            val view = FakeCommonOperationsView()
-            val presenter = CommonOperationsPresenter(
+            val view = CommandsViewFake()
+            val presenter = legacyCommandsPresenter(
                 view, devices, adb, AdbToolsSettings(), InputHistoryState(), { emptyList() }, scope, io
             )
 
@@ -166,7 +184,7 @@ class ConcurrencyTest {
         override suspend fun runRawAdb(device: DeviceInfo, args: List<String>) = ""
     }
 
-    private class FakeCommonOperationsView : CommonOperationsView {
+    private class CommandsViewFake : CommandsViewStub() {
         override var onInstall: ((String, String, String) -> Unit)? = null
         override var onLoadPackages: (() -> Unit)? = null
         override var onPackageAction: ((PackageAction, String, String) -> Unit)? = null

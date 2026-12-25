@@ -9,7 +9,6 @@ import com.gitalive.services.InputHistoryState
 import com.gitalive.services.KeyEventCatalog
 import com.gitalive.settings.AdbToolsSettings
 import com.gitalive.ui.presenter.AdbToolPresenter
-import com.gitalive.ui.presenter.CommonOperationsPresenter
 import com.gitalive.ui.presenter.BasePresenter
 import com.gitalive.ui.presenter.DevicePresenter
 import com.gitalive.ui.presenter.CommandsPresenter
@@ -183,23 +182,9 @@ class AdbToolPanel(private val project: Project) :
                 settings = settings,
                 scope = scope,
                 ioDispatcher = adbDispatcher,
-                terminal = IdeTerminalLauncher(project)
-            )
-            presenters += presenter
-            presenter.attach()
-            view
-        }
-        addTab("adb.tab.commonOperations") {
-            val view = CommonOperationsPanel(project)
-            val presenter = CommonOperationsPresenter(
-                view = view,
-                devices = deviceManager,
-                adb = adbService,
-                settings = settings,
+                terminal = IdeTerminalLauncher(project),
                 history = historyState,
-                loadKeyEvents = { KeyEventCatalog.load(project) },
-                scope = scope,
-                ioDispatcher = adbDispatcher
+                loadKeyEvents = { KeyEventCatalog.load(project) }
             )
             presenters += presenter
             presenter.attach()
