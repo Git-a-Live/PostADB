@@ -61,7 +61,15 @@ PostADB 为 Android Studio 提供可视化的 ADB 控制面板。无需离开 ID
 
 ## 从源码构建
 
-项目使用 Kotlin 2.4.0、Gradle 9.9.4（wrapper 已配置腾讯云镜像）与 IntelliJ Platform Gradle Plugin 2.20.1。插件类使用 Java 21 工具链编译，以匹配最低支持版本 Android Studio 的运行时。找到本地 Android Studio 时以本地安装为编译目标，否则 Gradle 会下载 Android Studio `2026.2.3.7`。
+项目使用 Kotlin 2.4.0、Gradle 9.9.4（wrapper 已配置腾讯云镜像）与 IntelliJ Platform Gradle Plugin 2.20.1。插件类使用 Java 21 工具链编译，以匹配最低支持版本 Android Studio 的运行时。
+
+构建环境通过标准 CI 信号区分（`CI=true`，同时识别 GitHub Actions 的 `GITHUB_ACTIONS=true`）：
+
+- **CI 环境**：使用官方仓库与固定的 Gradle 托管 Android Studio `2026.2.3.7`；允许执行兼容性验证与签名（`verifyPlugin`、`signPlugin`、`verifyPluginSignature`）。
+- **位于中国大陆的本地环境**（CN 区域设置或中国大陆时区）：插件与依赖解析使用中国大陆镜像，并必须使用已安装的本地 Android Studio；本地构建不会联网下载 Android Studio，未找到时直接报错并提示配置方式。
+- **位于中国大陆以外的本地环境**：使用官方仓库，同样要求使用已安装的本地 Android Studio。
+
+两种本地环境均可执行编译、测试、打包（`buildPlugin`）与 `runIde`，但兼容性验证与签名（`verifyPlugin`、`signPlugin`、`verifyPluginSignature`）会被拒绝执行。
 
 本地 Android Studio 解析顺序：
 
@@ -78,20 +86,27 @@ signing.privateKeyFile=<private.pem 的绝对路径>
 signing.certificateChainFile=<chain.crt 的绝对路径>
 ```
 
-两者均配置后，`signPlugin` 会为构建产物签名，`verifyPluginSignature` 可验证签名。
+两者均配置后，`signPlugin` 会为构建产物签名，`verifyPluginSignature` 可验证签名；这两个任务仅限 CI 环境执行。
 
-常用命令：
+本地开发与打包（使用已安装的本地 Android Studio）：
 
 ```bash
 ./gradlew compileKotlin          # 编译插件
+./gradlew compileTestKotlin      # 编译单元测试
 ./gradlew test                   # 运行单元测试
+./gradlew buildPlugin            # 在 build/output 生成未签名插件 ZIP
 ./gradlew runIde                 # 启动带插件的沙箱 Android Studio
-./gradlew verifyPlugin           # 验证插件兼容性
-./gradlew buildPlugin            # 在 build/output 生成插件 ZIP
-./gradlew signPlugin             # 配置签名密钥后为插件 ZIP 签名
 ```
 
-`.run/` 中同样提供了预置运行配置。`.github/workflows` 中的 GitHub Actions 工作流负责编译、测试、验证与构建插件；CI 使用官方仓库，本地构建使用中国大陆镜像。
+仅限 CI（本地调用兼容性验证与签名会直接失败）：
+
+```bash
+./gradlew verifyPlugin           # 针对 IDE 构建验证插件兼容性
+./gradlew signPlugin             # 配置签名密钥后为插件 ZIP 签名
+./gradlew verifyPluginSignature  # 验证已签名的插件 ZIP
+```
+
+兼容性验证与签名（`verifyPlugin`、`signPlugin`、`verifyPluginSignature`）仅限 CI 环境（`CI=true` 或 `GITHUB_ACTIONS=true`），由 CI 工作流（如 `.github/workflows`）执行；如果确实需要在本地执行，请自行配置好所需环境并修改 `build.gradle.kts`。`.run/` 中同样提供了预置运行配置。
 
 ## 项目结构
 

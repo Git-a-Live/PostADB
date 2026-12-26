@@ -3,16 +3,19 @@ import org.jetbrains.intellij.platform.gradle.extensions.intellijPlatform
 rootProject.name = "PostADB"
 
 pluginManagement {
-    val isCi = gradle.providers.environmentVariable("CI").orNull.equals("true", ignoreCase = true)
+    // Standard CI convention: CI=true in any CI (GitHub Actions also sets GITHUB_ACTIONS=true).
+    val isCi = gradle.providers.environmentVariable("CI").orNull.equals("true", ignoreCase = true) ||
+        gradle.providers.environmentVariable("GITHUB_ACTIONS").orNull.equals("true", ignoreCase = true)
+    // Mainland China local environment: CN locale or mainland China time zones.
+    val isMainlandChina = java.util.Locale.getDefault().country.equals("CN", ignoreCase = true) ||
+        java.util.TimeZone.getDefault().id in setOf("Asia/Shanghai", "Asia/Chongqing", "Asia/Urumqi", "PRC")
+    val useMainlandMirrors = !isCi && isMainlandChina
     repositories {
-        if (isCi) {
-            // GitHub-hosted runners reach the official repositories directly.
-            gradlePluginPortal()
-        } else {
+        if (useMainlandMirrors) {
             maven("https://maven.aliyun.com/repository/gradle-plugin")
             maven("https://maven.aliyun.com/repository/public")
-            gradlePluginPortal()
         }
+        gradlePluginPortal()
     }
     plugins {
         id("org.jetbrains.kotlin.jvm") version "2.4.0"
@@ -26,12 +29,15 @@ plugins {
 }
 
 dependencyResolutionManagement {
-    val isCi = gradle.providers.environmentVariable("CI").orNull.equals("true", ignoreCase = true)
+    val isCi = gradle.providers.environmentVariable("CI").orNull.equals("true", ignoreCase = true) ||
+        gradle.providers.environmentVariable("GITHUB_ACTIONS").orNull.equals("true", ignoreCase = true)
+    // Mainland China local environment: CN locale or mainland China time zones.
+    val isMainlandChina = java.util.Locale.getDefault().country.equals("CN", ignoreCase = true) ||
+        java.util.TimeZone.getDefault().id in setOf("Asia/Shanghai", "Asia/Chongqing", "Asia/Urumqi", "PRC")
+    val useMainlandMirrors = !isCi && isMainlandChina
     // Configure all projects' repositories
     repositories {
-        if (isCi) {
-            mavenCentral()
-        } else {
+        if (useMainlandMirrors) {
             maven("https://maven.aliyun.com/repository/public")
             // Huawei Cloud mirrors the IntelliJ dependency artifacts that Aliyun public lacks
             // (e.g. java-compiler-ant-tasks for non-262 platform builds).
@@ -40,6 +46,8 @@ dependencyResolutionManagement {
                     includeGroup("com.jetbrains.intellij.java")
                 }
             }
+        } else {
+            mavenCentral()
         }
 
         // IntelliJ Platform Gradle Plugin Repositories Extension - read more: https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin-repositories-extension.html

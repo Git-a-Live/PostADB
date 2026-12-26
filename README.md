@@ -123,8 +123,24 @@ archive locally (see [Building from source](#building-from-source)) and install 
 
 The project uses Kotlin 2.4.0, Gradle 9.9.4 (wrapper configured with a Tencent Cloud mirror) and
 the IntelliJ Platform Gradle Plugin 2.20.1. Classes are compiled with a Java 21 toolchain to match
-the runtime of the minimum supported Android Studio. It is compiled against a local Android Studio
-installation when one is found; otherwise Gradle downloads Android Studio `2026.2.3.7`.
+the runtime of the minimum supported Android Studio.
+
+The build distinguishes CI from local environments through the standard CI signals (`CI=true`,
+with `GITHUB_ACTIONS=true` also recognized for GitHub Actions):
+
+- **CI**: uses the official repositories and the pinned Gradle-managed Android Studio
+  `2026.2.3.7`; allows compatibility verification and signing (`verifyPlugin`, `signPlugin`,
+  `verifyPluginSignature`).
+- **Local machine in mainland China** (CN locale or mainland China time zones): uses mainland
+  mirrors for plugin and dependency resolution and requires an installed local Android Studio;
+  local builds never download Android Studio and fail with configuration guidance when none is
+  found.
+- **Local machine outside mainland China**: uses the official repositories and follows the same
+  local Android Studio requirement.
+
+In both local cases, compilation, tests, packaging (`buildPlugin`) and `runIde` are available,
+while compatibility verification and signing (`verifyPlugin`, `signPlugin`,
+`verifyPluginSignature`) are rejected.
 
 Local Android Studio resolution order:
 
@@ -142,22 +158,31 @@ signing.certificateChainFile=<absolute path to chain.crt>
 ```
 
 When both keys are present, `signPlugin` signs the built archive and `verifyPluginSignature`
-validates it.
+validates it; both tasks are restricted to CI environments.
 
-Common commands:
+Local development and packaging (uses the installed local Android Studio):
 
 ```bash
 ./gradlew compileKotlin          # compile the plugin
+./gradlew compileTestKotlin      # compile unit tests
 ./gradlew test                   # run unit tests
+./gradlew buildPlugin            # produce the unsigned plugin ZIP in build/output
 ./gradlew runIde                 # start a sandbox Android Studio with the plugin
-./gradlew verifyPlugin           # verify plugin compatibility
-./gradlew buildPlugin            # produce the plugin ZIP in build/output
-./gradlew signPlugin             # sign the plugin ZIP when signing keys are configured
 ```
 
-Predefined run configurations are also available in `.run/`. GitHub Actions workflows in
-`.github/workflows` compile, test, verify and build the plugin; CI uses the official repositories
-while local builds use mainland mirrors.
+CI only (compatibility verification and signing fail when invoked locally):
+
+```bash
+./gradlew verifyPlugin           # verify plugin compatibility against IDE builds
+./gradlew signPlugin             # sign the plugin ZIP when signing keys are configured
+./gradlew verifyPluginSignature  # validate the signed plugin ZIP
+```
+
+Compatibility verification and signing (`verifyPlugin`, `signPlugin`, `verifyPluginSignature`)
+are restricted to CI environments (`CI=true` or `GITHUB_ACTIONS=true`) and run in CI workflows
+(for example, `.github/workflows`). If you really need to run them locally, configure the required
+environment and adjust `build.gradle.kts` yourself. Predefined run configurations are also
+available in `.run/`.
 
 ## Project layout
 

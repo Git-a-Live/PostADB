@@ -51,9 +51,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   cancelled toggle reverts to the device state.
 - Structured commands report results through a unified result dialog with copyable output; custom
   commands and package operations show status and confirmation dialogs.
-- Plugin change-notes are generated from the matching CHANGELOG section at build time; GitHub
-  Actions workflows build, verify and release the plugin, using official repositories on CI and
-  mainland mirrors for local builds.
 
 ### Fixed
 

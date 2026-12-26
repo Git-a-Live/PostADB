@@ -28,6 +28,11 @@ val configuredVersion: String? = providers.gradleProperty("pluginVersion").orNul
     ?: providers.environmentVariable("PLUGIN_VERSION").orNull?.trim()?.takeIf { it.isNotEmpty() }
 version = configuredVersion ?: providers.of(BuildDateVersionValueSource::class) {}.get()
 
+// Treat any standard CI environment (CI=true, with GITHUB_ACTIONS=true as a fallback) as CI.
+val isCi: Boolean =
+    providers.environmentVariable("CI").orNull.equals("true", ignoreCase = true) ||
+        providers.environmentVariable("GITHUB_ACTIONS").orNull.equals("true", ignoreCase = true)
+
 // Pull the matching CHANGELOG section so the packaged <change-notes> stay in sync with the release.
 val changeNotesProvider: Provider<String> = providers.provider {
     val changelogFile = rootProject.file("CHANGELOG.md")
@@ -189,10 +194,12 @@ fun cachedGradleAndroidStudioVersions(): List<String> {
         .sorted()
 }
 
-// Android Studio release downloaded by the IntelliJ Platform Gradle Plugin only when no local installation is found.
+// Android Studio release used by CI via the IntelliJ Platform Gradle Plugin; local builds never download it.
 val fallbackAndroidStudioVersion = "2026.2.3.7"
-val localAndroidStudio: File? = findLocalAndroidStudio()
-val localAndroidStudios: List<File> = findLocalAndroidStudios()
+// CI environments always build against the pinned Gradle-managed Android Studio release;
+// local machines require an installed local Android Studio and never download one.
+val localAndroidStudio: File? = if (isCi) null else findLocalAndroidStudio()
+val localAndroidStudios: List<File> = if (isCi) emptyList() else findLocalAndroidStudios()
 
 // Local signing properties are ignored by Git; keys are stored outside the repository.
 val signingProperties = Properties().apply {
@@ -206,10 +213,7 @@ dependencies {
 
     // IntelliJ Platform Gradle Plugin Dependencies Extension - read more: https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin-dependencies-extension.html
     intellijPlatform {
-        if (localAndroidStudio != null) {
-            logger.lifecycle("Using local Android Studio installation: ${localAndroidStudio.absolutePath}")
-            local(localAndroidStudio)
-        } else {
+        if (isCi) {
             val cachedVersions = cachedGradleAndroidStudioVersions()
             val cachedFallback = fallbackAndroidStudioVersion in cachedVersions
             val cacheState = if (cachedFallback) {
@@ -218,11 +222,19 @@ dependencies {
                 "not cached yet; will be downloaded by Gradle"
             }
             logger.lifecycle(
-                "No local Android Studio installation detected; using Gradle-managed Android Studio " +
+                "CI environment uses Gradle-managed Android Studio " +
                     "$fallbackAndroidStudioVersion ($cacheState); cached versions: " +
                     cachedVersions.joinToString().ifEmpty { "none" }
             )
             androidStudio(fallbackAndroidStudioVersion)
+        } else {
+            val localStudio = localAndroidStudio ?: throw GradleException(
+                "No local Android Studio installation found. Local builds require an installed Android Studio " +
+                    "(-PandroidStudioPath, ANDROID_STUDIO_HOME, local.properties androidStudioPath, " +
+                    "JetBrains Toolbox or a default installation directory) and never download one."
+            )
+            logger.lifecycle("Local environment: using Android Studio installation: ${localStudio.absolutePath}")
+            local(localStudio)
         }
         testFramework(TestFrameworkType.Platform)
         bundledPlugin("org.jetbrains.android")
@@ -251,9 +263,14 @@ intellijPlatform {
                 localAndroidStudios.forEach { local(it) }
             } else {
                 val cachedVersions = cachedGradleAndroidStudioVersions()
+                val environment = if (isCi) {
+                    "CI environment"
+                } else {
+                    "Local environment without Android Studio installation"
+                }
                 logger.lifecycle(
-                    "No local Android Studio installation detected; verifyPlugin will use the recommended " +
-                        "Android Studio release (Gradle-cached Android Studio versions: " +
+                    "$environment: verifyPlugin will use the recommended Android Studio release " +
+                        "(Gradle-cached Android Studio versions: " +
                         cachedVersions.joinToString().ifEmpty { "none" } + ")"
                 )
                 recommended()
@@ -309,6 +326,41 @@ tasks.named("runIde") {
 // Output the distributable plugin archive to ./build/output instead of build/distributions
 tasks.named<Zip>("buildPlugin") {
     destinationDirectory.set(layout.buildDirectory.dir("output"))
+}
+
+// Compatibility verification and signing are restricted to CI environments; local builds compile
+// and package the unsigned plugin ZIP against the installed local Android Studio.
+val ciOnlyTaskNames = setOf(
+    "verifyPlugin",
+    "signPlugin",
+    "verifyPluginSignature"
+)
+
+fun ciOnlyTaskRestriction(taskName: String): String =
+    "Task '$taskName' verifies compatibility or handles plugin signing and is restricted to CI environments " +
+        "(CI=true or GITHUB_ACTIONS=true). Local builds can run compileKotlin, compileTestKotlin, test, " +
+        "buildPlugin or runIde; configure the required environment and adjust build.gradle.kts locally " +
+        "yourself if you really need to run it here."
+
+if (!isCi) {
+    val requestedCiOnlyTask = gradle.startParameter.taskNames
+        .map { it.substringAfterLast(':') }
+        .firstOrNull { it in ciOnlyTaskNames }
+    if (requestedCiOnlyTask != null) {
+        throw GradleException(ciOnlyTaskRestriction(requestedCiOnlyTask))
+    }
+}
+
+tasks.configureEach {
+    if (name in ciOnlyTaskNames) {
+        val taskName = name
+        val onCi = isCi
+        doFirst {
+            if (!onCi) {
+                throw GradleException(ciOnlyTaskRestriction(taskName))
+            }
+        }
+    }
 }
 
 // Compile against the lowest runtime shipped with the minimum supported platform:
