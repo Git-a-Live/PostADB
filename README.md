@@ -223,9 +223,14 @@ available in `.run/`.
 - The UI follows a passive MVP layout: panels implement view interfaces, presenters coordinate
   services and expose state through coroutines, and the domain layer holds pure command encoding,
   decoding, tokenization, parsing and escaping logic.
-- All ADB work in a tool window is serialized through a single-permit coroutine dispatcher so rapid
-  actions keep submission order and status updates stay consistent. A new command cancels the
-  previous one; cancellation terminates the running process and suppresses its stale output.
+- ADB is a critical resource: all adb invocations are serialized. Structured Commands serializes
+  its adb calls with a presenter mutex so rapid actions keep submission order, while Device Control
+  allows one user-triggered device action at a time: while an action is running (for example bug
+  report generation, which shows an in-progress status), further clicks and key presses are
+  rejected immediately with a busy status instead of being queued for later execution. The device
+  poller and TCP connect also share a mutex so they never invoke adb concurrently. A new Structured
+  Commands command cancels the previous one; cancellation terminates the running process and
+  suppresses its stale output.
 - Device switch changes and device-change refreshes share a mutex, so rapid toggles cannot
   interleave apply/refresh sequences. Every toggle is confirmed and followed by a full state
   refresh from the device.

@@ -48,7 +48,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Operations primary tabs were removed.
 - Tab order is Structured Commands, Device Control, Custom Commands.
 - Device switches require confirmation and are re-read from the device after each change; a
-  cancelled toggle reverts to the device state.
+  cancelled toggle leaves the switch at the device state.
 - Structured commands report results through a unified result dialog with copyable output; custom
   commands and package operations show status and confirmation dialogs.
 
@@ -56,6 +56,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - +/- button alignment stays stable on horizontal resize.
 - Device bar label and tab strip margins align with the button outline.
+- Device switch states refresh on the EDT when the selected device changes, switch snapshots are
+  ignored when the selection changed mid-read, and the Private DNS hostname row no longer overlaps
+  another switch row.
+- Device switches no longer change state before confirmation and no longer open conflicting
+  confirmation dialogs for the same click.
+- Device actions report a missing device, uncaught failures and ADB errors as error-colored status
+  text instead of failing silently; error summaries in result dialogs and Commands tab status
+  labels (install, packages, file transfer) also render in the error color.
+- adb is treated as a critical resource: all adb invocations are serialized through presenter
+  mutexes (and a device-poll/connect mutex); Device Control allows one user-triggered device
+  action at a time and rejects further clicks or key presses with a busy status instead of
+  queuing them for later, while bug report generation shows an in-progress status.
+- Device Control and structured command failures (switch toggles, quick commands, system info,
+  ART/battery/activity debug actions, Wm and Input builders) show visible feedback instead of
+  failing silently.
+- Permission presets load off the EDT with disposal-safe callbacks, configuration backup/restore
+  and language import perform file reads off the EDT, the device poller pauses without listeners
+  and caches the ADB path, and custom commands resolve the ADB executable path and report terminal
+  launch failures.
 
 ## [1.2026.1225] - 2026-12-25
 
