@@ -333,14 +333,18 @@ internal class ContentSection(project: Project) : CommandSection(project) {
         val visibleControlHeight = (binds.first().typeCombo.preferredSize.height - 2 * fieldVisualInset)
             .coerceAtLeast(JBUI.scale(16))
         val buttonGap = PanelStyle.BUTTON_GAP
+        // 方形按钮的 preferredSize 与 minimumSize 保持一致，避免窄宽度布局回退到 LAF 默认最小宽度时撑宽按钮容器
+        val bindButtonSize = Dimension(visibleControlHeight, visibleControlHeight)
         val addBtn = AccentButton(MyMessageBundle.message("adb.content.addBind")).apply {
             toolTipText = MyMessageBundle.message("adb.content.addBindTooltip")
-            preferredSize = Dimension(visibleControlHeight, visibleControlHeight)
+            preferredSize = bindButtonSize
+            minimumSize = bindButtonSize
             addActionListener { addBindRow() }
         }
         val removeBtn = AccentButton(MyMessageBundle.message("adb.content.removeBind")).apply {
             toolTipText = MyMessageBundle.message("adb.content.removeBindTooltip")
-            preferredSize = Dimension(visibleControlHeight, visibleControlHeight)
+            preferredSize = bindButtonSize
+            minimumSize = bindButtonSize
             addActionListener { removeLastBindRow() }
             isEnabled = binds.size > 1
         }

@@ -725,14 +725,18 @@ class CommandsPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLa
         })
         y++
 
+        // 方形按钮的 preferredSize 与 minimumSize 保持一致，避免窄宽度布局回退到 LAF 默认最小宽度时撑宽按钮容器
+        val extraButtonSize = Dimension(visibleControlHeight, visibleControlHeight)
         val addExtraBtn = AccentButton(MyMessageBundle.message("adb.intent.addExtra")).apply {
             toolTipText = MyMessageBundle.message("adb.intent.addExtraTooltip")
-            preferredSize = Dimension(visibleControlHeight, visibleControlHeight)
+            preferredSize = extraButtonSize
+            minimumSize = extraButtonSize
             addActionListener { addExtraRow() }
         }
         val removeExtraBtn = AccentButton(MyMessageBundle.message("adb.intent.removeExtra")).apply {
             toolTipText = MyMessageBundle.message("adb.intent.removeExtraTooltip")
-            preferredSize = Dimension(visibleControlHeight, visibleControlHeight)
+            preferredSize = extraButtonSize
+            minimumSize = extraButtonSize
             addActionListener { removeLastExtraRow() }
             isEnabled = extrasRows.size > 1
         }
