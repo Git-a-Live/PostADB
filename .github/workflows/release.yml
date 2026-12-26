@@ -72,7 +72,7 @@ jobs:
           CERTIFICATE_CHAIN: ${{ secrets.CERTIFICATE_CHAIN }}
         run: |
           if [ -n "$PRIVATE_KEY" ] && [ -n "$CERTIFICATE_CHAIN" ]; then
-            ./gradlew buildPlugin signPlugin --console=plain
+            ./gradlew buildPlugin signPlugin --console=plain --no-configuration-cache
           else
             ./gradlew buildPlugin --console=plain
           fi

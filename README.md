@@ -188,38 +188,51 @@ available in `.run/`.
 
 ```text
 .
+├── core/                         Message bundle, models, constants and settings (depended on by all modules)
+│   └── src/main/kotlin
+│       ├── MyMessageBundle.kt        Language resolution with built-in and imported bundles
+│       └── com/gitalive
+│           ├── ExternalLanguageRegistry.kt  Imported language packs and template export
+│           ├── PluginConstants.kt           Plugin display name constant
+│           ├── model/                  Device, key event, key code and custom command models
+│           └── settings/               Persisted settings (AdbToolsSettings)
+├── domain/                       Pure command codecs, tokenizer, split APK extractor,
+│   └── src/main/kotlin           device switch/debug codecs, system info report, shell commands
+│       └── com/gitalive/domain/
+├── adb/                          ADB service and process runner, device manager, SDK locator,
+│   └── src/main/kotlin           key/KEYCODE and AOSP permission catalogs, history state,
+│       └── com/gitalive/services/ terminal launchers, AdbCriticalSection
+├── ui/                           Swing views, section builders, dialogs and presenters (MVP)
+│   └── src/main/kotlin/com/gitalive/ui/
+│       ├── view/                 Passive view interfaces
+│       ├── presenter/            Coroutine-based presenters (MVP)
+│       ├── ButtonEffects.kt      Button styling and overflow tooltips
+│       ├── HistoryFields.kt      Input fields with persisted dropdown history
+│       ├── *Panel.kt             Swing views, section builders and dialogs
+│       └── *Sections.kt          Structured command and device control section builders
 ├── src/main/kotlin
-│   ├── MyMessageBundle.kt        Language resolution with built-in and imported bundles
-│   ├── ExternalLanguageRegistry.kt  Imported language packs and template export
 │   └── com/gitalive
 │       ├── AdbToolWindowFactory.kt   Tool window registration, fallback and refresh
-│       ├── PluginConstants.kt        Plugin display name constant
-│       ├── model/                Device, key event, key code and custom command models
-│       ├── domain/               Command codecs, tokenizer, split APK extractor, device switch
-│       │                         and debug codecs, system info report, shell commands
-│       ├── services/             ADB service and process runner, device manager, SDK locator,
-│       │                         key/KEYCODE and AOSP permission catalogs, history state,
-│       │                         terminal launchers
-│       ├── settings/             Persisted settings, settings page and configuration backup
-│       └── ui/
-│           ├── view/             Passive view interfaces
-│           ├── presenter/        Coroutine-based presenters (MVP)
-│           ├── ButtonEffects.kt  Button styling and overflow tooltips
-│           ├── HistoryFields.kt  Input fields with persisted dropdown history
-│           └── *Panel.kt         Swing views, section builders and dialogs
+│       └── settings/                 Settings page (AdbToolsConfigurable) and configuration backup
 ├── src/main/resources
 │   ├── META-INF/plugin.xml       Plugin configuration
 │   ├── icons/                    Tool window and action icons
 │   └── messages/                 UI bundles: base (English), zh, fr, ru
-├── src/test/kotlin               Unit tests for codecs, presenters, concurrency, i18n, settings
-│                                 loading and configuration backup
-├── build.gradle.kts              Build, signing and dependency configuration
+├── */src/test/kotlin             Unit tests per module: codecs, presenters, concurrency, i18n,
+│                                 settings loading and configuration backup
+├── build.gradle.kts              Build, signing and dependency configuration (root plugin module)
+├── gradle/libs.versions.toml     Version catalog
 ├── gradle.properties             Gradle properties
-└── settings.gradle.kts           Repositories and plugin management
+├── settings.gradle.kts           Repositories, plugin management and module includes
+└── .github/workflows/            CI workflows: build (verify, test, package) and release (sign, publish)
 ```
 
 ## Architecture notes
 
+- The plugin is split into layered Gradle modules with a one-way dependency direction:
+  `:core` ← `:domain` ← `:adb` ← `:ui` ← the root plugin module. Submodules are merged into the
+  main plugin JAR via `pluginComposedModule`; the root module holds only the tool window factory,
+  the settings page and the configuration backup.
 - The UI follows a passive MVP layout: panels implement view interfaces, presenters coordinate
   services and expose state through coroutines, and the domain layer holds pure command encoding,
   decoding, tokenization, parsing and escaping logic.
