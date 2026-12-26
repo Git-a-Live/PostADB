@@ -199,7 +199,8 @@ class AdbToolPanel(private val project: Project) :
                 devices = deviceManager,
                 adb = adbService,
                 scope = scope,
-                ioDispatcher = adbDispatcher
+                ioDispatcher = adbDispatcher,
+                openRunningDevices = { RunningDevicesLauncher.open(project) }
             )
             presenters += presenter
             presenter.attach()

@@ -98,6 +98,7 @@ class PresenterTest {
         )
 
         presenter.attach()
+        adb.calls.clear()
         view.onQuickCommand?.invoke("adb root")
         view.onQuickCommand?.invoke("svc wifi enable")
         assertEquals(listOf("raw:serial-1:root", "shell:serial-1:svc wifi enable"), adb.calls)
@@ -1080,12 +1081,36 @@ class PresenterTest {
     private class FakeQuickDeviceView : DeviceView {
         override var onQuickCommand: ((String) -> Unit)? = null
         override var onReboot: (() -> Unit)? = null
+        override var onSwitchChanged: ((com.gitalive.ui.view.DeviceSwitch, Boolean) -> Unit)? = null
+        override var onPrivateDnsHostnameChanged: ((String) -> Unit)? = null
+        override var onOpenRunningDevices: (() -> Unit)? = null
+        override var onShowDeviceInfo: (() -> Unit)? = null
         var lastQuickStatus = ""
         var lastQuickTooltip: String? = null
+        val switchStates = mutableMapOf<com.gitalive.ui.view.DeviceSwitch, Boolean>()
+        val switchBusy = mutableMapOf<com.gitalive.ui.view.DeviceSwitch, Boolean>()
+        var privateDnsVisible = false
+        var privateDnsHostname = ""
 
         override fun setQuickCommandStatus(message: String, tooltip: String?) {
             lastQuickStatus = message
             lastQuickTooltip = tooltip
+        }
+
+        override fun setSwitchState(switch: com.gitalive.ui.view.DeviceSwitch, enabled: Boolean) {
+            switchStates[switch] = enabled
+        }
+
+        override fun setSwitchBusy(switch: com.gitalive.ui.view.DeviceSwitch, busy: Boolean) {
+            switchBusy[switch] = busy
+        }
+
+        override fun setPrivateDnsHostnameVisible(visible: Boolean, hostname: String) {
+            privateDnsVisible = visible
+            privateDnsHostname = hostname
+        }
+
+        override fun showDeviceInfoDialog(items: List<com.gitalive.domain.SystemInfoItem>) {
         }
     }
 

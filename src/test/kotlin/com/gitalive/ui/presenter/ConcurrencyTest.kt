@@ -156,8 +156,16 @@ class ConcurrencyTest {
     private class FakeDeviceView : DeviceView {
         override var onQuickCommand: ((String) -> Unit)? = null
         override var onReboot: (() -> Unit)? = null
+        override var onSwitchChanged: ((com.gitalive.ui.view.DeviceSwitch, Boolean) -> Unit)? = null
+        override var onPrivateDnsHostnameChanged: ((String) -> Unit)? = null
+        override var onOpenRunningDevices: (() -> Unit)? = null
+        override var onShowDeviceInfo: (() -> Unit)? = null
 
         override fun setQuickCommandStatus(message: String, tooltip: String?) = Unit
+        override fun setSwitchState(switch: com.gitalive.ui.view.DeviceSwitch, enabled: Boolean) = Unit
+        override fun setSwitchBusy(switch: com.gitalive.ui.view.DeviceSwitch, busy: Boolean) = Unit
+        override fun setPrivateDnsHostnameVisible(visible: Boolean, hostname: String) = Unit
+        override fun showDeviceInfoDialog(items: List<com.gitalive.domain.SystemInfoItem>) = Unit
     }
 
     private class RecordingAdb(private val expectedCalls: Int) : AdbCommands {
