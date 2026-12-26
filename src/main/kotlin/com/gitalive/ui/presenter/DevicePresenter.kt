@@ -147,6 +147,15 @@ class DevicePresenter(
         }
     }
 
+    /** True when [device], captured before a confirmation dialog, is still the selected device. */
+    private fun isStillCurrent(device: com.gitalive.model.DeviceInfo): Boolean =
+        devices.getCurrentDevice()?.serial == device.serial
+
+    /** Tells the user that a confirmed action was cancelled because the selected device changed. */
+    private fun reportDeviceChanged() {
+        view.setQuickCommandStatus(MyMessageBundle.message("adb.dev.confirm.deviceChanged"), null, isError = false)
+    }
+
     private fun openRunningDevicesWindow() {
         val opener = openRunningDevices ?: return
         launchSafely("open Running Devices") {
@@ -413,34 +422,38 @@ class DevicePresenter(
         val message = MyMessageBundle.message(
             "adb.dev.confirm.switch",
             MyMessageBundle.message(switch.labelKey()),
-            MyMessageBundle.message(if (enabled) "adb.dev.switch.on" else "adb.dev.switch.off")
+            MyMessageBundle.message(if (enabled) "adb.dev.switch.on" else "adb.dev.switch.off"),
+            device.displayName
         )
         if (!view.confirm(MyMessageBundle.message("adb.dev.confirm.title"), message)) {
             // The switch only changes after confirmation and a device re-read, so cancelling leaves it as is.
             releaseAction(acquisition)
             return
         }
+        if (!isStillCurrent(device)) {
+            releaseAction(acquisition)
+            reportDeviceChanged()
+            return
+        }
         launchSafely("toggle ${switch.name}", onError = {
             reportStatusError(it.message.orEmpty())
         }) {
             try {
+                // Mark the switch busy before waiting on the switch lock so the click has immediate feedback.
+                view.setSwitchBusy(switch, true)
                 switchMutex.withLock {
-                    view.setSwitchBusy(switch, true)
-                    try {
-                        val command = switchCommand(switch, enabled)
-                        if (command != null) {
-                            val output = withContext(ioDispatcher) { adb.executeShell(device, command) }
-                            val error = errorOf(output)
-                            if (error != null) {
-                                reportStatusError(error, output.ifEmpty { null })
-                            }
+                    val command = switchCommand(switch, enabled)
+                    if (command != null) {
+                        val output = withContext(ioDispatcher) { adb.executeShell(device, command) }
+                        val error = errorOf(output)
+                        if (error != null) {
+                            reportStatusError(error, output.ifEmpty { null })
                         }
-                        refreshSwitchesUnchecked(device)
-                    } finally {
-                        view.setSwitchBusy(switch, false)
                     }
+                    refreshSwitchesUnchecked(device)
                 }
             } finally {
+                view.setSwitchBusy(switch, false)
                 releaseAction(acquisition)
             }
         }
@@ -474,25 +487,23 @@ class DevicePresenter(
             reportStatusError(it.message.orEmpty())
         }) {
             try {
+                // Mark the switch busy before waiting on the switch lock so the action has immediate feedback.
+                view.setSwitchBusy(DeviceSwitch.PRIVATE_DNS, true)
                 switchMutex.withLock {
-                    view.setSwitchBusy(DeviceSwitch.PRIVATE_DNS, true)
-                    try {
-                        val modeOutput = withContext(ioDispatcher) {
-                            adb.executeShell(device, AdbShellCommands.setPrivateDnsMode(AdbShellCommands.PRIVATE_DNS_HOSTNAME))
-                        }
-                        val error = errorOf(modeOutput)
-                            ?: withContext(ioDispatcher) {
-                                errorOf(adb.executeShell(device, AdbShellCommands.setPrivateDnsSpecifier(trimmed)))
-                            }
-                        if (error != null) {
-                            reportStatusError(error, modeOutput.ifEmpty { null })
-                        }
-                        refreshSwitchesUnchecked(device)
-                    } finally {
-                        view.setSwitchBusy(DeviceSwitch.PRIVATE_DNS, false)
+                    val modeOutput = withContext(ioDispatcher) {
+                        adb.executeShell(device, AdbShellCommands.setPrivateDnsMode(AdbShellCommands.PRIVATE_DNS_HOSTNAME))
                     }
+                    val error = errorOf(modeOutput)
+                        ?: withContext(ioDispatcher) {
+                            errorOf(adb.executeShell(device, AdbShellCommands.setPrivateDnsSpecifier(trimmed)))
+                        }
+                    if (error != null) {
+                        reportStatusError(error, modeOutput.ifEmpty { null })
+                    }
+                    refreshSwitchesUnchecked(device)
                 }
             } finally {
+                view.setSwitchBusy(DeviceSwitch.PRIVATE_DNS, false)
                 releaseAction(acquisition)
             }
         }
@@ -564,10 +575,15 @@ class DevicePresenter(
         val acquisition = acquireAction() ?: return
         if (!view.confirm(
                 MyMessageBundle.message("adb.dev.confirm.title"),
-                MyMessageBundle.message("adb.dev.confirm.shutdown", device.serial)
+                MyMessageBundle.message("adb.dev.confirm.shutdown", device.displayName)
             )
         ) {
             releaseAction(acquisition)
+            return
+        }
+        if (!isStillCurrent(device)) {
+            releaseAction(acquisition)
+            reportDeviceChanged()
             return
         }
         launchSafely("shutdown device") {
@@ -587,10 +603,15 @@ class DevicePresenter(
         val acquisition = acquireAction() ?: return
         if (!view.confirm(
                 MyMessageBundle.message("adb.dev.confirm.title"),
-                MyMessageBundle.message("adb.dev.confirm.reboot", device.serial)
+                MyMessageBundle.message("adb.dev.confirm.reboot", device.displayName)
             )
         ) {
             releaseAction(acquisition)
+            return
+        }
+        if (!isStillCurrent(device)) {
+            releaseAction(acquisition)
+            reportDeviceChanged()
             return
         }
         launchSafely("reboot device") {

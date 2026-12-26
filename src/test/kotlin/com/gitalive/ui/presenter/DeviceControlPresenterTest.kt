@@ -156,6 +156,39 @@ class DeviceControlPresenterTest {
     }
 
     @Test
+    fun switchConfirmationShowsDeviceName() {
+        val view = RecordingDeviceView()
+        val adb = ScriptedAdb()
+        val p = presenter(view, adb)
+        p.attach()
+        adb.calls.clear()
+
+        view.onSwitchChanged?.invoke(DeviceSwitch.WIFI, true)
+
+        val message = view.confirmations.single().second
+        assertTrue("Confirmation should name the device: $message", message.contains(device.displayName))
+        p.detach()
+    }
+
+    @Test
+    fun deviceChangeDuringConfirmationCancelsSwitch() {
+        val view = RecordingDeviceView()
+        val adb = ScriptedAdb()
+        val devices = SimpleRegistry(device)
+        val p = presenter(view, adb, devices)
+        p.attach()
+        adb.calls.clear()
+        view.onConfirm = { devices.selectDevice(DeviceInfo("serial-2", "Pixel 2")) }
+
+        view.onSwitchChanged?.invoke(DeviceSwitch.WIFI, true)
+
+        assertFalse(adb.calls.contains("svc wifi enable"))
+        assertEquals(MyMessageBundle.message("adb.dev.confirm.deviceChanged"), view.lastQuickStatus)
+        assertFalse(view.lastQuickStatusIsError)
+        p.detach()
+    }
+
+    @Test
     fun rebootRequiresConfirmationBeforeSendingCommand() {
         val view = RecordingDeviceView()
         val adb = ScriptedAdb()
@@ -166,6 +199,7 @@ class DeviceControlPresenterTest {
         view.confirmResult = false
         view.onReboot?.invoke()
         assertEquals(1, view.confirmations.size)
+        assertTrue(view.confirmations.single().second.contains(device.displayName))
         assertFalse(adb.calls.contains("reboot:serial-1"))
 
         view.confirmResult = true
@@ -185,6 +219,7 @@ class DeviceControlPresenterTest {
         view.confirmResult = false
         view.onShutdown?.invoke()
         assertEquals(1, view.confirmations.size)
+        assertTrue(view.confirmations.single().second.contains(device.displayName))
         assertFalse(adb.calls.contains("shutdown:serial-1"))
 
         view.confirmResult = true
@@ -613,6 +648,8 @@ class DeviceControlPresenterTest {
         /** Every confirmation prompt recorded as (title, message). */
         val confirmations = mutableListOf<Pair<String, String>>()
         var confirmResult = true
+        /** Optional hook invoked inside [confirm] to simulate changes while the dialog is open. */
+        var onConfirm: (() -> Unit)? = null
         var privateDnsVisible = false
         var privateDnsHostname = ""
         var shownDeviceInfo: List<SystemInfoItem>? = null
@@ -664,6 +701,7 @@ class DeviceControlPresenterTest {
 
         override fun confirm(title: String, message: String): Boolean {
             confirmations += title to message
+            onConfirm?.invoke()
             return confirmResult
         }
     }
