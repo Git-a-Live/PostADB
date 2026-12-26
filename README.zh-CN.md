@@ -112,36 +112,50 @@ signing.certificateChainFile=<chain.crt 的绝对路径>
 
 ```text
 .
+├── core/                         消息资源、模型、常量与设置（被所有模块依赖）
+│   └── src/main/kotlin
+│       ├── MyMessageBundle.kt        内置与导入资源包的语言解析
+│       └── com/gitalive
+│           ├── ExternalLanguageRegistry.kt  导入语言包与模板导出
+│           ├── PluginConstants.kt           插件显示名称常量
+│           ├── model/                   设备、按键事件、键码与自定义指令模型
+│           └── settings/                持久化设置（AdbToolsSettings）
+├── domain/                       纯命令编解码、分词器、分包解压、设备开关与调试试解、
+│   └── src/main/kotlin           系统信息报告、Shell 命令模板
+│       └── com/gitalive/domain/
+├── adb/                          ADB 服务与进程执行器、设备管理、SDK 定位、键码与 AOSP
+│   └── src/main/kotlin           权限目录、历史状态、终端启动器、AdbCriticalSection
+│       └── com/gitalive/services/
+├── ui/                           Swing 视图、区块构建、对话框与 Presenter（MVP）
+│   └── src/main/kotlin/com/gitalive/ui/
+│       ├── view/                 被动视图接口
+│       ├── presenter/            基于协程的 Presenter（MVP）
+│       ├── ButtonEffects.kt      按钮样式与溢出悬停提示
+│       ├── HistoryFields.kt      带持久化下拉历史的输入框
+│       ├── *Panel.kt             Swing 视图、区块构建与对话框
+│       └── *Sections.kt          结构化指令与设备控制区块构建
 ├── src/main/kotlin
-│   ├── MyMessageBundle.kt       内置与导入资源包的语言解析
-│   ├── ExternalLanguageRegistry.kt  导入语言包与模板导出
 │   └── com/gitalive
 │       ├── AdbToolWindowFactory.kt   工具窗口注册、降级与刷新
-│       ├── PluginConstants.kt        插件显示名称常量
-│       ├── model/                设备、按键事件、键码与自定义指令模型
-│       ├── domain/               命令编解码、分词器、分包解压、设备开关与调试试解、
-│       │                         系统信息报告、Shell 命令模板
-│       ├── services/             ADB 服务与进程执行器、设备管理、SDK 定位、键码与 AOSP
-│       │                         权限目录、历史状态、终端启动器
-│       ├── settings/             持久化设置、设置页与配置备份
-│       └── ui/
-│           ├── view/             被动视图接口
-│           ├── presenter/        基于协程的 Presenter（MVP）
-│           ├── ButtonEffects.kt  按钮样式与溢出悬停提示
-│           ├── HistoryFields.kt  带持久化下拉历史的输入框
-│           └── *Panel.kt         Swing 视图、区块构建与对话框
+│       └── settings/                 设置页（AdbToolsConfigurable）与配置备份
 ├── src/main/resources
 │   ├── META-INF/plugin.xml       插件配置
 │   ├── icons/                    工具窗口与操作图标
 │   └── messages/                 界面资源：英文（基准）、zh、fr、ru
-├── src/test/kotlin               编解码、Presenter、并发、国际化、设置加载与配置备份单元测试
-├── build.gradle.kts              构建、签名与依赖配置
+├── */src/test/kotlin             各模块单元测试：编解码、Presenter、并发、国际化、
+│                                 设置加载与配置备份
+├── build.gradle.kts              构建、签名与依赖配置（根插件模块）
+├── gradle/libs.versions.toml     版本目录
 ├── gradle.properties             Gradle 属性
-└── settings.gradle.kts           仓库与插件管理配置
+├── settings.gradle.kts           仓库、插件管理与模块包含配置
+└── .github/workflows/            CI 工作流：build（校验、测试、打包）与 release（签名、发布）
 ```
+
+模块依赖为单向分层：`:core` ← `:domain` ← `:adb` ← `:ui` ← 根插件模块（根模块通过 `pluginComposedModule` 把子模块类合并进主插件 JAR）。
 
 ## 架构说明
 
+- 项目按单向依赖拆分为分层 Gradle 模块：`:core` ← `:domain` ← `:adb` ← `:ui` ← 根插件模块。子模块通过 `pluginComposedModule` 合并进主插件 JAR；根模块只保留工具窗口工厂、设置页与配置备份。
 - 界面采用被动 MVP 结构：面板实现视图接口，Presenter 协调服务并通过协程更新状态，领域层存放纯命令编码、解码、分词、解析与转义逻辑。
 - ADB 属于临界资源，由项目级共享的 `AdbCriticalSection` 统一协调：所有 adb 调用（用户操作、设备轮询、开关刷新、目录列表与 IP 连接）通过同一个 `withAdb` 互斥锁串行执行，嵌套 `withAdb` 调用通过协程锁令牌重入而不会死锁。同一时间只允许一个用户触发的操作占用用户操作槽：任何标签页中再次点击按钮或按键会立即以忙碌弹窗拒绝，不再排队；后台 adb 任务不会拒绝用户操作（生成 Bug 报告期间显示进行中状态）。结构化指令的新命令会取消上一条命令；取消会终止正在运行的进程并抑制其过期输出。
 - 设备开关切换与设备变更刷新共享同一互斥锁，避免快速切换交错执行应用/刷新流程；开关、重启与关机确认框显示目标设备名，确认后会重新校验选中设备，开关在确认后立即置忙，每次切换后都会重新读取完整设备状态。
