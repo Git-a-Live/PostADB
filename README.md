@@ -3,40 +3,65 @@
 [![English](https://img.shields.io/badge/README-English-lightgrey.svg)](#) [![简体中文](https://img.shields.io/badge/README-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-blue.svg)](README.zh-CN.md)
 
 PostADB brings a visual ADB control panel into Android Studio. It lets you control connected
-devices and emulators, send intents and key events, build and launch deeplinks, run structured
-ADB commands, and manage installed applications without leaving the IDE.
+devices and emulators, toggle device settings, run debug actions, build and launch structured
+ADB commands, manage installed applications and files, and keep reusable custom commands without
+leaving the IDE.
 
 ## Features
 
 - **Device selection bar**: lists visible ADB devices, keeps the current selection in sync with
   device polling and supports wireless debugging through **Connect by IP**.
-- **Commands tab**:
-  - Structured deeplink builder (Action, Scheme, Host, Path, Query) with Go, Copy and History.
-  - Structured Monkey stress-test builder (package, event count, seed, throttle, verbosity,
-    ignore-crashes/timeouts flags and extra options) with Run, Stop, Copy and History.
-- **Device tab**:
-  - Quick commands: screen off, wake, rotate clockwise/counter-clockwise, day/night mode, Wi-Fi and
-    mobile data toggles, layout bounds, reboot, temporary root and filesystem remount.
-  - D-pad and system key buttons (Back, Home, Menu, Volume-, Del, Volume+).
-  - Manual key event field with completion for Android `KEYCODE_*` constants loaded from the
-    installed Android SDK. Selected entries replace the field content, and the input accepts a
-    completion label (`KEYCODE_BACK (4)`), a full name (`KEYCODE_BACK`), a short name (`BACK`) or a
-    numeric key code (`4`).
-  - Text input with send action and persisted history dropdown.
-- **Application tab**:
-  - Installation through a file chooser or drag and drop for `.apk`, `.apkm` and `.apks` files.
-    Single APKs are installed with `adb install -r`; `.apkm`/`.apks` archives are unpacked to a
-    temporary directory and installed with `adb install-multiple -r`, then cleaned up. bundletool
-    APK sets (`toc.pb`) are detected and reported with a `bundletool install-apks` hint. `.aab`
-    files are recognised and reported as not directly installable, with guidance to build an APK
-    set first.
-  - Third-party package listing (`pm list packages -3`) and package actions: Start, Force Stop,
-    Wipe Data and Uninstall.
-  - Intent sender supporting `am broadcast`, `am start`, `am startservice` and
+- **Structured Commands tab**:
+  - **Intent**: a structured sender supporting `am broadcast`, `am start`, `am startservice` and
     `am start-foreground-service`, with fields for Action, Data, MIME Type, Category, Component,
-    Package, Flags and Options, plus dynamically added typed extras (`--es`, `--esn`, `--ez`, `--ei`,
-    `--el`, `--ef`, `--ed`, `--eu`, `--ecn`, `--eia`, `--ela`, `--efa`, `--esa`).
-  - Send, Copy and History actions for generated intent commands.
+    Package, Flags, Options and Display ID, plus dynamically added typed extras (`--es`, `--esn`,
+    `--ez`, `--ei`, `--el`, `--ef`, `--ed`, `--eu`, `--ecn`, `--eia`, `--ela`, `--efa`, `--esa`).
+    Send, Copy and History actions.
+  - **Permissions**: `pm grant` and `pm revoke` with package, permission and user fields, plus a
+    filterable AOSP permission preset list loaded from the highest installed Android SDK, or from a
+    cache / the official Android developer documentation (the China mirror is preferred in
+    mainland China). Apply, Copy and History actions.
+  - **Monkey**: a structured stress-test builder (package, event count, seed, throttle, verbosity
+    level, ignore-crashes/ignore-timeouts flags and extra options) with Run, Stop, Copy and History
+    actions.
+  - **Deeplink**: a structured deeplink builder (Action, Scheme, Host, Path, Query, Display ID)
+    with Go, Copy and History actions.
+  - **Input**: a structured input gesture builder (tap, swipe, drag and drop, roll, motion event,
+    key event, key combination, text) with source, coordinates, duration, key, text, options and
+    Display ID; key event sending with `KEYCODE_*` completion loaded from the installed Android
+    SDK, `--longpress`/`--doubletap`/`--async` options, delay and hold-duration fields (with a
+    conflict hint); and text input. Run, Copy and History actions.
+  - **Wm**: display size, density, overscan, scaling, immersive mode and dismiss keyguard commands
+    with Set/Reset actions, Display ID targeting for size, density and scaling, and history.
+  - **Content Provider**: `content` query, insert, update, delete and call commands with URI,
+    user, projection, selection, sort, method, argument and typed bindings.
+  - **Install**: install `.apk`, `.apkm` and `.apks` files through a file chooser or drag and drop.
+    Single APKs use `adb install`; `.apkm`/`.apks` archives are unpacked to a temporary directory
+    and installed with `adb install-multiple`, then cleaned up. Install option toggles (`-r`, `-d`,
+    `-g`, `-t`, `--grant-all-runtime-permissions`, `--instant`, `--force-sdk`, `--streaming`),
+    target user and ABI fields are available. bundletool APK sets (`toc.pb`) and `.aab` bundles
+    are detected and reported with actionable guidance.
+  - **Operations**: loads third-party packages (`pm list packages -3`) into a filterable popup and
+    executes Start, Force Stop, Wipe Data, Uninstall, Disable or Enable for the selected package
+    and target user.
+  - **File Transfer**: pushes a local file (file chooser or drag and drop) to a device path with
+    presets and a device directory tree picker; links to Device Explorer for pulling files.
+- **Device Control tab**:
+  - **Device Switches**: Wi-Fi, Mobile Data, Airplane Mode, Bluetooth, Private DNS (with a
+    validated hostname row), Show Taps, Pointer Location, Force RTL and Stay Awake. Switch states
+    are read from the device, a change requires confirmation, and the state is re-read from the
+    device afterwards.
+  - **Device Operations**: a D-pad cluster (up/left/OK/right/down), Reboot and Shut Down with
+    confirmation dialogs, and a footer link that opens the Running Devices tool window.
+  - **Device Debug**: Temporary Root (`adb root`, shown in a result dialog), Make Filesystem
+    Writable (`adb remount`), Host System Info dialog with per-item copy, Generate Bug Report
+    (saved under the project's `bugreports/` directory), ART Compile State for the foreground
+    app, Battery State (`dumpsys battery` raw output) and Activity Snapshot (top activity, current
+    focus, focused app and top package).
+- **Custom Commands tab**: a multi-line command input accepting `adb ...` commands and ADB shell
+  commands, an optional remark and a command input hint. Run executes the command in a new IDE
+  terminal tab; Save persists it to a list (up to 100 commands, duplicates rejected) with
+  per-item Run/Delete and batch deletion confirmed in dialogs.
 - **Internationalization**:
   - Built-in English, Simplified Chinese, French and Russian UI resources.
   - On startup the plugin detects the system language (`zh*`, `fr*`, `ru*` map to the matching
@@ -48,23 +73,29 @@ ADB commands, and manage installed applications without leaving the IDE.
     without rebuilding the plugin. A template of the current system language (or English) can be
     exported from settings as a starting point.
 - **Input experience**: placeholder hints, persistent dropdown history for manually edited fields
-  (APK path, Intent fields and extras, package names, deeplink fields, connect IP), and hover
-  tooltips showing the full label only when a button label is clipped by its width. The tool window
-  degrades gracefully if a section fails to initialize.
+  (APK path, Intent fields and extras, package names, deeplink fields, connect IP), per-builder
+  command history, and hover tooltips showing the full label only when a button label is clipped by
+  its width. The tool window degrades gracefully if a tab or the settings page fails to initialize.
 - **Settings** under **Settings/Preferences | Other Settings | PostADB**:
-  - maximum number of intent and deeplink history records (1-30, default 10);
+  - maximum number of history records for Intent, Deeplink, Monkey, Content, Permission, Input and
+    Wm commands (1-30, default 10);
+  - default Monkey debug flags (ignore crashes / ignore timeouts);
   - UI language selector (Auto / English / 简体中文 / Français / Русский / imported languages);
-  - import language resource and export template actions.
+  - language resource import and template export actions;
+  - configuration backup and restore as a zip archive containing settings, histories and imported
+    language packs; restoring overwrites the current configuration after confirmation;
+  - a project homepage link at the bottom of the settings page that opens the GitHub repository.
 
 ## Requirements
 
-- Android Studio with the Android plugin (`org.jetbrains.android`), based on IntelliJ Platform build
-  `253.29346.138` or newer.
+- Android Studio with the Android plugin (`org.jetbrains.android`) and the bundled Terminal plugin
+  (`org.jetbrains.plugins.terminal`), based on IntelliJ Platform build `253.29346.138` or newer.
 - Android SDK platform tools (`adb`) available through one of:
   - `sdk.dir` in the project's `local.properties`;
   - the `ANDROID_HOME` or `ANDROID_SDK_ROOT` environment variable;
   - `adb` on `PATH`.
-- At least one Android SDK Platform installed for `KEYCODE_*` completion.
+- At least one Android SDK Platform installed for `KEYCODE_*` completion and offline AOSP
+  permission presets (permission presets fall back to a cache or the official documentation).
 
 ## Installation
 
@@ -78,27 +109,28 @@ archive locally (see [Building from source](#building-from-source)) and install 
 2. Select a device in the top bar, or click **Connect by IP** and enter an address such as
    `192.168.1.100:5555`.
 3. Choose a tab:
-   - **Application**: install an APK/APKM/APKS, load packages, run package actions, or compose and
-     send an intent. Use **History** to reload a previous command and **Copy** to place it on the
-     clipboard.
-   - **Commands**: build and launch deeplinks, run Monkey stress tests, and use the structured
-     Content and Permission builders (plus the Input and Wm builders). For free-form shell or
-     `adb` commands, use the IDE Terminal.
-   - **Device**: run quick commands, tap key buttons, send text, or transfer files.
+   - **Structured Commands**: use the Intent, Permissions, Monkey, Deeplink, Input, Wm, Content
+     Provider, Install, Operations and File Transfer sub-tabs. Use **History** to reload a previous
+     command and **Copy** to place it on the clipboard.
+   - **Device Control**: toggle device switches, use the D-pad, reboot or shut down the device, and
+     run debug tools. More actions are available through the **Running Devices** link.
+   - **Custom Commands**: execute ad-hoc commands in the IDE terminal and save recurring commands
+     for reuse or batch cleanup.
 4. Manually entered values are stored in per-field dropdown histories and truncated to their
    history limits.
 
 ## Building from source
 
-The project uses Kotlin 2.4, Gradle 9.9.4 (wrapper configured with a Tencent Cloud mirror) and the
-IntelliJ Platform Gradle Plugin 2.20.1. It is compiled against a local Android Studio installation
-when one is found; otherwise Gradle downloads Android Studio `2026.2.3.7`.
+The project uses Kotlin 2.4.0, Gradle 9.9.4 (wrapper configured with a Tencent Cloud mirror) and
+the IntelliJ Platform Gradle Plugin 2.20.1. Classes are compiled with a Java 21 toolchain to match
+the runtime of the minimum supported Android Studio. It is compiled against a local Android Studio
+installation when one is found; otherwise Gradle downloads Android Studio `2026.2.3.7`.
 
 Local Android Studio resolution order:
 
-1. `-PandroidStudioPath=<path>` Gradle property;
+1. `-PandroidStudioPath=<path>` or `-PandroidStudioPaths=<path1>,<path2>` Gradle properties;
 2. `ANDROID_STUDIO_HOME` environment variable;
-3. `androidStudioPath` in `local.properties` (ignored by Git);
+3. `androidStudioPath` / `androidStudioPaths` in `local.properties` (ignored by Git);
 4. JetBrains Toolbox `state.json`;
 5. default platform installation directories.
 
@@ -123,7 +155,9 @@ Common commands:
 ./gradlew signPlugin             # sign the plugin ZIP when signing keys are configured
 ```
 
-Predefined run configurations are also available in `.run/`.
+Predefined run configurations are also available in `.run/`. GitHub Actions workflows in
+`.github/workflows` compile, test, verify and build the plugin; CI uses the official repositories
+while local builds use mainland mirrors.
 
 ## Project layout
 
@@ -134,21 +168,26 @@ Predefined run configurations are also available in `.run/`.
 │   ├── ExternalLanguageRegistry.kt  Imported language packs and template export
 │   └── com/gitalive
 │       ├── AdbToolWindowFactory.kt   Tool window registration, fallback and refresh
-│       ├── model/                Device, key event and key code models
-│       ├── domain/               Command codecs, tokenizer, split APK extractor, shell templates
-│       ├── services/             ADB service, device manager, SDK locator, key catalog, history state
-│       ├── settings/             Persisted settings and settings page
+│       ├── PluginConstants.kt        Plugin display name constant
+│       ├── model/                Device, key event, key code and custom command models
+│       ├── domain/               Command codecs, tokenizer, split APK extractor, device switch
+│       │                         and debug codecs, system info report, shell commands
+│       ├── services/             ADB service and process runner, device manager, SDK locator,
+│       │                         key/KEYCODE and AOSP permission catalogs, history state,
+│       │                         terminal launchers
+│       ├── settings/             Persisted settings, settings page and configuration backup
 │       └── ui/
 │           ├── view/             Passive view interfaces
 │           ├── presenter/        Coroutine-based presenters (MVP)
 │           ├── ButtonEffects.kt  Button styling and overflow tooltips
 │           ├── HistoryFields.kt  Input fields with persisted dropdown history
-│           └── *Panel.kt         Swing views and dialogs
+│           └── *Panel.kt         Swing views, section builders and dialogs
 ├── src/main/resources
 │   ├── META-INF/plugin.xml       Plugin configuration
-│   ├── icons/                    Tool window icons
+│   ├── icons/                    Tool window and action icons
 │   └── messages/                 UI bundles: base (English), zh, fr, ru
-├── src/test/kotlin               Unit tests for codecs, presenters, concurrency, i18n, state loading
+├── src/test/kotlin               Unit tests for codecs, presenters, concurrency, i18n, settings
+│                                 loading and configuration backup
 ├── build.gradle.kts              Build, signing and dependency configuration
 ├── gradle.properties             Gradle properties
 └── settings.gradle.kts           Repositories and plugin management
@@ -158,14 +197,19 @@ Predefined run configurations are also available in `.run/`.
 
 - The UI follows a passive MVP layout: panels implement view interfaces, presenters coordinate
   services and expose state through coroutines, and the domain layer holds pure command encoding,
-  decoding, tokenization and escaping logic.
+  decoding, tokenization, parsing and escaping logic.
 - All ADB work in a tool window is serialized through a single-permit coroutine dispatcher so rapid
   actions keep submission order and status updates stay consistent. A new command cancels the
   previous one; cancellation terminates the running process and suppresses its stale output.
+- Device switch changes and device-change refreshes share a mutex, so rapid toggles cannot
+  interleave apply/refresh sequences. Every toggle is confirmed and followed by a full state
+  refresh from the device.
 - Presenter state and UI updates run on the IDE event dispatch thread; background work resumes back
   to that thread before touching views or persisted settings.
-- External ADB processes run in coroutines with output draining and enforced timeouts; failures are
-  surfaced in the UI instead of blocking the IDE.
+- External ADB processes run in coroutines with output draining, a 1 MiB output cap and enforced
+  timeouts; failures are surfaced in the UI instead of blocking the IDE.
+- Custom commands execute through the IDE terminal; configuration backup produces a versioned zip
+  containing settings, histories and imported language packs, and validates it before restoring.
 - UI text goes through a plugin-managed `ResourceBundle` that overlays imported language packs on
   top of the built-in bundles, so adding a language requires no code changes or new release.
 

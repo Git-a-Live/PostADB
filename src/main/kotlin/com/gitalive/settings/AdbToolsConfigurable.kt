@@ -3,10 +3,12 @@ package com.gitalive.settings
 import com.gitalive.ExternalLanguageRegistry
 import com.gitalive.MyMessageBundle
 import com.gitalive.PLUGIN_NAME
+import com.gitalive.PLUGIN_HOMEPAGE_URL
 import com.gitalive.refreshToolWindow
 import com.gitalive.systemTemplateLanguageCode
 import com.gitalive.ui.applyWrapContentWidth
 import com.gitalive.ui.installOverflowTooltip
+import com.intellij.ide.BrowserUtil
 import com.intellij.ide.actions.RevealFileAction
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.fileChooser.FileChooser
@@ -22,6 +24,7 @@ import com.intellij.ui.components.JBCheckBox
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBPanel
 import com.intellij.ui.components.labels.LinkLabel
+import com.intellij.ui.components.labels.LinkListener
 import com.intellij.util.ui.FormBuilder
 import com.intellij.util.ui.JBUI
 import java.awt.BorderLayout
@@ -199,6 +202,14 @@ class AdbToolsConfigurable : SearchableConfigurable {
             foreground = JBUI.CurrentTheme.ContextHelp.FOREGROUND
         }
 
+        val projectLink = LinkLabel<Unit>(
+            MyMessageBundle.message("adb.settings.projectHomepageLink"),
+            null,
+            LinkListener { _, _ -> BrowserUtil.browse(PLUGIN_HOMEPAGE_URL) }
+        ).apply {
+            toolTipText = PLUGIN_HOMEPAGE_URL
+        }
+
         return FormBuilder.createFormBuilder()
             .addLabeledComponent(MyMessageBundle.message("adb.settings.maxIntentRecords"), intent)
             .addComponentToRightColumn(hintLabel(hint))
@@ -230,6 +241,8 @@ class AdbToolsConfigurable : SearchableConfigurable {
             .addLabeledComponent(MyMessageBundle.message("adb.settings.configBackup"), backupButtons)
             .addComponentToRightColumn(hintLabel(MyMessageBundle.message("adb.settings.configBackupHint")))
             .addComponentToRightColumn(backupStatusRow)
+            .addVerticalGap(JBUI.scale(CONTROL_GAP))
+            .addLabeledComponent(MyMessageBundle.message("adb.settings.projectHomepage"), projectLink)
             .addComponentFillVertically(JBPanel<JBPanel<*>>(), 0)
             .panel
             .apply { border = JBUI.Borders.empty(CONTENT_INSET) }

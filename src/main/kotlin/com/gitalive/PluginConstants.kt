@@ -5,3 +5,6 @@ package com.gitalive
  * Kept as a compile-time constant so imported language resources cannot override it.
  */
 internal const val PLUGIN_NAME = "PostADB"
+
+/** Project homepage and issue tracker URL. */
+internal const val PLUGIN_HOMEPAGE_URL = "https://github.com/Git-a-Live/PostADB"

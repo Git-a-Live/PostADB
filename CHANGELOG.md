@@ -8,11 +8,57 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-### Removed
+### Added
 
-- The Custom Commands tab, its presenter, view, settings (`customCommands`,
-  `customCommandHistory`) and related string resources; use the IDE Terminal for free-form ADB
-  commands.
+- Structured Content Provider builder (`content` query, insert, update, delete and call) and
+  structured Permission builder (`pm grant`/`pm revoke`) with a filterable AOSP permission preset
+  list loaded from the highest installed Android SDK, a cache, or the official Android developer
+  documentation (China mirror preferred in mainland China).
+- Structured Input gesture builder (tap, swipe, drag and drop, roll, motion event, key event, key
+  combination, text) with source, coordinates, duration, key, text, options and display ID fields.
+- Structured Wm builder (display size, density, overscan, scaling, immersive mode and dismiss
+  keyguard) with Set/Reset actions and display ID targeting for size, density and scaling.
+- Display ID targeting for key events, text input, Input, Intent and Deeplink commands; key event
+  options (`--longpress`, `--doubletap`, `--async`) with delay and hold-duration fields and a
+  conflict hint.
+- Install option toggles (`-r`, `-d`, `-g`, `-t`, `--grant-all-runtime-permissions`, `--instant`,
+  `--force-sdk`, `--streaming`), target user and ABI fields for APK/APKM/APKS installation; the
+  package list is shown in a filterable popup and the operation selector includes Disable/Enable
+  with a target user field.
+- Device Control tab: device switches for Wi-Fi, Mobile Data, Airplane Mode, Bluetooth, Private DNS
+  (with a validated hostname row), Show Taps, Pointer Location, Force RTL and Stay Awake, read from
+  the device and confirmed before applying; D-pad cluster; Reboot and Shut Down confirmations;
+  Running Devices link; debug tools for Temporary Root, Make Filesystem Writable, Host System Info
+  (with per-item copy), Generate Bug Report (saved under the project's `bugreports/` directory),
+  ART Compile State, Battery State and Activity Snapshot.
+- Custom Commands tab: multi-line command input with hint, optional remark, execution in a new IDE
+  terminal tab, persisted command list (limit 100, duplicates rejected) with per-item Run/Delete
+  and confirmed batch deletion.
+- Per-module history limits for Content, Permission, Input, Wm and Monkey in addition to Intent and
+  Deeplink; configuration backup/restore as a zip archive covering settings, histories and imported
+  language packs, with overwrite confirmation before restore.
+- Plugin and tool window display name renamed from ADBToolsWithGUI to PostADB.
+- Project homepage link at the bottom of the settings page that opens the GitHub repository.
+
+### Changed
+
+- Command-related UI was consolidated into the **Structured Commands** tab with secondary tabs in
+  the order Intent, Permissions, Monkey, Deeplink, Input (gestures, key events, text), Wm, Content
+  Provider, Install, Operations and File Transfer; the former Application, Remote and Common
+  Operations primary tabs were removed.
+- Tab order is Structured Commands, Device Control, Custom Commands.
+- Device switches require confirmation and are re-read from the device after each change; a
+  cancelled toggle reverts to the device state.
+- Structured commands report results through a unified result dialog with copyable output; custom
+  commands and package operations show status and confirmation dialogs.
+- Plugin change-notes are generated from the matching CHANGELOG section at build time; GitHub
+  Actions workflows build, verify and release the plugin, using official repositories on CI and
+  mainland mirrors for local builds.
+
+### Fixed
+
+- +/- button alignment stays stable on horizontal resize.
+- Device bar label and tab strip margins align with the button outline.
 
 ## [1.2026.1225] - 2026-12-25
 
