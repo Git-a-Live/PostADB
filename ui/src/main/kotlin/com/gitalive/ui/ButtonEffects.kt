@@ -2,7 +2,6 @@ package com.gitalive.ui
 
 import com.intellij.ide.ui.laf.darcula.DarculaUIUtil
 import com.intellij.ui.JBColor
-import com.intellij.util.ui.JBInsets
 import com.intellij.util.ui.JBUI
 import java.awt.Color
 import java.awt.Cursor
@@ -70,7 +69,7 @@ fun <T> JComboBox<T>.applyWrapContentWidth(): JComboBox<T> = apply {
     val widths = (0 until comboModel.size).map { index ->
         val item = comboModel.getElementAt(index)
         val component = cellRenderer?.getListCellRendererComponent(probe, item, index, false, false)
-        val insets = if (component is JComponent) component.insets else JBInsets.emptyInsets()
+        val insets = if (component is JComponent) component.insets else java.awt.Insets(0, 0, 0, 0)
         val width = component?.preferredSize?.width ?: getFontMetrics(font).stringWidth(item?.toString().orEmpty())
         width + insets.left + insets.right
     }

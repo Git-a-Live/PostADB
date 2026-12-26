@@ -47,7 +47,7 @@ jobs:
         run: ./gradlew compileKotlin compileTestKotlin test --console=plain
 
       - name: Verify plugin
-        run: ./gradlew verifyPlugin --console=plain
+        run: ./gradlew verifyPlugin --console=plain --no-configuration-cache
 
       - name: Build plugin
         run: ./gradlew buildPlugin --console=plain
