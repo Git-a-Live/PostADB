@@ -96,6 +96,32 @@ object ExternalLanguageRegistry {
         }
     }
 
+    /** Returns all imported language files keyed by language id. */
+    fun collectImportedFiles(): Map<String, String> {
+        val dir = directory()
+        if (!Files.isDirectory(dir)) return emptyMap()
+        return Files.newDirectoryStream(dir, "*$EXTENSION").use { stream ->
+            stream.mapNotNull { file ->
+                if (!Files.isRegularFile(file)) return@mapNotNull null
+                val id = languageIdFromFileName(file.fileName.toString()) ?: return@mapNotNull null
+                id to Files.readString(file, StandardCharsets.UTF_8)
+            }.toList().toMap()
+        }
+    }
+
+    /** Replaces the imported language files with [files]; existing imported files not present are removed. */
+    fun restoreImportedFiles(files: Map<String, String>) {
+        val dir = directory()
+        Files.createDirectories(dir)
+        Files.newDirectoryStream(dir, "*$EXTENSION").use { stream ->
+            stream.forEach { Files.deleteIfExists(it) }
+        }
+        files.forEach { (id, content) ->
+            val safeId = languageIdFromFileName("$id$EXTENSION") ?: return@forEach
+            Files.writeString(dir.resolve("$safeId$EXTENSION"), content, StandardCharsets.UTF_8)
+        }
+    }
+
     /** Returns an editable UTF-8 template based on a built-in resource bundle. */
     fun builtInTemplate(languageCode: String): String? {
         val resource = when (languageCode) {

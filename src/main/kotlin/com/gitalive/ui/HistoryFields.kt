@@ -76,6 +76,73 @@ internal object HistoryFields {
 
     private const val HISTORY_SIZE = 20
     private const val PROPERTY_SEPARATOR = "\n"
+    private const val MAX_INDEXED_HISTORY_INDEX = 1000
+
+    private val FIXED_KEYS = listOf(
+        Keys.APP_APK,
+        Keys.APP_INSTALL_USER,
+        Keys.INTENT_ACTION,
+        Keys.INTENT_DATA,
+        Keys.INTENT_MIME,
+        Keys.INTENT_CATEGORY,
+        Keys.INTENT_COMPONENT,
+        Keys.INTENT_PACKAGE,
+        Keys.INTENT_FLAGS,
+        Keys.INTENT_OPTIONS,
+        Keys.DEEPLINK_ACTION,
+        Keys.DEEPLINK_SCHEME,
+        Keys.DEEPLINK_HOST,
+        Keys.DEEPLINK_PATH,
+        Keys.DEEPLINK_QUERY,
+        Keys.DEVICE_PUSH_FILE,
+        Keys.CONNECT_IP,
+        Keys.MONKEY_PACKAGE,
+        Keys.MONKEY_COUNT,
+        Keys.MONKEY_SEED,
+        Keys.MONKEY_THROTTLE,
+        Keys.MONKEY_OPTIONS,
+        Keys.INPUT_X,
+        Keys.INPUT_Y,
+        Keys.INPUT_X2,
+        Keys.INPUT_Y2,
+        Keys.INPUT_DURATION,
+        Keys.INPUT_KEYS,
+        Keys.INPUT_TEXT,
+        Keys.INPUT_OPTIONS,
+        Keys.WM_SIZE_WIDTH,
+        Keys.WM_SIZE_HEIGHT,
+        Keys.WM_DENSITY,
+        Keys.WM_OVERSCAN_LEFT,
+        Keys.WM_OVERSCAN_TOP,
+        Keys.WM_OVERSCAN_RIGHT,
+        Keys.WM_OVERSCAN_BOTTOM,
+        Keys.CONTENT_URI,
+        Keys.CONTENT_USER,
+        Keys.CONTENT_PROJECTION,
+        Keys.CONTENT_WHERE,
+        Keys.CONTENT_SORT,
+        Keys.CONTENT_METHOD,
+        Keys.CONTENT_ARG,
+        Keys.PERMISSION_PACKAGE,
+        Keys.PERMISSION_PERMISSION,
+        Keys.PERMISSION_USER,
+        Keys.PACKAGE_ACTION_USER,
+        Keys.KEY_EVENT_DELAY,
+        Keys.KEY_EVENT_DURATION,
+        Keys.DISPLAY_ID,
+    )
+
+    private val ALL_HISTORY_KEYS: List<String> by lazy {
+        buildList {
+            addAll(FIXED_KEYS)
+            for (index in 0 until MAX_INDEXED_HISTORY_INDEX) {
+                add(Keys.intentExtraKey(index))
+                add(Keys.intentExtraValue(index))
+                add(Keys.contentBindColumn(index))
+                add(Keys.contentBindValue(index))
+            }
+        }
+    }
 
     private class HintComboBoxEditor : BasicComboBoxEditor() {
         override fun createEditorComponent(): JTextField = JBTextField()
@@ -121,6 +188,29 @@ internal object HistoryFields {
                 historyKey,
                 StringUtil.join(field.history, PROPERTY_SEPARATOR)
             )
+        }
+    }
+
+    /** Returns every field history key managed by the plugin, including indexed Intent Extra and Content bind keys. */
+    fun allHistoryKeys(): List<String> = ALL_HISTORY_KEYS
+
+    fun collectStoredHistory(): Map<String, String> {
+        val properties = PropertiesComponent.getInstance()
+        return ALL_HISTORY_KEYS.mapNotNull { key ->
+            properties.getValue(key)?.let { key to it }
+        }.toMap()
+    }
+
+    /** Replaces all plugin field histories with [history]; keys absent from it are cleared. */
+    fun restoreStoredHistory(history: Map<String, String>) {
+        val properties = PropertiesComponent.getInstance()
+        ALL_HISTORY_KEYS.forEach { key ->
+            val value = history[key]
+            if (value != null) {
+                properties.setValue(key, value)
+            } else if (properties.getValue(key) != null) {
+                properties.unsetValue(key)
+            }
         }
     }
 }

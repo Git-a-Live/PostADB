@@ -7,6 +7,7 @@ import com.gitalive.refreshToolWindow
 import com.gitalive.systemTemplateLanguageCode
 import com.gitalive.ui.applyWrapContentWidth
 import com.gitalive.ui.installOverflowTooltip
+import com.intellij.ide.actions.RevealFileAction
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.fileChooser.FileChooser
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
@@ -15,16 +16,20 @@ import com.intellij.openapi.fileChooser.FileSaverDescriptor
 import com.intellij.openapi.options.SearchableConfigurable
 import com.intellij.openapi.project.ProjectManager
 import com.intellij.openapi.ui.ComboBox
+import com.intellij.openapi.ui.Messages
 import com.intellij.ui.JBIntSpinner
 import com.intellij.ui.components.JBCheckBox
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBPanel
+import com.intellij.ui.components.labels.LinkLabel
 import com.intellij.util.ui.FormBuilder
 import com.intellij.util.ui.JBUI
 import java.awt.BorderLayout
 import java.awt.FlowLayout
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+import java.nio.file.Path
+import javax.swing.Box
 import javax.swing.DefaultComboBoxModel
 import javax.swing.JButton
 import javax.swing.JComponent
@@ -55,6 +60,8 @@ class AdbToolsConfigurable : SearchableConfigurable {
     private var monkeyDefaultTimeoutsCheck: JBCheckBox? = null
     private var languageCombo: ComboBox<LanguageEntry>? = null
     private var importStatusLabel: JBLabel? = null
+    private var backupStatusLabel: JBLabel? = null
+    private var backupLinkLabel: LinkLabel<Path>? = null
 
     override fun getId(): String = "com.gitalive.ADBToolsSettings"
 
@@ -146,13 +153,39 @@ class AdbToolsConfigurable : SearchableConfigurable {
         exportButton.addActionListener { exportTemplate() }
         importButton.addActionListener { importLanguageFile() }
 
-        val actionButtons = JBPanel<JBPanel<*>>(FlowLayout(FlowLayout.RIGHT, CONTROL_GAP, 0)).apply {
+        val languageRow = JBPanel<JBPanel<*>>(FlowLayout(FlowLayout.LEFT, 0, 0)).apply {
+            add(language)
+            add(Box.createHorizontalStrut(JBUI.scale(CONTROL_GAP)))
             add(exportButton)
+            add(Box.createHorizontalStrut(JBUI.scale(CONTROL_GAP)))
             add(importButton)
         }
-        val languageRow = JBPanel<JBPanel<*>>(BorderLayout(CONTROL_GAP, 0)).apply {
-            add(language, BorderLayout.CENTER)
-            add(actionButtons, BorderLayout.EAST)
+
+        val backupButton = JButton(MyMessageBundle.message("adb.settings.backupConfig")).apply {
+            installOverflowTooltip()
+            addActionListener { backupConfiguration() }
+        }
+        val restoreButton = JButton(MyMessageBundle.message("adb.settings.restoreConfig")).apply {
+            installOverflowTooltip()
+            addActionListener { restoreConfiguration() }
+        }
+        val backupButtons = JBPanel<JBPanel<*>>(FlowLayout(FlowLayout.LEFT, 0, 0)).apply {
+            add(backupButton)
+            add(Box.createHorizontalStrut(JBUI.scale(CONTROL_GAP)))
+            add(restoreButton)
+        }
+        val backupStatus = JBLabel().apply {
+            foreground = JBUI.CurrentTheme.ContextHelp.FOREGROUND
+        }
+        backupStatusLabel = backupStatus
+        val backupLink = LinkLabel<Path>().apply {
+            toolTipText = MyMessageBundle.message("adb.settings.backupLinkTooltip")
+            isVisible = false
+        }
+        backupLinkLabel = backupLink
+        val backupStatusRow = JBPanel<JBPanel<*>>(FlowLayout(FlowLayout.LEFT, 0, 0)).apply {
+            add(backupStatus)
+            add(backupLink)
         }
 
         val hint = MyMessageBundle.message(
@@ -193,9 +226,87 @@ class AdbToolsConfigurable : SearchableConfigurable {
             .addLabeledComponent(MyMessageBundle.message("adb.settings.language"), languageRow)
             .addComponentToRightColumn(hintLabel(MyMessageBundle.message("adb.settings.languageHint")))
             .addComponentToRightColumn(statusLabel)
+            .addVerticalGap(JBUI.scale(CONTROL_GAP))
+            .addLabeledComponent(MyMessageBundle.message("adb.settings.configBackup"), backupButtons)
+            .addComponentToRightColumn(hintLabel(MyMessageBundle.message("adb.settings.configBackupHint")))
+            .addComponentToRightColumn(backupStatusRow)
             .addComponentFillVertically(JBPanel<JBPanel<*>>(), 0)
             .panel
             .apply { border = JBUI.Borders.empty(CONTENT_INSET) }
+    }
+
+    private fun backupConfiguration() {
+        val descriptor = FileChooserDescriptorFactory.createSingleFolderDescriptor()
+            .withTitle(MyMessageBundle.message("adb.settings.backupChooseDir"))
+        val directory = FileChooser.chooseFile(
+            descriptor,
+            ProjectManager.getInstance().defaultProject,
+            null
+        ) ?: return
+        runCatching {
+            ConfigBackup.createBackup(directory.toNioPath())
+        }.fold(
+            onSuccess = { target ->
+                showBackupSuccess(target)
+            },
+            onFailure = { error ->
+                LOG.warn("$PLUGIN_NAME configuration backup failed", error)
+                showBackupStatus(MyMessageBundle.message("adb.settings.backupFailed", error.message.orEmpty()))
+            }
+        )
+    }
+
+    private fun showBackupSuccess(target: Path) {
+        val absolute = target.toAbsolutePath()
+        backupStatusLabel?.text = MyMessageBundle.message("adb.settings.backupSuccess")
+        backupLinkLabel?.apply {
+            text = absolute.toString()
+            setListener({ _, directory -> RevealFileAction.openDirectory(directory.toFile()) }, absolute.parent)
+            isVisible = true
+        }
+        backupLinkLabel?.parent?.revalidate()
+    }
+
+    private fun showBackupStatus(text: String) {
+        backupLinkLabel?.apply {
+            isVisible = false
+            this.text = ""
+        }
+        backupStatusLabel?.text = text
+        backupLinkLabel?.parent?.revalidate()
+    }
+
+    private fun restoreConfiguration() {
+        val descriptor = FileChooserDescriptorFactory.createSingleFileDescriptor("zip")
+            .withTitle(MyMessageBundle.message("adb.settings.restoreChooseFile"))
+        val file = FileChooser.chooseFile(
+            descriptor,
+            ProjectManager.getInstance().defaultProject,
+            null
+        ) ?: return
+        val settings = AdbToolsSettings.getInstance()
+        val confirmed = Messages.showYesNoDialog(
+            ProjectManager.getInstance().defaultProject,
+            MyMessageBundle.message("adb.settings.restoreConfirmMessage", PLUGIN_NAME),
+            MyMessageBundle.message("adb.settings.restoreConfirmTitle"),
+            Messages.getQuestionIcon()
+        ) == Messages.YES
+        if (!confirmed) return
+        runCatching {
+            ConfigBackup.restoreBackup(file.toNioPath())
+        }.fold(
+            onSuccess = {
+                MyMessageBundle.refresh()
+                refreshLanguageOptions(settings.languageCode)
+                reset()
+                refreshToolWindow()
+                showBackupStatus(MyMessageBundle.message("adb.settings.restoreSuccess"))
+            },
+            onFailure = { error ->
+                LOG.warn("$PLUGIN_NAME configuration restore failed", error)
+                showBackupStatus(MyMessageBundle.message("adb.settings.restoreFailed", error.message.orEmpty()))
+            }
+        )
     }
 
     private fun exportTemplate() {
@@ -321,6 +432,8 @@ class AdbToolsConfigurable : SearchableConfigurable {
         monkeyDefaultTimeoutsCheck = null
         languageCombo = null
         importStatusLabel = null
+        backupStatusLabel = null
+        backupLinkLabel = null
     }
 }
 

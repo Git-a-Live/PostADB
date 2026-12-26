@@ -21,6 +21,8 @@ import com.intellij.ui.TextFieldWithStoredHistory
 import com.intellij.ui.components.JBCheckBox
 import com.intellij.ui.components.JBPanel
 import com.intellij.ui.components.JBTabbedPane
+import com.intellij.ui.components.labels.LinkLabel
+import com.intellij.ui.components.labels.LinkListener
 import com.intellij.util.ui.JBUI
 import java.awt.BorderLayout
 import java.awt.Dimension
@@ -1469,30 +1471,20 @@ class CommandsPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLa
             insets = JBUI.insets(PanelStyle.CONTROL_GAP, 0, PanelStyle.ROW_GAP, 0)
         })
 
-        val openExplorerBtn = AccentButton(MyMessageBundle.message("adb.device.openExplorer"))
-        openExplorerBtn.applyWrapContentSize(accentHeight, maxChars = 20)
-        openExplorerBtn.addActionListener {
-            if (!DeviceExplorerLauncher.open(project)) {
-                setTransferStatus(MyMessageBundle.message("adb.device.explorerUnavailable"), null)
+        val explorerLink = LinkLabel<Unit>(
+            MyMessageBundle.message("adb.device.explorerLink"),
+            null,
+            LinkListener { _, _ ->
+                if (!DeviceExplorerLauncher.open(project)) {
+                    setTransferStatus(MyMessageBundle.message("adb.device.explorerUnavailable"), null)
+                }
             }
-        }
-        val explorerRow = JBPanel<JBPanel<*>>(GridBagLayout()).apply {
-            add(PanelStyle.leftLabel(MyMessageBundle.message("adb.device.pullHint")), GridBagConstraints().apply {
-                gridx = 0
-                gridy = 0
-                anchor = GridBagConstraints.CENTER
-                fill = GridBagConstraints.NONE
-                weightx = 0.0
-                insets = JBUI.emptyInsets()
-            })
-            add(openExplorerBtn, GridBagConstraints().apply {
-                gridx = 1
-                gridy = 0
-                anchor = GridBagConstraints.CENTER
-                fill = GridBagConstraints.NONE
-                weightx = 0.0
-                insets = JBUI.insetsLeft(buttonGap)
-            })
+        )
+        explorerLink.toolTipText = MyMessageBundle.message("adb.device.openExplorer")
+        explorerLink.border = JBUI.Borders.emptyLeft(JBUI.scale(4))
+        val explorerRow = JBPanel<JBPanel<*>>(FlowLayout(FlowLayout.LEFT, 0, 0)).apply {
+            add(PanelStyle.leftLabel(MyMessageBundle.message("adb.device.pullHint")))
+            add(explorerLink)
         }
         body.add(explorerRow, GridBagConstraints().apply {
             gridx = 0
