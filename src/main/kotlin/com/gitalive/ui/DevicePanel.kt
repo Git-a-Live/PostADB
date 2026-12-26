@@ -1,8 +1,10 @@
 package com.gitalive.ui
 
 import com.gitalive.MyMessageBundle
-import com.gitalive.domain.AdbShellCommands
 import com.gitalive.domain.SystemInfoItem
+import com.gitalive.model.KeyCodes
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.ui.Messages
 import com.gitalive.ui.view.DeviceSwitch
 import com.gitalive.ui.view.DeviceView
 import com.intellij.ui.components.JBLabel
@@ -12,24 +14,33 @@ import com.intellij.ui.components.OnOffButton
 import com.intellij.ui.components.labels.LinkLabel
 import com.intellij.util.ui.JBUI
 import java.awt.BorderLayout
+import java.awt.event.ItemEvent
 import java.awt.Dimension
 import java.awt.FlowLayout
 import java.awt.GridBagConstraints
 import java.awt.GridBagLayout
-import javax.swing.JLabel
+import javax.swing.Box
+import javax.swing.BoxLayout
 import javax.swing.JPanel
+import javax.swing.SwingConstants
 
 /**
  * Device control view: one-row switches, quick commands and a footer hint linking to Running Devices.
  */
-class DevicePanel : JBPanel<JBPanel<*>>(BorderLayout()), DeviceView {
+class DevicePanel(private val project: Project?) : JBPanel<JBPanel<*>>(BorderLayout()), DeviceView {
 
     override var onQuickCommand: ((String) -> Unit)? = null
     override var onReboot: (() -> Unit)? = null
+    override var onShutdown: (() -> Unit)? = null
     override var onSwitchChanged: ((DeviceSwitch, Boolean) -> Unit)? = null
     override var onPrivateDnsHostnameChanged: ((String) -> Unit)? = null
     override var onOpenRunningDevices: (() -> Unit)? = null
     override var onShowDeviceInfo: (() -> Unit)? = null
+    override var onGenerateBugReport: (() -> Unit)? = null
+    override var onArtCompileState: (() -> Unit)? = null
+    override var onSimulateDeviceState: (() -> Unit)? = null
+    override var onShowActivitySnapshot: (() -> Unit)? = null
+    override var onKeyPressed: ((Int) -> Unit)? = null
 
     companion object {
         private const val ADB_ROOT_COMMAND = "adb root"
@@ -41,24 +52,50 @@ class DevicePanel : JBPanel<JBPanel<*>>(BorderLayout()), DeviceView {
     /** True while the code writes a switch state, so the resulting ItemEvent is ignored. */
     private var updatingSwitch = false
     private val privateDnsRow = JPanel()
-    private val statusTitle = JLabel(MyMessageBundle.message("adb.dev.status.idle"))
     private val privateDnsField = JBTextField()
 
     init {
         add(createVerticalScroll(sectionsPanel), BorderLayout.CENTER)
-        add(createFooterHint(), BorderLayout.SOUTH)
         addSwitchSection(MyMessageBundle.message("adb.dev.section.switches"), row = 0)
-        addQuickSection(MyMessageBundle.message("adb.dev.section.quick"), row = 1, buttons = listOf(
-            MyMessageBundle.message("adb.dev.reboot") to { onReboot?.invoke() },
-            MyMessageBundle.message("adb.dev.tempRoot") to { onQuickCommand?.invoke(ADB_ROOT_COMMAND) },
-            MyMessageBundle.message("adb.dev.remountRw") to { onQuickCommand?.invoke(ADB_REMOUNT_COMMAND) },
-            MyMessageBundle.message("adb.dev.deviceInfo") to { onShowDeviceInfo?.invoke() }
+        addQuickSection(MyMessageBundle.message("adb.dev.section.quick"), row = 1, footer = createFooterHint())
+        addDebugSection(MyMessageBundle.message("adb.dev.section.debug"), row = 2, entries = listOf(
+            DebugEntry(
+                MyMessageBundle.message("adb.dev.tempRoot"),
+                MyMessageBundle.message("adb.dev.tempRoot.desc")
+            ) { onQuickCommand?.invoke(ADB_ROOT_COMMAND) },
+            DebugEntry(
+                MyMessageBundle.message("adb.dev.remountRw"),
+                MyMessageBundle.message("adb.dev.remountRw.desc")
+            ) { onQuickCommand?.invoke(ADB_REMOUNT_COMMAND) },
+            DebugEntry(
+                MyMessageBundle.message("adb.dev.deviceInfo"),
+                MyMessageBundle.message("adb.dev.deviceInfo.desc")
+            ) { onShowDeviceInfo?.invoke() },
+            DebugEntry(
+                MyMessageBundle.message("adb.dev.bugreport"),
+                MyMessageBundle.message("adb.dev.bugreport.desc")
+            ) { onGenerateBugReport?.invoke() },
+            DebugEntry(
+                MyMessageBundle.message("adb.dev.artCompile"),
+                MyMessageBundle.message("adb.dev.artCompile.desc")
+            ) { onArtCompileState?.invoke() },
+            DebugEntry(
+                MyMessageBundle.message("adb.dev.batterySim"),
+                MyMessageBundle.message("adb.dev.batterySim.desc")
+            ) { onSimulateDeviceState?.invoke() },
+            DebugEntry(
+                MyMessageBundle.message("adb.dev.activitySnapshot"),
+                MyMessageBundle.message("adb.dev.activitySnapshot.desc")
+            ) { onShowActivitySnapshot?.invoke() }
         ))
     }
 
+    /** One debug action: a button with its one-line description shown to the right. */
+    private class DebugEntry(val label: String, val description: String, val action: () -> Unit)
+
     /**
-     * Bottom hint row: "More controls: Running Devices" where Running Devices is a clickable link
-     * that opens the Running Devices tool window.
+     * Hint row shown at the bottom-right of the quick commands section: "More controls: Running
+     * Devices" where Running Devices is a clickable link that opens the Running Devices tool window.
      */
     private fun createFooterHint(): JPanel {
         val hintLabel = JBLabel(MyMessageBundle.message("adb.dev.footerHintPrefix").trim()).apply {
@@ -70,22 +107,15 @@ class DevicePanel : JBPanel<JBPanel<*>>(BorderLayout()), DeviceView {
         }.apply {
             font = JBUI.Fonts.smallFont()
         }
-        val row = JPanel(FlowLayout(FlowLayout.CENTER, JBUI.scale(PanelStyle.CONTROL_GAP), 0)).apply {
+        return JPanel(FlowLayout(FlowLayout.RIGHT, JBUI.scale(PanelStyle.CONTROL_GAP), 0)).apply {
             isOpaque = false
             add(hintLabel)
             add(link)
         }
-        val wrapper = JPanel(BorderLayout()).apply {
-            isOpaque = false
-            border = JBUI.Borders.empty(PanelStyle.SECTION_PADDING, PanelStyle.SECTION_PADDING, PanelStyle.SECTION_PADDING, PanelStyle.SECTION_PADDING)
-            add(row, BorderLayout.CENTER)
-        }
-        return wrapper
     }
 
     override fun setQuickCommandStatus(message: String, tooltip: String?) {
-        statusTitle.text = message
-        statusTitle.toolTipText = htmlTooltip(tooltip)
+        // Quick-command status line is intentionally not shown; status feedback stays in the presenter.
     }
 
     override fun setSwitchState(switch: DeviceSwitch, enabled: Boolean) {
@@ -116,6 +146,17 @@ class DevicePanel : JBPanel<JBPanel<*>>(BorderLayout()), DeviceView {
         SystemInfoDialog(items).show()
     }
 
+    override fun showTextResultDialog(title: String, summary: String, output: String) {
+        CommandResultDialog(null, title, summary, output).show()
+    }
+
+    override fun confirm(title: String, message: String): Boolean =
+        Messages.showYesNoDialog(project, message, title, Messages.getQuestionIcon()) == Messages.YES
+
+    override fun setDebugStatus(message: String, tooltip: String?) {
+        // The debug section reports outcomes through result dialogs; no inline status line is shown.
+    }
+
     private fun addSwitchSection(title: String, row: Int) {
         val section = JBPanel<JBPanel<*>>(GridBagLayout())
         section.border = PanelStyle.sectionBorder(title)
@@ -125,21 +166,27 @@ class DevicePanel : JBPanel<JBPanel<*>>(BorderLayout()), DeviceView {
         val rows = listOf(
             DeviceSwitch.WIFI to MyMessageBundle.message("adb.dev.switch.wifi"),
             DeviceSwitch.MOBILE_DATA to MyMessageBundle.message("adb.dev.switch.mobileData"),
-            DeviceSwitch.LAYOUT_BOUNDS to MyMessageBundle.message("adb.dev.switch.layoutBounds"),
             DeviceSwitch.AIRPLANE_MODE to MyMessageBundle.message("adb.dev.switch.airplane"),
             DeviceSwitch.BLUETOOTH to MyMessageBundle.message("adb.dev.switch.bluetooth"),
             DeviceSwitch.PRIVATE_DNS to MyMessageBundle.message("adb.dev.switch.privateDns"),
+            DeviceSwitch.SHOW_TOUCHES to MyMessageBundle.message("adb.dev.switch.showTouches"),
+            DeviceSwitch.POINTER_LOCATION to MyMessageBundle.message("adb.dev.switch.pointerLocation"),
+            DeviceSwitch.FORCE_RTL to MyMessageBundle.message("adb.dev.switch.forceRtl"),
+            DeviceSwitch.STAY_AWAKE to MyMessageBundle.message("adb.dev.switch.stayAwake"),
         )
         for ((index, entry) in rows.withIndex()) {
             val (switch, labelText) = entry
             val label = JBLabel(labelText)
-            content.add(label, rowConstraints(index, weightx = 1.0, gridx = 0))
+            content.add(label, rowConstraints(index, weightx = 1.0, gridx = 0, insetsBottom = PanelStyle.ROW_GAP))
             val button = OnOffButton().apply {
                 onText = MyMessageBundle.message("adb.dev.switch.on")
                 offText = MyMessageBundle.message("adb.dev.switch.off")
                 addItemListener { event ->
                     if (updatingSwitch) return@addItemListener
-                    onSwitchChanged?.invoke(switch, event.stateChange == java.awt.event.ItemEvent.SELECTED)
+                    val requested = event.stateChange == ItemEvent.SELECTED
+                    if (event.stateChange == ItemEvent.SELECTED || event.stateChange == ItemEvent.DESELECTED) {
+                        onSwitchChanged?.invoke(switch, requested)
+                    }
                 }
             }
             switches[switch] = button
@@ -159,9 +206,39 @@ class DevicePanel : JBPanel<JBPanel<*>>(BorderLayout()), DeviceView {
             insets = JBUI.insets(
                 PanelStyle.SECTION_PADDING,
                 PanelStyle.SECTION_PADDING,
-                PanelStyle.SECTION_PADDING,
+                0,
                 PanelStyle.SECTION_PADDING
             )
+        })
+        // Reboot and shutdown sit side by side, laid out left-to-right with a strut between them.
+        // BoxLayout (unlike FlowLayout) adds no leading gap, so the first button starts at the
+        // section's left content edge, level with the switch labels above.
+        val actionRow = JBPanel<JBPanel<*>>(null).apply {
+            layout = BoxLayout(this, BoxLayout.X_AXIS)
+            isOpaque = false
+            border = JBUI.Borders.emptyTop(PanelStyle.SECTION_PADDING)
+        }
+        val reboot = PrimaryButton(
+            MyMessageBundle.message("adb.dev.reboot"),
+            com.intellij.openapi.util.IconLoader.getIcon("/icons/reboot.svg", javaClass)
+        ).apply {
+            addActionListener { onReboot?.invoke() }
+        }
+        val shutdown = PrimaryButton(
+            MyMessageBundle.message("adb.dev.shutdown"),
+            com.intellij.openapi.util.IconLoader.getIcon("/icons/shutdown.svg", javaClass)
+        ).apply {
+            addActionListener { onShutdown?.invoke() }
+        }
+        actionRow.add(reboot)
+        actionRow.add(Box.createHorizontalStrut(PanelStyle.BUTTON_GAP))
+        actionRow.add(shutdown)
+        section.add(actionRow, GridBagConstraints().apply {
+            gridx = 0
+            gridy = 1
+            fill = GridBagConstraints.HORIZONTAL
+            weightx = 1.0
+            weighty = 0.0
         })
         sectionsPanel.add(section, sectionConstraints(row))
     }
@@ -185,32 +262,42 @@ class DevicePanel : JBPanel<JBPanel<*>>(BorderLayout()), DeviceView {
         onPrivateDnsHostnameChanged?.invoke(privateDnsField.text)
     }
 
-    private fun addQuickSection(title: String, row: Int, buttons: List<Pair<String, () -> Unit>>) {
+    /**
+     * D-pad cluster (up / left / ok / right / down) shown at the top of the device operations section.
+     * Each button sends its Android KeyEvent code through [onKeyPressed].
+     */
+    private fun createDpadPanel(): JPanel {
+        val panel = JBPanel<JBPanel<*>>(GridBagLayout())
+        addDpadKey(panel, "\u25B2", KeyCodes.DPAD_UP, 1, 0)
+        addDpadKey(panel, "\u25C0", KeyCodes.DPAD_LEFT, 0, 1)
+        addDpadKey(panel, MyMessageBundle.message("adb.key.ok"), KeyCodes.DPAD_CENTER, 1, 1)
+        addDpadKey(panel, "\u25B6", KeyCodes.DPAD_RIGHT, 2, 1)
+        addDpadKey(panel, "\u25BC", KeyCodes.DPAD_DOWN, 1, 2)
+        return panel
+    }
+
+    private fun addDpadKey(panel: JPanel, label: String, keyCode: Int, x: Int, y: Int) {
+        val btn = AccentButton(label)
+        btn.preferredSize = Dimension(JBUI.scale(72), JBUI.scale(32))
+        btn.maximumSize = Dimension(JBUI.scale(72), JBUI.scale(32))
+        btn.addActionListener { onKeyPressed?.invoke(keyCode) }
+        panel.add(btn, GridBagConstraints().apply {
+            gridx = x
+            gridy = y
+            fill = GridBagConstraints.NONE
+            weightx = 0.0
+            insets = JBUI.insets(PanelStyle.CONTROL_GAP, PanelStyle.CONTROL_GAP, PanelStyle.CONTROL_GAP, PanelStyle.CONTROL_GAP)
+        })
+    }
+
+    private fun addQuickSection(
+        title: String,
+        row: Int,
+        footer: JPanel?,
+    ) {
         val section = JBPanel<JBPanel<*>>(GridBagLayout())
         section.border = PanelStyle.sectionBorder(title)
-        val buttonsPanel = JBPanel<JBPanel<*>>(GridBagLayout())
-        val columns = 3
-        val buttonWidth = quickButtonWidth(buttons)
-        for (spacerCol in 0..(columns * 2) step 2) {
-            val spacer = JPanel()
-            spacer.preferredSize = Dimension(0, 0)
-            spacer.minimumSize = Dimension(0, 0)
-            buttonsPanel.add(spacer, GridBagConstraints().apply {
-                gridx = spacerCol; gridy = 0
-                fill = GridBagConstraints.NONE
-                weightx = 1.0
-            })
-        }
-        for ((i, pair) in buttons.withIndex()) {
-            addFixedButton(buttonsPanel, pair.first, buttonWidth, 1 + (i % columns) * 2, i / columns) { pair.second() }
-        }
-        val status = java.awt.FlowLayout(0, 0, 0)
-        val statusPanel = JPanel(status).apply {
-            isOpaque = false
-            add(statusTitle)
-            statusTitle.font = JBUI.Fonts.smallFont()
-        }
-        section.add(buttonsPanel, GridBagConstraints().apply {
+        section.add(createDpadPanel(), GridBagConstraints().apply {
             gridx = 0
             gridy = 0
             fill = GridBagConstraints.HORIZONTAL
@@ -219,20 +306,82 @@ class DevicePanel : JBPanel<JBPanel<*>>(BorderLayout()), DeviceView {
             insets = JBUI.insets(
                 PanelStyle.SECTION_PADDING,
                 PanelStyle.SECTION_PADDING,
-                0,
+                PanelStyle.ROW_GAP,
                 PanelStyle.SECTION_PADDING
             )
         })
-        section.add(statusPanel, GridBagConstraints().apply {
+        if (footer != null) {
+            section.add(footer, GridBagConstraints().apply {
+                gridx = 0
+                gridy = 1
+                fill = GridBagConstraints.HORIZONTAL
+                weightx = 1.0
+                anchor = GridBagConstraints.EAST
+                insets = JBUI.insets(
+                    PanelStyle.ROW_GAP,
+                    PanelStyle.SECTION_PADDING,
+                    PanelStyle.SECTION_PADDING,
+                    PanelStyle.SECTION_PADDING
+                )
+            })
+        }
+        sectionsPanel.add(section, sectionConstraints(row))
+    }
+
+    /**
+     * Debug section: one action per row, each row holding a fixed-width button on the left
+     * and a wrapped, HTML-rendered description on the right; the status label stays at the bottom.
+     */
+    private fun addDebugSection(title: String, row: Int, entries: List<DebugEntry>) {
+        val section = JBPanel<JBPanel<*>>(GridBagLayout())
+        section.border = PanelStyle.sectionBorder(title)
+        val buttonWidth = quickButtonWidth(entries.map { it.label to {} })
+        val rowsPanel = JBPanel<JBPanel<*>>(GridBagLayout())
+        for ((index, entry) in entries.withIndex()) {
+            val button = AccentButton(entry.label)
+            button.preferredSize = Dimension(buttonWidth, JBUI.scale(32))
+            button.minimumSize = Dimension(buttonWidth, JBUI.scale(32))
+            button.addActionListener { entry.action() }
+            rowsPanel.add(button, GridBagConstraints().apply {
+                gridx = 0
+                gridy = index
+                fill = GridBagConstraints.NONE
+                anchor = GridBagConstraints.NORTHWEST
+                weightx = 0.0
+                insets = JBUI.insets(0, 0, PanelStyle.ROW_GAP + PanelStyle.ROW_GAP, 0)
+            })
+            val description = JBLabel("<html>${escapeMarkup(entry.description)}</html>").apply {
+                font = JBUI.Fonts.smallFont()
+                foreground = JBUI.CurrentTheme.ContextHelp.FOREGROUND
+            }
+            rowsPanel.add(description, GridBagConstraints().apply {
+                gridx = 1
+                gridy = index
+                fill = GridBagConstraints.HORIZONTAL
+                anchor = GridBagConstraints.WEST
+                weightx = 1.0
+                insets = JBUI.insets(0, JBUI.scale(8), PanelStyle.ROW_GAP + PanelStyle.ROW_GAP, 0)
+            })
+        }
+        section.add(rowsPanel, GridBagConstraints().apply {
             gridx = 0
-            gridy = 1
+            gridy = 0
             fill = GridBagConstraints.HORIZONTAL
             weightx = 1.0
-            anchor = GridBagConstraints.WEST
-            insets = JBUI.insets(0, PanelStyle.SECTION_PADDING, PanelStyle.SECTION_PADDING, PanelStyle.SECTION_PADDING)
+            weighty = 0.0
+            insets = JBUI.insets(
+                PanelStyle.SECTION_PADDING,
+                PanelStyle.SECTION_PADDING,
+                PanelStyle.SECTION_PADDING,
+                PanelStyle.SECTION_PADDING
+            )
         })
         sectionsPanel.add(section, sectionConstraints(row))
     }
+
+    /** Escapes markup characters so plain descriptions stay literal inside an HTML label. */
+    private fun escapeMarkup(text: String): String =
+        text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
     private fun rowConstraints(
         row: Int,
@@ -274,9 +423,15 @@ class DevicePanel : JBPanel<JBPanel<*>>(BorderLayout()), DeviceView {
     }
 
     private fun addFixedButton(
-        section: JPanel, label: String, width: Int, col: Int, row: Int, action: () -> Unit
+        section: JPanel,
+        label: String,
+        width: Int,
+        col: Int,
+        row: Int,
+        action: () -> Unit
     ) {
         val btn = AccentButton(label)
+        btn.horizontalAlignment = SwingConstants.CENTER
         btn.preferredSize = Dimension(width, JBUI.scale(32))
         btn.addActionListener { action() }
         section.add(btn, GridBagConstraints().apply {

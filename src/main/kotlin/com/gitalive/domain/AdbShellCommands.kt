@@ -38,25 +38,15 @@ object AdbShellCommands {
     /** Global setting mirroring the mobile data enabled state. */
     const val READ_MOBILE_DATA = "settings get global mobile_data"
 
-    /** System property backing the "Show layout bounds" developer option. */
-    const val LAYOUT_BOUNDS_PROPERTY = "debug.layout"
-
     /** Binder transaction code IBinder.SYSPROPS_TRANSACTION, used by SystemPropPoker to reload properties. */
     const val SYSPROPS_TRANSACTION_CODE = "1599295570"
-
-    /** Reads the layout bounds property; empty or "0"/"false" means disabled. */
-    const val READ_LAYOUT_BOUNDS = "getprop $LAYOUT_BOUNDS_PROPERTY"
-
-    /** Writes the layout bounds property and pokes binder services so running windows reload it. */
-    fun setLayoutBounds(enabled: Boolean): String =
-        "setprop $LAYOUT_BOUNDS_PROPERTY ${if (enabled) "true" else "false"}; " +
-            "service call activity $SYSPROPS_TRANSACTION_CODE"
 
     const val READ_AIRPLANE_MODE = "cmd connectivity airplane-mode"
     const val AIRPLANE_ON = "cmd connectivity airplane-mode enable"
     const val AIRPLANE_OFF = "cmd connectivity airplane-mode disable"
 
-    const val READ_BLUETOOTH = "cmd bluetooth_manager status"
+    /** Settings.Global flag mirrored from the Bluetooth adapter state; `cmd bluetooth_manager status` is not available on all releases. */
+    const val READ_BLUETOOTH = "settings get global bluetooth_on"
     const val BLUETOOTH_ON = "cmd bluetooth_manager enable"
     const val BLUETOOTH_OFF = "cmd bluetooth_manager disable"
 
@@ -77,4 +67,40 @@ object AdbShellCommands {
 
     fun setPrivateDnsSpecifier(hostname: String): String =
         "settings put global $PRIVATE_DNS_SPECIFIER_KEY $hostname"
+
+    /** Settings.System "Show taps" developer option (Settings.System.SHOW_TOUCHES). */
+    const val SHOW_TOUCHES_SYSTEM_KEY = "show_touches"
+    const val READ_SHOW_TOUCHES = "settings get system $SHOW_TOUCHES_SYSTEM_KEY"
+    fun setShowTouches(enabled: Boolean): String =
+        "settings put system $SHOW_TOUCHES_SYSTEM_KEY ${if (enabled) "1" else "0"}"
+
+    /** Settings.System "Pointer location" developer option (Settings.System.POINTER_LOCATION). */
+    const val POINTER_LOCATION_SYSTEM_KEY = "pointer_location"
+    const val READ_POINTER_LOCATION = "settings get system $POINTER_LOCATION_SYSTEM_KEY"
+    fun setPointerLocation(enabled: Boolean): String =
+        "settings put system $POINTER_LOCATION_SYSTEM_KEY ${if (enabled) "1" else "0"}"
+
+    /**
+     * Settings.Global "Force RTL layout direction" (Settings.Global.DEVELOPMENT_FORCE_RTL).
+     * Settings.RtlLayoutPreferenceController writes both the global setting and the system property,
+     * then refreshes locales; the property is what TextUtils.getLayoutDirectionFromLocale reads.
+     */
+    const val FORCE_RTL_GLOBAL_KEY = "debug.force_rtl"
+    const val FORCE_RTL_PROPERTY = "debug.force_rtl"
+    const val READ_FORCE_RTL = "settings get global $FORCE_RTL_GLOBAL_KEY"
+    fun setForceRtl(enabled: Boolean): String =
+        "settings put global $FORCE_RTL_GLOBAL_KEY ${if (enabled) "1" else "0"}; " +
+            "setprop $FORCE_RTL_PROPERTY ${if (enabled) "true" else "false"}; " +
+            "service call activity $SYSPROPS_TRANSACTION_CODE"
+
+    /**
+     * Settings.Global "Stay awake" (Settings.Global.STAY_ON_WHILE_PLUGGED_IN).
+     * Value is an OR mask of BatteryManager.BATTERY_PLUGGED_*: AC=1, USB=2, WIRELESS=4, DOCK=8;
+     * the Settings switch writes all bits (15) when enabled and 0 when disabled.
+     */
+    const val STAY_AWAKE_GLOBAL_KEY = "stay_on_while_plugged_in"
+    const val STAY_AWAKE_ALL = 15
+    const val READ_STAY_AWAKE = "settings get global $STAY_AWAKE_GLOBAL_KEY"
+    fun setStayAwake(enabled: Boolean): String =
+        "settings put global $STAY_AWAKE_GLOBAL_KEY ${if (enabled) STAY_AWAKE_ALL else 0}"
 }

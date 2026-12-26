@@ -9,18 +9,17 @@ class DeviceControlDomainTest {
 
     @Test
     fun deviceSwitchCodecParsesStates() {
-        assertTrue(DeviceSwitchCodec.parseLayoutBounds("true\n"))
-        assertTrue(DeviceSwitchCodec.parseLayoutBounds("1"))
-        assertFalse(DeviceSwitchCodec.parseLayoutBounds(""))
-        assertFalse(DeviceSwitchCodec.parseLayoutBounds("false"))
+        assertTrue(DeviceSwitchCodec.parseSystemPropertyFlag("true\n"))
+        assertTrue(DeviceSwitchCodec.parseSystemPropertyFlag("1"))
+        assertFalse(DeviceSwitchCodec.parseSystemPropertyFlag(""))
+        assertFalse(DeviceSwitchCodec.parseSystemPropertyFlag("false"))
 
         assertTrue(DeviceSwitchCodec.parseAirplaneMode("enabled"))
         assertTrue(DeviceSwitchCodec.parseAirplaneMode("Airplane mode is ON"))
         assertFalse(DeviceSwitchCodec.parseAirplaneMode("disabled"))
 
-        assertTrue(DeviceSwitchCodec.parseBluetooth("Bluetooth is enabled"))
-        assertFalse(DeviceSwitchCodec.parseBluetooth("Bluetooth is disabled"))
-        assertFalse(DeviceSwitchCodec.parseBluetooth(""))
+        assertTrue(DeviceSwitchCodec.parseSettingsFlag("1"))
+        assertFalse(DeviceSwitchCodec.parseSettingsFlag("0"))
 
         assertTrue(DeviceSwitchCodec.parseSettingsFlag("1"))
         assertFalse(DeviceSwitchCodec.parseSettingsFlag("0"))
@@ -32,6 +31,44 @@ class DeviceControlDomainTest {
         assertEquals("opportunistic", DeviceSwitchCodec.parsePrivateDnsMode("opportunistic"))
         assertEquals("", DeviceSwitchCodec.parsePrivateDnsSpecifier("null"))
         assertEquals("dns.example.com", DeviceSwitchCodec.parsePrivateDnsSpecifier(" dns.example.com "))
+    }
+
+    @Test
+    fun developerOptionSettingsParse() {
+        assertTrue(DeviceSwitchCodec.parseSystemFlag("1"))
+        assertFalse(DeviceSwitchCodec.parseSystemFlag("0"))
+        assertTrue(DeviceSwitchCodec.parseSystemFlag("true"))
+        assertEquals(true, DeviceSwitchCodec.parseForceRtlGlobal("1"))
+        assertEquals(false, DeviceSwitchCodec.parseForceRtlGlobal("0"))
+        assertEquals(null, DeviceSwitchCodec.parseForceRtlGlobal("null"))
+        assertTrue(DeviceSwitchCodec.parseForceRtlProperty("true"))
+        assertFalse(DeviceSwitchCodec.parseForceRtlProperty(""))
+        assertTrue(DeviceSwitchCodec.parseStayAwake("15"))
+        assertTrue(DeviceSwitchCodec.parseStayAwake("3"))
+        assertFalse(DeviceSwitchCodec.parseStayAwake("0"))
+        assertFalse(DeviceSwitchCodec.parseStayAwake("null"))
+        assertFalse(DeviceSwitchCodec.parseStayAwake(""))
+    }
+
+    @Test
+    fun developerOptionCommandsUseSettingsAndProperty() {
+        assertEquals("settings put system show_touches 1", AdbShellCommands.setShowTouches(true))
+        assertEquals("settings put system show_touches 0", AdbShellCommands.setShowTouches(false))
+        assertEquals("settings put system pointer_location 1", AdbShellCommands.setPointerLocation(true))
+        assertEquals(
+            "settings put global debug.force_rtl 1; setprop debug.force_rtl true; service call activity 1599295570",
+            AdbShellCommands.setForceRtl(true)
+        )
+        assertEquals(
+            "settings put global debug.force_rtl 0; setprop debug.force_rtl false; service call activity 1599295570",
+            AdbShellCommands.setForceRtl(false)
+        )
+        assertEquals("settings put global stay_on_while_plugged_in 15", AdbShellCommands.setStayAwake(true))
+        assertEquals("settings put global stay_on_while_plugged_in 0", AdbShellCommands.setStayAwake(false))
+        assertEquals("settings get system show_touches", AdbShellCommands.READ_SHOW_TOUCHES)
+        assertEquals("settings get system pointer_location", AdbShellCommands.READ_POINTER_LOCATION)
+        assertEquals("settings get global debug.force_rtl", AdbShellCommands.READ_FORCE_RTL)
+        assertEquals("settings get global stay_on_while_plugged_in", AdbShellCommands.READ_STAY_AWAKE)
     }
 
     @Test

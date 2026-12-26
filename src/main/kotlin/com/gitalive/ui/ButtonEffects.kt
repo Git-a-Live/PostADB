@@ -19,6 +19,8 @@ import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import javax.swing.JButton
 import javax.swing.border.EmptyBorder
+import javax.swing.Icon
+import javax.swing.SwingConstants
 
 // AccentButton colors (Cancel-style: dark bg, gray border)
 private val ACCENT_BG = JBColor(Color(0x3C3F41), Color(0x3C3F41))
@@ -137,7 +139,7 @@ class AccentButton(text: String) : JButton(text) {
  * Blue filled button with blue border, bold text.
  * Used adjacent to input fields. Matches ComboBox height exactly.
  */
-class PrimaryButton(text: String) : JButton(text) {
+open class PrimaryButton(text: String, icon: Icon? = null) : JButton(text, icon) {
     init {
         foreground = PRIMARY_TEXT
         font = font.deriveFont(Font.BOLD)
@@ -146,6 +148,9 @@ class PrimaryButton(text: String) : JButton(text) {
         isBorderPainted = false
         cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
         background = PRIMARY_BG
+        verticalTextPosition = SwingConstants.CENTER
+        horizontalTextPosition = SwingConstants.RIGHT
+        iconTextGap = JBUI.scale(6)
         installOverflowTooltip()
         addMouseListener(object : MouseAdapter() {
             override fun mousePressed(e: MouseEvent) { background = PRIMARY_PRESSED; repaint() }
@@ -177,13 +182,21 @@ class PrimaryButton(text: String) : JButton(text) {
         border = EmptyBorder(inset, JBUI.scale(10), inset, JBUI.scale(10))
     }
 
-    private fun buttonWidth(): Int = getFontMetrics(font).stringWidth(text) + JBUI.scale(24)
+    /** For a button with an icon this returns the icon plus gap; otherwise it falls back to the label width. */
+    private fun buttonWidth(): Int {
+        val ic = icon
+        val labelWidth = getFontMetrics(font).stringWidth(text)
+        if (ic == null) return labelWidth + JBUI.scale(24)
+        return ic.iconWidth + iconTextGap + labelWidth + JBUI.scale(24)
+    }
 
     override fun getPreferredSize(): Dimension = Dimension(buttonWidth(), controlHeight())
 
     override fun getMinimumSize(): Dimension = Dimension(buttonWidth(), controlHeight())
 
-    override fun getMaximumSize(): Dimension = Dimension(Int.MAX_VALUE, controlHeight())
+    // Keep the intrinsic width: layouts such as BoxLayout stretch children up to their maximum
+    // width, which would make content-sized buttons such as 重启/关机 span the whole row.
+    override fun getMaximumSize(): Dimension = Dimension(buttonWidth(), controlHeight())
 
     override fun paintComponent(g: Graphics) {
         val inset = outlineInset()
@@ -194,6 +207,31 @@ class PrimaryButton(text: String) : JButton(text) {
         g2.color = PRIMARY_BORDER
         g2.drawRoundRect(inset, inset, width - 1 - inset * 2, height - 1 - inset * 2, RADIUS, RADIUS)
         g2.dispose()
-        super.paintComponent(g)
+        if (icon == null) {
+            super.paintComponent(g)
+            return
+        }
+        // Paint icon + label centred by their combined visual box; BasicButtonUI anchors the label on
+        // the font baseline, which sits low for CJK glyphs such as 重启/关机.
+        paintContentCentered(g)
+    }
+
+    private fun paintContentCentered(g: Graphics) {
+        val ic = icon ?: return
+        val fm = getFontMetrics(font)
+        val label = text.orEmpty()
+        val labelWidth = fm.stringWidth(label)
+        val iconWidth = ic.iconWidth
+        val totalWidth = iconWidth + iconTextGap + labelWidth
+        val contentLeft = outlineInset() + (width - outlineInset() * 2 - totalWidth) / 2
+        ic.paintIcon(this, g, contentLeft, (height - ic.iconHeight) / 2)
+        val g2 = g.create() as Graphics2D
+        g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
+        g2.color = foreground
+        g2.font = font
+        val textX = contentLeft + iconWidth + iconTextGap
+        val textY = (height - fm.height) / 2 + fm.ascent
+        g2.drawString(label, textX, textY)
+        g2.dispose()
     }
 }

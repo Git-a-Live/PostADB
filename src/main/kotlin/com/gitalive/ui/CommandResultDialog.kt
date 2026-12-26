@@ -4,6 +4,7 @@ import com.gitalive.MyMessageBundle
 import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.DialogWrapper
+import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.util.ui.JBUI
 import java.awt.BorderLayout
@@ -19,7 +20,7 @@ import javax.swing.JTextArea
  * Displays the summary and full output of an ADB command in a scrollable dialog.
  */
 class CommandResultDialog(
-    project: Project,
+    project: Project?,
     titleText: String,
     private val summary: String,
     private val output: String,
@@ -32,17 +33,13 @@ class CommandResultDialog(
 
     override fun createCenterPanel(): JComponent {
         val panel = JPanel(BorderLayout(0, JBUI.scale(PanelStyle.ROW_GAP)))
-        val summaryArea = JTextArea(summary).apply {
-            isEditable = false
-            isFocusable = false
-            lineWrap = true
-            wrapStyleWord = true
+        // JBLabel reports the wrapped text's natural preferred size, so the dialog opens at a
+        // readable width; a wrapping JTextArea has a 1px preferred width and squeezes the dialog.
+        val summaryLabel = JBLabel(htmlText(summary)).apply {
             font = JBUI.Fonts.label()
-            border = JBUI.Borders.empty()
-            margin = JBUI.emptyInsets()
-            background = panel.background
+            foreground = JBUI.CurrentTheme.ContextHelp.FOREGROUND
         }
-        panel.add(summaryArea, BorderLayout.NORTH)
+        panel.add(summaryLabel, BorderLayout.NORTH)
 
         val showOutput = output.isNotBlank() && output.trim() != summary.trim()
         if (showOutput) {
@@ -72,4 +69,11 @@ class CommandResultDialog(
     }
 
     override fun createActions(): Array<Action> = arrayOf(okAction)
+
+    /** Escapes markup characters so plain summary text stays literal inside an HTML label. */
+    private fun htmlText(text: String): String =
+        "<html>" + text
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;") + "</html>"
 }

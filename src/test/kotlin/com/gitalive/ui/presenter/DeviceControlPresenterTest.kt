@@ -34,44 +34,80 @@ class DeviceControlPresenterTest {
         adb.responses["settings get global wifi_on"] = "1"
         adb.responses["settings get global mobile_data"] = "0"
         adb.responses["cmd connectivity airplane-mode"] = "Airplane mode is ON"
-        adb.responses["cmd bluetooth_manager status"] = "Bluetooth is enabled"
+        adb.responses["settings get global bluetooth_on"] = "1"
         adb.responses["settings get global private_dns_specifier"] = "dns.example.com"
         adb.debugLayout = true
         adb.privateDnsMode = "hostname"
+        adb.showTouches = true
+        adb.pointerLocation = true
+        adb.forceRtl = true
+        adb.stayAwakeMask = 15
 
         val p = presenter(view, adb)
         p.attach()
 
         assertEquals(true, view.switchStates[DeviceSwitch.WIFI])
         assertEquals(false, view.switchStates[DeviceSwitch.MOBILE_DATA])
-        assertEquals(true, view.switchStates[DeviceSwitch.LAYOUT_BOUNDS])
         assertEquals(true, view.switchStates[DeviceSwitch.AIRPLANE_MODE])
         assertEquals(true, view.switchStates[DeviceSwitch.BLUETOOTH])
         assertEquals(true, view.switchStates[DeviceSwitch.PRIVATE_DNS])
         assertTrue(view.privateDnsVisible)
         assertEquals("dns.example.com", view.privateDnsHostname)
+        assertEquals(true, view.switchStates[DeviceSwitch.SHOW_TOUCHES])
+        assertEquals(true, view.switchStates[DeviceSwitch.POINTER_LOCATION])
+        assertEquals(true, view.switchStates[DeviceSwitch.FORCE_RTL])
+        assertEquals(true, view.switchStates[DeviceSwitch.STAY_AWAKE])
         p.detach()
     }
 
     @Test
-    fun togglingLayoutBoundsSendsSetpropAndPokeThenRefreshes() {
+    fun togglingDeveloperOptionSwitchesSendsSettingsCommands() {
         val view = RecordingDeviceView()
         val adb = ScriptedAdb()
-        adb.debugLayout = true
         val p = presenter(view, adb)
         p.attach()
         adb.calls.clear()
 
-        adb.debugLayout = true
-        view.onSwitchChanged?.invoke(DeviceSwitch.LAYOUT_BOUNDS, false)
+        view.onSwitchChanged?.invoke(DeviceSwitch.SHOW_TOUCHES, true)
+        assertTrue(adb.calls.contains("settings put system show_touches 1"))
+        assertEquals(true, view.switchStates[DeviceSwitch.SHOW_TOUCHES])
 
-        assertEquals(
-            "setprop debug.layout false; service call activity 1599295570",
-            adb.calls.first()
-        )
-        assertTrue(adb.calls.contains("getprop debug.layout"))
-        assertEquals(false, view.switchStates[DeviceSwitch.LAYOUT_BOUNDS])
-        assertEquals(false, view.switchBusy[DeviceSwitch.LAYOUT_BOUNDS])
+        view.onSwitchChanged?.invoke(DeviceSwitch.POINTER_LOCATION, true)
+        assertTrue(adb.calls.contains("settings put system pointer_location 1"))
+        assertEquals(true, view.switchStates[DeviceSwitch.POINTER_LOCATION])
+
+        adb.calls.clear()
+        view.onSwitchChanged?.invoke(DeviceSwitch.FORCE_RTL, true)
+        assertTrue(adb.calls.contains(
+            "settings put global debug.force_rtl 1; setprop debug.force_rtl true; service call activity 1599295570"
+        ))
+        assertEquals(true, view.switchStates[DeviceSwitch.FORCE_RTL])
+
+        adb.calls.clear()
+        view.onSwitchChanged?.invoke(DeviceSwitch.STAY_AWAKE, true)
+        assertTrue(adb.calls.contains("settings put global stay_on_while_plugged_in 15"))
+        assertEquals(true, view.switchStates[DeviceSwitch.STAY_AWAKE])
+
+        adb.calls.clear()
+        view.onSwitchChanged?.invoke(DeviceSwitch.STAY_AWAKE, false)
+        assertTrue(adb.calls.contains("settings put global stay_on_while_plugged_in 0"))
+        assertEquals(false, view.switchStates[DeviceSwitch.STAY_AWAKE])
+        p.detach()
+    }
+
+    @Test
+    fun dpadKeyPressSendsKeyCodeToAdb() {
+        val view = RecordingDeviceView()
+        val adb = ScriptedAdb()
+        val p = presenter(view, adb)
+        p.attach()
+        adb.calls.clear()
+
+        view.onKeyPressed?.invoke(19)
+        view.onKeyPressed?.invoke(23)
+        view.onKeyPressed?.invoke(20)
+
+        assertEquals(listOf("key:19", "key:23", "key:20"), adb.calls)
         p.detach()
     }
 
@@ -88,6 +124,95 @@ class DeviceControlPresenterTest {
 
         assertTrue(adb.calls.contains("svc wifi enable"))
         assertTrue(adb.calls.contains("svc data disable"))
+        p.detach()
+    }
+
+    @Test
+    fun switchToggleCancelledByConfirmationDoesNotRunCommandAndRevertsState() {
+        val view = RecordingDeviceView()
+        val adb = ScriptedAdb()
+        val p = presenter(view, adb)
+        p.attach()
+        adb.calls.clear()
+        view.confirmResult = false
+
+        view.onSwitchChanged?.invoke(DeviceSwitch.WIFI, true)
+
+        assertEquals(1, view.confirmations.size)
+        assertFalse(adb.calls.contains("svc wifi enable"))
+        assertEquals(false, view.switchStates[DeviceSwitch.WIFI])
+        p.detach()
+    }
+
+    @Test
+    fun rebootRequiresConfirmationBeforeSendingCommand() {
+        val view = RecordingDeviceView()
+        val adb = ScriptedAdb()
+        val p = presenter(view, adb)
+        p.attach()
+        adb.calls.clear()
+
+        view.confirmResult = false
+        view.onReboot?.invoke()
+        assertEquals(1, view.confirmations.size)
+        assertFalse(adb.calls.contains("reboot:serial-1"))
+
+        view.confirmResult = true
+        view.onReboot?.invoke()
+        assertTrue(adb.calls.contains("reboot:serial-1"))
+        p.detach()
+    }
+
+    @Test
+    fun shutdownRequiresConfirmationBeforeSendingCommand() {
+        val view = RecordingDeviceView()
+        val adb = ScriptedAdb()
+        val p = presenter(view, adb)
+        p.attach()
+        adb.calls.clear()
+
+        view.confirmResult = false
+        view.onShutdown?.invoke()
+        assertEquals(1, view.confirmations.size)
+        assertFalse(adb.calls.contains("shutdown:serial-1"))
+
+        view.confirmResult = true
+        view.onShutdown?.invoke()
+        assertTrue(adb.calls.contains("shutdown:serial-1"))
+        p.detach()
+    }
+
+    @Test
+    fun tempRootShowsResultDialogOnSuccess() {
+        val view = RecordingDeviceView()
+        val adb = ScriptedAdb().apply { rawOutput = "restarting adbd as root" }
+        val p = presenter(view, adb)
+        p.attach()
+        adb.calls.clear()
+
+        view.onQuickCommand?.invoke("adb root")
+
+        assertTrue(adb.calls.contains("raw:root"))
+        assertEquals("restarting adbd as root", view.lastTextResult?.second)
+        assertEquals("restarting adbd as root", view.lastTextResult?.third)
+        p.detach()
+    }
+
+    @Test
+    fun tempRootShowsResultDialogOnFailure() {
+        val view = RecordingDeviceView()
+        val adb = ScriptedAdb().apply {
+            rawOutput = "ERROR: adb exited with code 1: adbd cannot run as root in production builds"
+        }
+        val p = presenter(view, adb)
+        p.attach()
+        adb.calls.clear()
+
+        view.onQuickCommand?.invoke("adb root")
+
+        val summary = view.lastTextResult?.second.orEmpty()
+        assertTrue(summary.contains("adbd cannot run as root"))
+        assertTrue(view.lastTextResult?.third.orEmpty().contains("adbd cannot run as root"))
         p.detach()
     }
 
@@ -190,6 +315,10 @@ class DeviceControlPresenterTest {
         val responses = mutableMapOf<String, String>()
 
         var debugLayout = false
+        var showTouches = false
+        var pointerLocation = false
+        var forceRtl = false
+        var stayAwakeMask = 0
 
         override suspend fun executeShell(device: DeviceInfo, command: String): String {
             calls += command
@@ -197,6 +326,26 @@ class DeviceControlPresenterTest {
             if (command.startsWith("setprop debug.layout ")) {
                 debugLayout = command.endsWith("true")
             }
+            if (command.startsWith("settings put system show_touches ")) {
+                showTouches = command.endsWith("1")
+                return ""
+            }
+            if (command == "settings get system show_touches") return if (showTouches) "1" else "0"
+            if (command.startsWith("settings put system pointer_location ")) {
+                pointerLocation = command.endsWith("1")
+                return ""
+            }
+            if (command == "settings get system pointer_location") return if (pointerLocation) "1" else "0"
+            if (command.startsWith("settings put global debug.force_rtl ")) {
+                forceRtl = command.contains("1;")
+                return ""
+            }
+            if (command == "settings get global debug.force_rtl") return if (forceRtl) "1" else "0"
+            if (command.startsWith("settings put global stay_on_while_plugged_in ")) {
+                stayAwakeMask = command.substringAfterLast(' ').toIntOrNull() ?: 0
+                return ""
+            }
+            if (command == "settings get global stay_on_while_plugged_in") return stayAwakeMask.toString()
             if (command.startsWith("settings put global private_dns_mode ")) {
                 privateDnsMode = command.substringAfterLast(' ')
                 return ""
@@ -212,29 +361,55 @@ class DeviceControlPresenterTest {
 
         var privateDnsMode = "off"
 
-        override suspend fun sendKeyEvent(device: DeviceInfo, key: String, displayId: String): String = ""
+        override suspend fun sendKeyEvent(device: DeviceInfo, key: String, displayId: String): String {
+            calls += "key:$key"
+            return ""
+        }
         override suspend fun sendText(device: DeviceInfo, text: String, displayId: String): String = ""
         override suspend fun startIntent(device: DeviceInfo, uri: String, action: String): String = ""
         override suspend fun uninstallApp(device: DeviceInfo, packageName: String): String = ""
-        override suspend fun reboot(device: DeviceInfo): String = ""
+        override suspend fun reboot(device: DeviceInfo): String {
+            calls += "reboot:${device.serial}"
+            return ""
+        }
+
+        override suspend fun shutdown(device: DeviceInfo): String {
+            calls += "shutdown:${device.serial}"
+            return ""
+        }
         override suspend fun installApk(device: DeviceInfo, apkPath: String, args: List<String>): String = ""
         override suspend fun installMultipleApks(device: DeviceInfo, apkPaths: List<String>, args: List<String>): String = ""
         override suspend fun pushFile(device: DeviceInfo, localPath: String, remotePath: String): String = ""
-        override suspend fun runRawAdb(device: DeviceInfo, args: List<String>): String = ""
+        var rawOutput = ""
+        override suspend fun runRawAdb(device: DeviceInfo, args: List<String>): String {
+            calls += "raw:" + args.joinToString(" ")
+            return rawOutput
+        }
     }
 
     private class RecordingDeviceView : DeviceView {
         override var onQuickCommand: ((String) -> Unit)? = null
         override var onReboot: (() -> Unit)? = null
+        override var onShutdown: (() -> Unit)? = null
         override var onSwitchChanged: ((DeviceSwitch, Boolean) -> Unit)? = null
         override var onPrivateDnsHostnameChanged: ((String) -> Unit)? = null
         override var onOpenRunningDevices: (() -> Unit)? = null
         override var onShowDeviceInfo: (() -> Unit)? = null
+        override var onKeyPressed: ((Int) -> Unit)? = null
+        override var onGenerateBugReport: (() -> Unit)? = null
+        override var onArtCompileState: (() -> Unit)? = null
+        override var onSimulateDeviceState: (() -> Unit)? = null
+        override var onShowActivitySnapshot: (() -> Unit)? = null
         val switchStates = mutableMapOf<DeviceSwitch, Boolean>()
         val switchBusy = mutableMapOf<DeviceSwitch, Boolean>()
+        /** Every confirmation prompt recorded as (title, message). */
+        val confirmations = mutableListOf<Pair<String, String>>()
+        var confirmResult = true
         var privateDnsVisible = false
         var privateDnsHostname = ""
         var shownDeviceInfo: List<SystemInfoItem>? = null
+        var lastTextResult: Triple<String, String, String>? = null
+        var lastDebugStatus = ""
         var lastQuickStatus = ""
 
         override fun setQuickCommandStatus(message: String, tooltip: String?) {
@@ -256,6 +431,19 @@ class DeviceControlPresenterTest {
 
         override fun showDeviceInfoDialog(items: List<SystemInfoItem>) {
             shownDeviceInfo = items
+        }
+
+        override fun showTextResultDialog(title: String, summary: String, output: String) {
+            lastTextResult = Triple(title, summary, output)
+        }
+
+        override fun setDebugStatus(message: String, tooltip: String?) {
+            lastDebugStatus = message
+        }
+
+        override fun confirm(title: String, message: String): Boolean {
+            confirmations += title to message
+            return confirmResult
         }
     }
 }

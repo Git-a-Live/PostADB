@@ -6,12 +6,6 @@ package com.gitalive.domain
  */
 object DeviceSwitchCodec {
 
-    /** Returns true when getprop reports "1" or "true". */
-    fun parseLayoutBounds(output: String): Boolean {
-        val value = output.trim().lowercase()
-        return value == "1" || value == "true"
-    }
-
     /**
      * Returns true when `cmd connectivity airplane-mode` reports enabled.
      * Android 16 prints "Airplane mode is ON"; older releases printed "enabled".
@@ -20,17 +14,6 @@ object DeviceSwitchCodec {
         val lower = output.trim().lowercase()
         return lower == "enabled" || lower == "on" || lower.endsWith("is on") ||
             lower.lineSequence().any { it.trim() == "enabled" }
-    }
-
-    /**
-     * Returns true when `cmd bluetooth_manager status` reports enabled.
-     * Android prints "Bluetooth is enabled" or "Bluetooth is disabled".
-     */
-    fun parseBluetooth(output: String): Boolean {
-        val lower = output.trim().lowercase()
-        if (lower == "enabled") return true
-        val line = lower.lineSequence().map { it.trim() }.firstOrNull { it.startsWith("bluetooth is ") }
-        return line != null && line.contains("enabled") && !line.contains("disabled")
     }
 
     /** Settings global flags (`wifi_on`, `mobile_data`) read as "1" when enabled. */
@@ -48,6 +31,36 @@ object DeviceSwitchCodec {
         val value = output.trim()
         return if (value.equals("null", ignoreCase = true)) "" else value
     }
+
+    /**
+     * Settings.System flags for `show_touches` and `pointer_location` read as "1" when enabled.
+     */
+    fun parseSystemFlag(output: String): Boolean = parseSettingsFlag(output)
+
+    /**
+     * Settings.Global `debug.force_rtl` reads as "1" when enabled; if the value is unset the
+     * property is the source of truth, so callers fall back to [parseForceRtlProperty].
+     */
+    fun parseForceRtlGlobal(output: String): Boolean? = when (output.trim().lowercase()) {
+        "1", "true" -> true
+        "0", "false" -> false
+        else -> null
+    }
+
+    /** System property boolean read as "1"/"true" -> enabled. */
+    fun parseSystemPropertyFlag(output: String): Boolean {
+        val value = output.trim().lowercase()
+        return value == "1" || value == "true"
+    }
+
+    /** System property `debug.force_rtl` read as a boolean. */
+    fun parseForceRtlProperty(output: String): Boolean = parseSystemPropertyFlag(output)
+
+    /**
+     * Settings.Global `stay_on_while_plugged_in` is a bit mask; any non-zero value means the
+     * Settings switch is on. Unset ("null")/empty reads as off.
+     */
+    fun parseStayAwake(output: String): Boolean = (output.trim().toIntOrNull() ?: 0) != 0
 
     /** Hostnames accepted by the private DNS specifier: dot-separated labels, optional trailing dot. */
     fun isValidHostname(raw: String): Boolean {

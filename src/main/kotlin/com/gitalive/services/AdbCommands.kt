@@ -21,6 +21,9 @@ interface AdbCommands {
     suspend fun startIntent(device: DeviceInfo, uri: String, action: String = DeeplinkCommandCodec.ACTION_VIEW): String
     suspend fun uninstallApp(device: DeviceInfo, packageName: String): String
     suspend fun reboot(device: DeviceInfo): String
+
+    /** Powers the device off (`adb reboot -p`). */
+    suspend fun shutdown(device: DeviceInfo): String = runRawAdb(device, listOf("reboot", "-p"))
     suspend fun installApk(device: DeviceInfo, apkPath: String, args: List<String> = emptyList()): String
     suspend fun installMultipleApks(device: DeviceInfo, apkPaths: List<String>, args: List<String> = emptyList()): String
     suspend fun pushFile(device: DeviceInfo, localPath: String, remotePath: String): String
@@ -29,4 +32,11 @@ interface AdbCommands {
     /** Raw adb invocation with an explicit timeout; the default delegates to the two-argument form. */
     suspend fun runRawAdb(device: DeviceInfo, args: List<String>, timeoutSeconds: Long): String =
         runRawAdb(device, args)
+
+    /**
+     * Generates a bug report on the host at [localPath] from the device. Long-running; returns
+     * the adb output or an `ERROR: ...` string.
+     */
+    suspend fun bugreport(device: DeviceInfo, localPath: String): String =
+        runRawAdb(device, listOf("bugreport", localPath), 300L)
 }

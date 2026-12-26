@@ -9,6 +9,9 @@ interface DeviceView {
     var onQuickCommand: ((String) -> Unit)?
     var onReboot: (() -> Unit)?
 
+    /** Invoked when the user clicks the "shut down" button. */
+    var onShutdown: (() -> Unit)?
+
     /** Invoked when a device switch is toggled; [enabled] is the requested state. */
     var onSwitchChanged: ((DeviceSwitch, Boolean) -> Unit)?
 
@@ -20,6 +23,21 @@ interface DeviceView {
 
     /** Invoked when the user clicks the "device system info" button. */
     var onShowDeviceInfo: (() -> Unit)?
+
+    /** Invoked when the user clicks the "generate bug report" button. */
+    var onGenerateBugReport: (() -> Unit)?
+
+    /** Invoked when the user clicks the "ART compile state" button. */
+    var onArtCompileState: (() -> Unit)?
+
+    /** Invoked when the user clicks the "battery/network simulation" button. */
+    var onSimulateDeviceState: (() -> Unit)?
+
+    /** Invoked when the user clicks the "activity / focus snapshot" button. */
+    var onShowActivitySnapshot: (() -> Unit)?
+
+    /** Invoked when the user clicks a remote-control key button; [keyCode] is an Android KeyEvent code. */
+    var onKeyPressed: ((Int) -> Unit)?
 
     fun setQuickCommandStatus(message: String, tooltip: String?)
 
@@ -34,14 +52,37 @@ interface DeviceView {
 
     /** Shows the device system information dialog. */
     fun showDeviceInfoDialog(items: List<SystemInfoItem>)
+
+    /** Shows a plain result dialog with title, summary and raw output. */
+    fun showTextResultDialog(title: String, summary: String, output: String)
+
+    /** Updates the status line in the device debug section. */
+    fun setDebugStatus(message: String, tooltip: String?)
+
+    /**
+     * Asks the user to confirm a destructive or state-changing device action.
+     * Runs on the EDT; returns true only when the user explicitly confirms.
+     */
+    fun confirm(title: String, message: String): Boolean
 }
 
 /** Switches rendered in the "Device Control" tab, one per row. */
 enum class DeviceSwitch {
     WIFI,
     MOBILE_DATA,
-    LAYOUT_BOUNDS,
     AIRPLANE_MODE,
     BLUETOOTH,
     PRIVATE_DNS,
+
+    /** Developer option: show taps (Settings.System.SHOW_TOUCHES). */
+    SHOW_TOUCHES,
+
+    /** Developer option: pointer location (Settings.System.POINTER_LOCATION). */
+    POINTER_LOCATION,
+
+    /** Developer option: force RTL layout direction (debug.force_rtl). */
+    FORCE_RTL,
+
+    /** Developer option: stay awake while plugged in (stay_on_while_plugged_in). */
+    STAY_AWAKE,
 }

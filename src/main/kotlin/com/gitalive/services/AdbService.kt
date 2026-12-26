@@ -75,6 +75,8 @@ class AdbService(private val project: Project) : AdbCommands {
         runAdb(device.serial, "uninstall", packageName)
     override suspend fun reboot(device: DeviceInfo): String = runAdb(device.serial, "reboot")
 
+    override suspend fun shutdown(device: DeviceInfo): String = runAdb(device.serial, "reboot", "-p")
+
     override suspend fun installApk(device: DeviceInfo, apkPath: String, args: List<String>): String =
         runAdb(device.serial, AdbProcessRunner.Timeouts.INSTALL_SECONDS, "install", *args.toTypedArray(), apkPath)
 
@@ -92,6 +94,9 @@ class AdbService(private val project: Project) : AdbCommands {
 
     override suspend fun pushFile(device: DeviceInfo, localPath: String, remotePath: String): String =
         runAdb(device.serial, AdbProcessRunner.Timeouts.PUSH_SECONDS, "push", localPath, remotePath)
+
+    override suspend fun bugreport(device: DeviceInfo, localPath: String): String =
+        runAdb(device.serial, AdbProcessRunner.Timeouts.BUGREPORT_SECONDS, "bugreport", localPath)
 
     override suspend fun runRawAdb(device: DeviceInfo, args: List<String>): String =
         runRawAdb(device, args, rawAdbTimeoutSeconds(args))

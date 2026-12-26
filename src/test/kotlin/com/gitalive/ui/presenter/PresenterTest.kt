@@ -1081,10 +1081,16 @@ class PresenterTest {
     private class FakeQuickDeviceView : DeviceView {
         override var onQuickCommand: ((String) -> Unit)? = null
         override var onReboot: (() -> Unit)? = null
+        override var onShutdown: (() -> Unit)? = null
         override var onSwitchChanged: ((com.gitalive.ui.view.DeviceSwitch, Boolean) -> Unit)? = null
         override var onPrivateDnsHostnameChanged: ((String) -> Unit)? = null
         override var onOpenRunningDevices: (() -> Unit)? = null
         override var onShowDeviceInfo: (() -> Unit)? = null
+        override var onKeyPressed: ((Int) -> Unit)? = null
+        override var onGenerateBugReport: (() -> Unit)? = null
+        override var onArtCompileState: (() -> Unit)? = null
+        override var onSimulateDeviceState: (() -> Unit)? = null
+        override var onShowActivitySnapshot: (() -> Unit)? = null
         var lastQuickStatus = ""
         var lastQuickTooltip: String? = null
         val switchStates = mutableMapOf<com.gitalive.ui.view.DeviceSwitch, Boolean>()
@@ -1111,6 +1117,16 @@ class PresenterTest {
         }
 
         override fun showDeviceInfoDialog(items: List<com.gitalive.domain.SystemInfoItem>) {
+        }
+
+        override fun showTextResultDialog(title: String, summary: String, output: String) {
+        }
+
+        override fun setDebugStatus(message: String, tooltip: String?) {
+        }
+
+        override fun confirm(title: String, message: String): Boolean {
+            return true
         }
     }
 

@@ -30,6 +30,9 @@ object AdbProcessRunner {
 
         /** Monkey stress runs inject events over minutes before finishing. */
         const val MONKEY_SECONDS = 600L
+
+        /** Bug reports collect system services and dumps on-device; allow several minutes. */
+        const val BUGREPORT_SECONDS = 300L
     }
 
     private const val KILL_WAIT_TIMEOUT_MS = 2000L

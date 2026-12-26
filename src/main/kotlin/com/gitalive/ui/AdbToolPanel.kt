@@ -193,14 +193,15 @@ class AdbToolPanel(private val project: Project) :
             view
         }
         addTab("adb.tab.device") {
-            val view = DevicePanel()
+            val view = DevicePanel(project)
             val presenter = DevicePresenter(
                 view = view,
                 devices = deviceManager,
                 adb = adbService,
                 scope = scope,
                 ioDispatcher = adbDispatcher,
-                openRunningDevices = { RunningDevicesLauncher.open(project) }
+                openRunningDevices = { RunningDevicesLauncher.open(project) },
+                projectBasePath = project.basePath
             )
             presenters += presenter
             presenter.attach()
