@@ -49,6 +49,7 @@ object AospPermissionCatalog {
         ApplicationManager.getApplication().executeOnPooledThread {
             val permissions = fetchFromOfficialSite().orEmpty()
             if (permissions.isNotEmpty()) {
+                cached = permissions
                 ApplicationManager.getApplication().invokeLater { onReady(permissions) }
             }
         }

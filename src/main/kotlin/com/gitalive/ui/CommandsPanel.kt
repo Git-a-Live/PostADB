@@ -407,8 +407,8 @@ class CommandsPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLa
         tabs.addTab(MyMessageBundle.message(titleKey), createVerticalScroll(wrapper))
     }
 
-    override fun showResultDialog(title: String, summary: String, output: String) {
-        CommandResultDialog(project, title, summary, output).show()
+    override fun showResultDialog(title: String, summary: String, output: String, isError: Boolean) {
+        CommandResultDialog(project, title, summary, output, isError).show()
     }
 
     override fun setContentFields(fields: ContentFields) = contentSection.setFields(fields)
@@ -1053,14 +1053,20 @@ class CommandsPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLa
         })
         return section
     }
-    override fun setInstallStatus(message: String, tooltip: String?) {
+    override fun setInstallStatus(message: String, tooltip: String?, isError: Boolean) {
         installStatusLabel.text = message
         installStatusLabel.toolTipText = htmlTooltip(tooltip)
+        installStatusLabel.foreground = statusForeground(isError)
     }
 
-    override fun setStatus(message: String) {
+    override fun setStatus(message: String, isError: Boolean) {
         statusLabel.text = message
+        statusLabel.foreground = statusForeground(isError)
     }
+
+    /** Error text uses the platform error color; normal text keeps the label's default foreground. */
+    private fun statusForeground(isError: Boolean): java.awt.Color =
+        if (isError) JBUI.CurrentTheme.Label.errorForeground() else JBUI.CurrentTheme.Label.foreground()
 
     override fun setPackages(packages: List<String>) {
         listModel.clear()
@@ -1101,9 +1107,10 @@ class CommandsPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLa
         packageCombo.model = model
     }
 
-    override fun setTransferStatus(message: String, tooltip: String?) {
+    override fun setTransferStatus(message: String, tooltip: String?, isError: Boolean) {
         transferStatusLabel.text = message
         transferStatusLabel.toolTipText = htmlTooltip(tooltip)
+        transferStatusLabel.foreground = statusForeground(isError)
     }
 
     override fun showHistory(records: List<String>) {

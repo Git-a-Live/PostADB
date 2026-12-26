@@ -11,6 +11,7 @@ import com.intellij.openapi.diagnostic.logger
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Custom commands presenter: executes commands in the IDE terminal and
@@ -55,8 +56,14 @@ class CustomCommandsPresenter(
             view.showNotice(MyMessageBundle.message("adb.custom.emptyCommand"))
             return
         }
-        val terminalCommand = CustomCommandLine.toTerminalCommand(command)
-        terminal.executeInNewTab(CustomCommandLine.terminalTitle(remark, command), terminalCommand)
+        launchSafely(
+            "execute custom command",
+            onError = { view.showNotice(MyMessageBundle.message("adb.status.failed", it.message.orEmpty())) },
+        ) {
+            val adbPath = withContext(ioDispatcher) { terminal.resolveAdbPath() }?.takeIf { it.isNotBlank() } ?: "adb"
+            val terminalCommand = CustomCommandLine.toTerminalCommand(command, adbPath)
+            terminal.executeInNewTab(CustomCommandLine.terminalTitle(remark, command), terminalCommand)
+        }
     }
 
     private fun saveCommand(remark: String, rawCommand: String) {

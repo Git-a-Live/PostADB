@@ -1,18 +1,26 @@
 package com.gitalive.ui.presenter
 
+import com.gitalive.MyMessageBundle
+import com.gitalive.domain.DeviceDebugCodec
 import com.gitalive.domain.SystemInfoItem
 import com.gitalive.model.DeviceInfo
 import com.gitalive.services.AdbCommands
 import com.gitalive.services.DeviceRegistry
 import com.gitalive.ui.view.DeviceSwitch
 import com.gitalive.ui.view.DeviceView
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class DeviceControlPresenterTest {
 
@@ -25,7 +33,8 @@ class DeviceControlPresenterTest {
         adb: ScriptedAdb,
         devices: DeviceRegistry = SimpleRegistry(device),
         openRunningDevices: () -> Boolean = { true },
-    ) = DevicePresenter(view, devices, adb, scope(), Dispatchers.Unconfined, openRunningDevices)
+        ioDispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
+    ) = DevicePresenter(view, devices, adb, scope(), ioDispatcher, openRunningDevices)
 
     @Test
     fun attachReadsAllSwitchStates() {
@@ -99,6 +108,7 @@ class DeviceControlPresenterTest {
     fun dpadKeyPressSendsKeyCodeToAdb() {
         val view = RecordingDeviceView()
         val adb = ScriptedAdb()
+        adb.keyEntered = CountDownLatch(3)
         val p = presenter(view, adb)
         p.attach()
         adb.calls.clear()
@@ -107,6 +117,7 @@ class DeviceControlPresenterTest {
         view.onKeyPressed?.invoke(23)
         view.onKeyPressed?.invoke(20)
 
+        assertTrue(adb.keyEntered!!.await(3, TimeUnit.SECONDS))
         assertEquals(listOf("key:19", "key:23", "key:20"), adb.calls)
         p.detach()
     }
@@ -128,7 +139,7 @@ class DeviceControlPresenterTest {
     }
 
     @Test
-    fun switchToggleCancelledByConfirmationDoesNotRunCommandAndRevertsState() {
+    fun switchToggleCancelledByConfirmationDoesNotRunCommandOrChangeState() {
         val view = RecordingDeviceView()
         val adb = ScriptedAdb()
         val p = presenter(view, adb)
@@ -195,6 +206,7 @@ class DeviceControlPresenterTest {
         assertTrue(adb.calls.contains("raw:root"))
         assertEquals("restarting adbd as root", view.lastTextResult?.second)
         assertEquals("restarting adbd as root", view.lastTextResult?.third)
+        assertFalse(view.lastTextResultIsError)
         p.detach()
     }
 
@@ -213,7 +225,132 @@ class DeviceControlPresenterTest {
         val summary = view.lastTextResult?.second.orEmpty()
         assertTrue(summary.contains("adbd cannot run as root"))
         assertTrue(view.lastTextResult?.third.orEmpty().contains("adbd cannot run as root"))
+        assertTrue(view.lastTextResultIsError)
         p.detach()
+    }
+
+    @Test
+    fun debugActionWithoutDeviceReportsErrorInsteadOfStayingSilent() {
+        val view = RecordingDeviceView()
+        val adb = ScriptedAdb()
+        val p = presenter(view, adb, devices = EmptyRegistry())
+        p.attach()
+
+        view.onGenerateBugReport?.invoke()
+        assertTrue(view.lastDebugStatusIsError)
+        assertEquals(MyMessageBundle.message("adb.app.noDeviceSelected"), view.lastDebugStatus)
+        assertTrue(adb.calls.isEmpty())
+
+        view.onShowDeviceInfo?.invoke()
+        assertTrue(view.lastQuickStatusIsError)
+        assertEquals(MyMessageBundle.message("adb.app.noDeviceSelected"), view.lastQuickStatus)
+        assertTrue(adb.calls.isEmpty())
+        p.detach()
+    }
+
+    @Test
+    fun batteryStateFailureIsReportedAsError() {
+        val view = RecordingDeviceView()
+        val adb = ScriptedAdb()
+        adb.responses[DeviceDebugCodec.batteryStatusCommand()] = "ERROR: boom"
+        val p = presenter(view, adb)
+        p.attach()
+        adb.calls.clear()
+
+        view.onSimulateDeviceState?.invoke()
+
+        assertTrue(view.lastDebugStatusIsError)
+        assertEquals(MyMessageBundle.message("adb.status.failed", "boom"), view.lastDebugStatus)
+        assertEquals(null, view.lastTextResult)
+        p.detach()
+    }
+
+    @Test
+    fun batteryStateSuccessShowsNonErrorDialog() {
+        val view = RecordingDeviceView()
+        val adb = ScriptedAdb()
+        adb.responses[DeviceDebugCodec.batteryStatusCommand()] = "Current Battery Service state:\n  level: 80"
+        val p = presenter(view, adb)
+        p.attach()
+        adb.calls.clear()
+
+        view.onSimulateDeviceState?.invoke()
+
+        assertTrue(view.lastTextResult != null)
+        assertFalse(view.lastTextResultIsError)
+        p.detach()
+    }
+
+    @Test
+    fun runningDebugActionRejectsFollowUpActionsWithoutQueueingThem() {
+        val view = RecordingDeviceView()
+        val adb = ScriptedAdb()
+        adb.responses[DeviceDebugCodec.batteryStatusCommand()] = "Current Battery Service state:\n  level: 80"
+        adb.bugreportEntered = CountDownLatch(1)
+        adb.bugreportRelease = CountDownLatch(1)
+        val p = presenter(view, adb, ioDispatcher = Dispatchers.IO)
+        p.attach()
+        view.refreshComplete.await(3, TimeUnit.SECONDS)
+        adb.calls.clear()
+
+        view.onGenerateBugReport?.invoke()
+        assertTrue("Bug report should start", adb.bugreportEntered!!.await(3, TimeUnit.SECONDS))
+        assertEquals(MyMessageBundle.message("adb.debug.bugreportRunning"), view.lastDebugStatus)
+        assertFalse(view.lastDebugStatusIsError)
+
+        // Follow-up actions while the bug report runs are rejected with a busy dialog (not queued).
+        view.onSimulateDeviceState?.invoke()
+        assertEquals(MyMessageBundle.message("adb.status.busy"), view.lastTextResult?.first)
+        assertFalse(view.lastTextResultIsError)
+        assertFalse(adb.calls.contains(DeviceDebugCodec.batteryStatusCommand()))
+
+        view.onSwitchChanged?.invoke(DeviceSwitch.STAY_AWAKE, true)
+        assertEquals(MyMessageBundle.message("adb.status.busy"), view.lastTextResult?.first)
+        assertTrue(view.confirmations.isEmpty())
+        assertFalse(adb.calls.contains("settings put global stay_on_while_plugged_in 15"))
+
+        // A key press must not concurrently invoke adb while the critical resource is busy.
+        view.onKeyPressed?.invoke(19)
+        assertEquals(MyMessageBundle.message("adb.status.busy"), view.lastTextResult?.first)
+        assertFalse(adb.calls.contains("key:19"))
+
+        val bugreportDialog = CountDownLatch(1)
+        view.textResultShown = bugreportDialog
+        adb.bugreportRelease!!.countDown()
+        assertTrue("Bug report should finish after release", bugreportDialog.await(3, TimeUnit.SECONDS))
+        assertEquals(MyMessageBundle.message("adb.debug.bugreportTitle"), view.lastTextResult?.first)
+        assertFalse(view.lastDebugStatusIsError)
+
+        // Once the running action finishes, device actions work again.
+        val batteryDialog = CountDownLatch(1)
+        view.textResultShown = batteryDialog
+        view.onSimulateDeviceState?.invoke()
+        assertTrue("Battery dialog should open after the bug report finished", batteryDialog.await(3, TimeUnit.SECONDS))
+        assertEquals(MyMessageBundle.message("adb.debug.batteryTitle"), view.lastTextResult?.first)
+        p.detach()
+    }
+
+
+    /**
+     * The key press latch is counted down on the IO thread before the coroutine's finally block
+     * releases the busy guard; wait until a follow-up action is accepted again.
+     */
+    private fun awaitActionIdle(presenter: DevicePresenter) {
+        val field = DevicePresenter::class.java.getDeclaredField("actionInProgress")
+        field.isAccessible = true
+        val deadline = System.currentTimeMillis() + 3000
+        while (field.getBoolean(presenter) && System.currentTimeMillis() < deadline) {
+            Thread.sleep(5)
+        }
+    }
+
+    private class EmptyRegistry : DeviceRegistry {
+        override fun getDevices(): List<DeviceInfo> = emptyList()
+        override fun getCurrentDevice(): DeviceInfo? = null
+        override fun selectDevice(device: DeviceInfo?) = Unit
+        override fun addDeviceChangeListener(listener: (List<DeviceInfo>) -> Unit) = Unit
+        override fun removeDeviceChangeListener(listener: (List<DeviceInfo>) -> Unit) = Unit
+        override suspend fun connectTcp(ip: String): String = ""
     }
 
     @Test
@@ -279,6 +416,52 @@ class DeviceControlPresenterTest {
     }
 
     @Test
+    fun selectingAnotherDeviceRefreshesSwitchStates() {
+        val view = RecordingDeviceView()
+        val adb = ScriptedAdb()
+        adb.responses["settings get global wifi_on"] = "1"
+        val devices = SimpleRegistry(device)
+        val p = presenter(view, adb, devices)
+        p.attach()
+        assertEquals(true, view.switchStates[DeviceSwitch.WIFI])
+
+        adb.responses["settings get global wifi_on"] = "0"
+        val second = DeviceInfo("serial-2", "Pixel 2")
+        devices.selectDevice(second)
+
+        assertEquals(second, devices.getCurrentDevice())
+        assertEquals(false, view.switchStates[DeviceSwitch.WIFI])
+        p.detach()
+    }
+
+    @Test
+    fun switchViewUpdatesRunOnPresenterDispatcher() {
+        val viewThread = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "test-presenter-edt").apply { isDaemon = true }
+        }.asCoroutineDispatcher()
+        val ioThread = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "test-adb-io").apply { isDaemon = true }
+        }.asCoroutineDispatcher()
+        val scope = CoroutineScope(SupervisorJob() + viewThread)
+        try {
+            val view = RecordingDeviceView()
+            val p = DevicePresenter(view, SimpleRegistry(device), ScriptedAdb(), scope, ioThread)
+            p.attach()
+            assertTrue(view.refreshComplete.await(5, TimeUnit.SECONDS))
+            assertTrue(view.viewUpdateThreads.isNotEmpty())
+            assertTrue(
+                "Unexpected view update threads: ${view.viewUpdateThreads}",
+                view.viewUpdateThreads.all { it.startsWith("test-presenter-edt") }
+            )
+            p.detach()
+        } finally {
+            scope.cancel()
+            viewThread.close()
+            ioThread.close()
+        }
+    }
+
+    @Test
     fun openRunningDevicesRoutesThroughCallbackAndReportsUnavailable() {
         val view = RecordingDeviceView()
         val adb = ScriptedAdb()
@@ -301,12 +484,25 @@ class DeviceControlPresenterTest {
         failing.detach()
     }
 
-    private class SimpleRegistry(private val device: DeviceInfo) : DeviceRegistry {
-        override fun getDevices(): List<DeviceInfo> = listOf(device)
-        override fun getCurrentDevice(): DeviceInfo = device
-        override fun selectDevice(device: DeviceInfo?) = Unit
+    private class SimpleRegistry(initial: DeviceInfo) : DeviceRegistry {
+        private var current: DeviceInfo? = initial
+        private val selectionListeners = mutableListOf<(DeviceInfo?) -> Unit>()
+
+        override fun getDevices(): List<DeviceInfo> = listOfNotNull(current)
+        override fun getCurrentDevice(): DeviceInfo? = current
+        override fun selectDevice(device: DeviceInfo?) {
+            if (current == device) return
+            current = device
+            selectionListeners.forEach { it(device) }
+        }
         override fun addDeviceChangeListener(listener: (List<DeviceInfo>) -> Unit) = Unit
         override fun removeDeviceChangeListener(listener: (List<DeviceInfo>) -> Unit) = Unit
+        override fun addDeviceSelectionListener(listener: (DeviceInfo?) -> Unit) {
+            selectionListeners += listener
+        }
+        override fun removeDeviceSelectionListener(listener: (DeviceInfo?) -> Unit) {
+            selectionListeners -= listener
+        }
         override suspend fun connectTcp(ip: String): String = ""
     }
 
@@ -361,8 +557,10 @@ class DeviceControlPresenterTest {
 
         var privateDnsMode = "off"
 
+        var keyEntered: CountDownLatch? = null
         override suspend fun sendKeyEvent(device: DeviceInfo, key: String, displayId: String): String {
             calls += "key:$key"
+            keyEntered?.countDown()
             return ""
         }
         override suspend fun sendText(device: DeviceInfo, text: String, displayId: String): String = ""
@@ -380,6 +578,14 @@ class DeviceControlPresenterTest {
         override suspend fun installApk(device: DeviceInfo, apkPath: String, args: List<String>): String = ""
         override suspend fun installMultipleApks(device: DeviceInfo, apkPaths: List<String>, args: List<String>): String = ""
         override suspend fun pushFile(device: DeviceInfo, localPath: String, remotePath: String): String = ""
+        var bugreportEntered: CountDownLatch? = null
+        var bugreportRelease: CountDownLatch? = null
+        override suspend fun bugreport(device: DeviceInfo, localPath: String): String {
+            calls += "bugreport:$localPath"
+            bugreportEntered?.countDown()
+            bugreportRelease?.await(5, TimeUnit.SECONDS)
+            return ""
+        }
         var rawOutput = ""
         override suspend fun runRawAdb(device: DeviceInfo, args: List<String>): String {
             calls += "raw:" + args.joinToString(" ")
@@ -402,6 +608,8 @@ class DeviceControlPresenterTest {
         override var onShowActivitySnapshot: (() -> Unit)? = null
         val switchStates = mutableMapOf<DeviceSwitch, Boolean>()
         val switchBusy = mutableMapOf<DeviceSwitch, Boolean>()
+        val viewUpdateThreads = mutableListOf<String>()
+        val refreshComplete = CountDownLatch(1)
         /** Every confirmation prompt recorded as (title, message). */
         val confirmations = mutableListOf<Pair<String, String>>()
         var confirmResult = true
@@ -411,13 +619,21 @@ class DeviceControlPresenterTest {
         var lastTextResult: Triple<String, String, String>? = null
         var lastDebugStatus = ""
         var lastQuickStatus = ""
+        var lastQuickStatusIsError = false
+        var lastDebugStatusIsError = false
+        var lastTextResultIsError = false
+        var textResultShown: CountDownLatch? = null
+        var debugStatusShown: CountDownLatch? = null
 
-        override fun setQuickCommandStatus(message: String, tooltip: String?) {
+        override fun setQuickCommandStatus(message: String, tooltip: String?, isError: Boolean) {
             lastQuickStatus = message
+            lastQuickStatusIsError = isError
         }
 
         override fun setSwitchState(switch: DeviceSwitch, enabled: Boolean) {
+            viewUpdateThreads += Thread.currentThread().name
             switchStates[switch] = enabled
+            if (switch == DeviceSwitch.STAY_AWAKE) refreshComplete.countDown()
         }
 
         override fun setSwitchBusy(switch: DeviceSwitch, busy: Boolean) {
@@ -425,6 +641,7 @@ class DeviceControlPresenterTest {
         }
 
         override fun setPrivateDnsHostnameVisible(visible: Boolean, hostname: String) {
+            viewUpdateThreads += Thread.currentThread().name
             privateDnsVisible = visible
             privateDnsHostname = hostname
         }
@@ -433,12 +650,16 @@ class DeviceControlPresenterTest {
             shownDeviceInfo = items
         }
 
-        override fun showTextResultDialog(title: String, summary: String, output: String) {
+        override fun showTextResultDialog(title: String, summary: String, output: String, isError: Boolean) {
             lastTextResult = Triple(title, summary, output)
+            lastTextResultIsError = isError
+            textResultShown?.countDown()
         }
 
-        override fun setDebugStatus(message: String, tooltip: String?) {
+        override fun setDebugStatus(message: String, tooltip: String?, isError: Boolean) {
             lastDebugStatus = message
+            lastDebugStatusIsError = isError
+            debugStatusShown?.countDown()
         }
 
         override fun confirm(title: String, message: String): Boolean {

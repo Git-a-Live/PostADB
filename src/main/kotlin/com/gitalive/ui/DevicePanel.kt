@@ -14,7 +14,7 @@ import com.intellij.ui.components.OnOffButton
 import com.intellij.ui.components.labels.LinkLabel
 import com.intellij.util.ui.JBUI
 import java.awt.BorderLayout
-import java.awt.event.ItemEvent
+import java.awt.event.ActionEvent
 import java.awt.Dimension
 import java.awt.FlowLayout
 import java.awt.GridBagConstraints
@@ -22,7 +22,26 @@ import java.awt.GridBagLayout
 import javax.swing.Box
 import javax.swing.BoxLayout
 import javax.swing.JPanel
+import javax.swing.JToggleButton
 import javax.swing.SwingConstants
+
+/**
+ * Toggle model that reports a click as an [ActionEvent] without flipping the selected state.
+ * The standard [JToggleButton.ToggleButtonModel] toggles on release before notifying listeners,
+ * so the control would change before confirmation; the confirmation dialog also steals focus, and
+ * the resulting focus-lost release re-enters `setPressed(false)` while the first release is still
+ * on the stack, toggling the state back and firing a second, opposite request.
+ */
+internal class ConfirmOnOffModel : JToggleButton.ToggleButtonModel() {
+    override fun setPressed(b: Boolean) {
+        if (isPressed == b || !isEnabled) return
+        stateMask = if (b) stateMask or PRESSED else stateMask and PRESSED.inv()
+        fireStateChanged()
+        if (!isPressed && isArmed) {
+            fireActionPerformed(ActionEvent(this, ActionEvent.ACTION_PERFORMED, actionCommand))
+        }
+    }
+}
 
 /**
  * Device control view: one-row switches, quick commands and a footer hint linking to Running Devices.
@@ -49,13 +68,17 @@ class DevicePanel(private val project: Project?) : JBPanel<JBPanel<*>>(BorderLay
 
     private val sectionsPanel = ScrollableContentPanel()
     private val switches = mutableMapOf<DeviceSwitch, OnOffButton>()
-    /** True while the code writes a switch state, so the resulting ItemEvent is ignored. */
-    private var updatingSwitch = false
     private val privateDnsRow = JPanel()
     private val privateDnsField = JBTextField()
+    private val statusLabel = JBLabel().apply {
+        font = JBUI.Fonts.smallFont()
+        foreground = JBUI.CurrentTheme.ContextHelp.FOREGROUND
+        isVisible = false
+    }
 
     init {
         add(createVerticalScroll(sectionsPanel), BorderLayout.CENTER)
+        add(createStatusBar(), BorderLayout.SOUTH)
         addSwitchSection(MyMessageBundle.message("adb.dev.section.switches"), row = 0)
         addQuickSection(MyMessageBundle.message("adb.dev.section.quick"), row = 1, footer = createFooterHint())
         addDebugSection(MyMessageBundle.message("adb.dev.section.debug"), row = 2, entries = listOf(
@@ -114,18 +137,33 @@ class DevicePanel(private val project: Project?) : JBPanel<JBPanel<*>>(BorderLay
         }
     }
 
-    override fun setQuickCommandStatus(message: String, tooltip: String?) {
-        // Quick-command status line is intentionally not shown; status feedback stays in the presenter.
+    private fun createStatusBar(): JPanel =
+        JBPanel<JBPanel<*>>(BorderLayout()).apply {
+            border = JBUI.Borders.empty(0, PanelStyle.SECTION_PADDING, PanelStyle.SECTION_PADDING, PanelStyle.SECTION_PADDING)
+            add(statusLabel, BorderLayout.CENTER)
+        }
+
+    private fun showStatus(message: String, tooltip: String?, isError: Boolean) {
+        val text = message.trim()
+        statusLabel.text = text
+        statusLabel.toolTipText = tooltip?.takeIf { it.isNotBlank() } ?: text.takeIf { it.isNotBlank() }
+        statusLabel.foreground = if (isError) {
+            JBUI.CurrentTheme.Label.errorForeground()
+        } else {
+            JBUI.CurrentTheme.ContextHelp.FOREGROUND
+        }
+        statusLabel.isVisible = text.isNotEmpty()
+        statusLabel.parent?.revalidate()
+        statusLabel.parent?.repaint()
+    }
+
+    override fun setQuickCommandStatus(message: String, tooltip: String?, isError: Boolean) {
+        showStatus(message, tooltip, isError)
     }
 
     override fun setSwitchState(switch: DeviceSwitch, enabled: Boolean) {
         val button = switches[switch] ?: return
-        updatingSwitch = true
-        try {
-            button.isSelected = enabled
-        } finally {
-            updatingSwitch = false
-        }
+        button.isSelected = enabled
         button.isEnabled = true
     }
 
@@ -146,15 +184,15 @@ class DevicePanel(private val project: Project?) : JBPanel<JBPanel<*>>(BorderLay
         SystemInfoDialog(items).show()
     }
 
-    override fun showTextResultDialog(title: String, summary: String, output: String) {
-        CommandResultDialog(null, title, summary, output).show()
+    override fun showTextResultDialog(title: String, summary: String, output: String, isError: Boolean) {
+        CommandResultDialog(null, title, summary, output, isError).show()
     }
 
     override fun confirm(title: String, message: String): Boolean =
         Messages.showYesNoDialog(project, message, title, Messages.getQuestionIcon()) == Messages.YES
 
-    override fun setDebugStatus(message: String, tooltip: String?) {
-        // The debug section reports outcomes through result dialogs; no inline status line is shown.
+    override fun setDebugStatus(message: String, tooltip: String?, isError: Boolean) {
+        showStatus(message, tooltip, isError)
     }
 
     private fun addSwitchSection(title: String, row: Int) {
@@ -174,27 +212,24 @@ class DevicePanel(private val project: Project?) : JBPanel<JBPanel<*>>(BorderLay
             DeviceSwitch.FORCE_RTL to MyMessageBundle.message("adb.dev.switch.forceRtl"),
             DeviceSwitch.STAY_AWAKE to MyMessageBundle.message("adb.dev.switch.stayAwake"),
         )
-        for ((index, entry) in rows.withIndex()) {
-            val (switch, labelText) = entry
+        var gridRow = 0
+        for ((switch, labelText) in rows) {
             val label = JBLabel(labelText)
-            content.add(label, rowConstraints(index, weightx = 1.0, gridx = 0, insetsBottom = PanelStyle.ROW_GAP))
+            content.add(label, rowConstraints(gridRow, weightx = 1.0, gridx = 0, insetsBottom = PanelStyle.ROW_GAP))
             val button = OnOffButton().apply {
+                model = ConfirmOnOffModel()
                 onText = MyMessageBundle.message("adb.dev.switch.on")
                 offText = MyMessageBundle.message("adb.dev.switch.off")
-                addItemListener { event ->
-                    if (updatingSwitch) return@addItemListener
-                    val requested = event.stateChange == ItemEvent.SELECTED
-                    if (event.stateChange == ItemEvent.SELECTED || event.stateChange == ItemEvent.DESELECTED) {
-                        onSwitchChanged?.invoke(switch, requested)
-                    }
-                }
+                addActionListener { onSwitchChanged?.invoke(switch, !isSelected) }
             }
             switches[switch] = button
-            content.add(button, rowConstraints(index, weightx = 0.0, gridx = 1, insetsRight = 0))
+            content.add(button, rowConstraints(gridRow, weightx = 0.0, gridx = 1, insetsRight = 0))
+            gridRow++
             if (switch == DeviceSwitch.PRIVATE_DNS) {
                 buildPrivateDnsRow(labelText)
                 privateDnsRow.isVisible = false
-                content.add(privateDnsRow, rowConstraints(index + 1, weightx = 1.0, gridx = 0, gridWidth = 2))
+                content.add(privateDnsRow, rowConstraints(gridRow, weightx = 1.0, gridx = 0, gridWidth = 2))
+                gridRow++
             }
         }
         section.add(content, GridBagConstraints().apply {

@@ -7,6 +7,7 @@ import com.gitalive.domain.DeviceDebugCodec
 import com.gitalive.domain.DeviceSwitchCodec
 import com.gitalive.domain.SystemInfoItem
 import com.gitalive.services.AdbCommands
+import com.gitalive.services.AdbCriticalSection
 import com.gitalive.services.DeviceRegistry
 import com.gitalive.ui.view.DeviceSwitch
 import com.gitalive.ui.view.DeviceView
@@ -14,6 +15,7 @@ import com.intellij.openapi.diagnostic.logger
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -32,6 +34,7 @@ class DevicePresenter(
     private val openRunningDevices: (() -> Boolean)? = null,
     private val projectBasePath: String? = null,
     private val devicePackage: String = "",
+    private val adbSection: AdbCriticalSection = AdbCriticalSection(),
 ) : BasePresenter(scope, ioDispatcher) {
 
     companion object {
@@ -41,7 +44,22 @@ class DevicePresenter(
     override val log = logger<DevicePresenter>()
     private var attached = false
     private val switchMutex = Mutex()
-    private val deviceChangeListener: (List<com.gitalive.model.DeviceInfo>) -> Unit = { readAllSwitches() }
+    private var switchRefreshJob: Job? = null
+    private val deviceSelectionListener: (com.gitalive.model.DeviceInfo?) -> Unit = { readAllSwitches() }
+
+    private data class SwitchSnapshot(
+        val wifi: Boolean,
+        val mobileData: Boolean,
+        val airplaneMode: Boolean,
+        val bluetooth: Boolean,
+        val privateDnsEnabled: Boolean,
+        val privateDnsVisible: Boolean,
+        val privateDnsHostname: String,
+        val showTouches: Boolean,
+        val pointerLocation: Boolean,
+        val forceRtl: Boolean,
+        val stayAwake: Boolean,
+    )
 
     fun attach() {
         if (attached) return
@@ -58,11 +76,12 @@ class DevicePresenter(
         view.onArtCompileState = { showArtCompileState() }
         view.onSimulateDeviceState = { showBatteryStateDialog() }
         view.onShowActivitySnapshot = { showActivitySnapshot() }
-        devices.addDeviceChangeListener(deviceChangeListener)
+        devices.addDeviceSelectionListener(deviceSelectionListener)
         readAllSwitches()
     }
 
     override fun detach() {
+        cancelPending()
         if (!attached) return
         attached = false
         view.onQuickCommand = null
@@ -77,7 +96,55 @@ class DevicePresenter(
         view.onArtCompileState = null
         view.onSimulateDeviceState = null
         view.onShowActivitySnapshot = null
-        devices.removeDeviceChangeListener(deviceChangeListener)
+        devices.removeDeviceSelectionListener(deviceSelectionListener)
+    }
+
+    /** Reports a missing device so device actions never fail silently. */
+    private fun reportMissingDevice(debug: Boolean = false) {
+        val message = MyMessageBundle.message("adb.app.noDeviceSelected")
+        if (debug) {
+            view.setDebugStatus(message, null, isError = true)
+        } else {
+            view.setQuickCommandStatus(message, null, isError = true)
+        }
+    }
+
+    /**
+     * Tries to take the user-action slot for a user-triggered action. When another user action
+     * owns the slot (in any tool window tab), reports a busy hint and returns null; the action is
+     * rejected, never queued. Background adb work does not occupy this slot.
+     */
+    private fun acquireAction(debug: Boolean = false): AdbCriticalSection.Acquisition.Acquired? {
+        return when (val acquisition = adbSection.tryAcquireForUserAction()) {
+            is AdbCriticalSection.Acquisition.Acquired -> acquisition
+            AdbCriticalSection.Acquisition.Busy -> {
+                reportBusyDialog()
+                null
+            }
+        }
+    }
+
+    private fun releaseAction(acquisition: AdbCriticalSection.Acquisition.Acquired) {
+        acquisition.release()
+    }
+
+    /** ADB is busy with another operation: tell the user with a dialog, never a corner status line. */
+    private fun reportBusyDialog() {
+        view.showTextResultDialog(
+            MyMessageBundle.message("adb.status.busy"),
+            adbSection.busyMessage(),
+            "",
+            isError = false
+        )
+    }
+
+    private fun reportStatusError(detail: String, tooltip: String? = null, debug: Boolean = false) {
+        val message = MyMessageBundle.message("adb.status.failed", detail)
+        if (debug) {
+            view.setDebugStatus(message, tooltip, isError = true)
+        } else {
+            view.setQuickCommandStatus(message, tooltip, isError = true)
+        }
     }
 
     private fun openRunningDevicesWindow() {
@@ -86,101 +153,153 @@ class DevicePresenter(
             // ToolWindow.show()/activate() must run on the EDT; launchSafely runs on the presenter EDT scope.
             val opened = opener()
             if (!opened) {
-                view.setQuickCommandStatus(MyMessageBundle.message("adb.device.runningDevicesUnavailable"), null)
+                view.setQuickCommandStatus(MyMessageBundle.message("adb.device.runningDevicesUnavailable"), null, isError = true)
             }
         }
     }
 
     private fun sendKeyEvent(keyCode: Int) {
-        val device = devices.getCurrentDevice() ?: return
+        val device = devices.getCurrentDevice() ?: run {
+            reportMissingDevice()
+            return
+        }
+        val acquisition = acquireAction() ?: return
         launchSafely("send key event $keyCode", onError = {
-            view.setQuickCommandStatus(MyMessageBundle.message("adb.status.failed", it.message.orEmpty()), null)
+            reportStatusError(it.message.orEmpty())
         }) {
-            val output = withContext(ioDispatcher) { adb.sendKeyEvent(device, keyCode.toString()) }
-            if (output.startsWith(ADB_ERROR_PREFIX)) {
-                view.setQuickCommandStatus(
-                    MyMessageBundle.message("adb.status.failed", output.removePrefix(ADB_ERROR_PREFIX).trim()),
-                    output.ifEmpty { null }
-                )
+            try {
+                sendKey(device, keyCode)
+            } finally {
+                releaseAction(acquisition)
             }
+        }
+    }
+
+    /** Invokes `adb shell input keyevent`; the caller owns the user-action slot. */
+    private suspend fun sendKey(device: com.gitalive.model.DeviceInfo, keyCode: Int) {
+        val output = withContext(ioDispatcher) { adb.sendKeyEvent(device, keyCode.toString()) }
+        if (output.startsWith(ADB_ERROR_PREFIX)) {
+            reportStatusError(output.removePrefix(ADB_ERROR_PREFIX).trim(), output.ifEmpty { null })
         }
     }
 
     /** Writes a bugreport zip under the project's build directory and reports the resulting path. */
     private fun generateBugReport() {
-        val device = devices.getCurrentDevice() ?: return
-        launchSafely("generate bug report") {
-            val outputPath = withContext(ioDispatcher) {
-                val base = projectBasePath ?: System.getProperty("java.io.tmpdir")
-                val dir = java.io.File(base, "bugreports")
-                dir.mkdirs()
-                val name = "bugreport_${device.serial.replace(Regex("[^A-Za-z0-9._-]"), "_")}_${System.currentTimeMillis()}.zip"
-                val target = java.io.File(dir, name).absolutePath
-                adb.bugreport(device, target).let { result -> target to result }
+        val device = devices.getCurrentDevice() ?: run {
+            reportMissingDevice(debug = true)
+            return
+        }
+        val acquisition = acquireAction(debug = true) ?: return
+        launchSafely("generate bug report", onError = {
+            reportStatusError(it.message.orEmpty(), debug = true)
+        }) {
+            try {
+                view.setDebugStatus(MyMessageBundle.message("adb.debug.bugreportRunning"), null)
+                val outputPath = withContext(ioDispatcher) {
+                    val base = projectBasePath ?: System.getProperty("java.io.tmpdir")
+                    val dir = java.io.File(base, "bugreports")
+                    dir.mkdirs()
+                    val name = "bugreport_${device.serial.replace(Regex("[^A-Za-z0-9._-]"), "_")}_${System.currentTimeMillis()}.zip"
+                    val target = java.io.File(dir, name).absolutePath
+                    adb.bugreport(device, target).let { result -> target to result }
+                }
+                val (target, result) = outputPath
+                val failed = result.startsWith(ADB_ERROR_PREFIX)
+                val summary = if (failed) {
+                    MyMessageBundle.message("adb.status.failed", result.removePrefix(ADB_ERROR_PREFIX).trim())
+                } else {
+                    MyMessageBundle.message("adb.debug.bugreportDone", target)
+                }
+                view.setDebugStatus(summary, result.ifEmpty { null }, isError = failed)
+                view.showTextResultDialog(MyMessageBundle.message("adb.debug.bugreportTitle"), summary, result, isError = failed)
+            } finally {
+                releaseAction(acquisition)
             }
-            val (target, result) = outputPath
-            val summary = if (result.startsWith(ADB_ERROR_PREFIX)) {
-                MyMessageBundle.message("adb.status.failed", result.removePrefix(ADB_ERROR_PREFIX).trim())
-            } else {
-                MyMessageBundle.message("adb.debug.bugreportDone", target)
-            }
-            view.setDebugStatus(summary, result.ifEmpty { null })
-            view.showTextResultDialog(MyMessageBundle.message("adb.debug.bugreportTitle"), summary, result)
         }
     }
 
     private fun showArtCompileState() {
-        val device = devices.getCurrentDevice() ?: return
-        launchSafely("read ART compile state") {
-            val output = withContext(ioDispatcher) {
-                val pkg = devicePackage.ifBlank { topPackage(device) }
-                if (pkg.isBlank()) return@withContext "ERROR: no package specified"
-                adb.executeShell(device, DeviceDebugCodec.artCompileStateCommand(pkg))
+        val device = devices.getCurrentDevice() ?: run {
+            reportMissingDevice(debug = true)
+            return
+        }
+        val acquisition = acquireAction(debug = true) ?: return
+        launchSafely("read ART compile state", onError = {
+            reportStatusError(it.message.orEmpty(), debug = true)
+        }) {
+            try {
+                val output = withContext(ioDispatcher) {
+                    val pkg = devicePackage.ifBlank { topPackage(device) }
+                    if (pkg.isBlank()) return@withContext "ERROR: no package specified"
+                    adb.executeShell(device, DeviceDebugCodec.artCompileStateCommand(pkg))
+                }
+                if (output.startsWith(ADB_ERROR_PREFIX)) {
+                    reportStatusError(output.removePrefix(ADB_ERROR_PREFIX).trim(), output.ifEmpty { null }, debug = true)
+                    return@launchSafely
+                }
+                val state = DeviceDebugCodec.parseArtCompileState(output).ifEmpty { output.take(800) }
+                view.showTextResultDialog(
+                    MyMessageBundle.message("adb.debug.artCompileTitle"),
+                    MyMessageBundle.message("adb.debug.artCompileSummary"),
+                    state
+                )
+            } finally {
+                releaseAction(acquisition)
             }
-            if (output.startsWith(ADB_ERROR_PREFIX)) {
-                view.setDebugStatus(MyMessageBundle.message("adb.status.failed", output.removePrefix(ADB_ERROR_PREFIX).trim()), output.ifEmpty { null })
-                return@launchSafely
-            }
-            val state = DeviceDebugCodec.parseArtCompileState(output).ifEmpty { output.take(800) }
-            view.showTextResultDialog(
-                MyMessageBundle.message("adb.debug.artCompileTitle"),
-                MyMessageBundle.message("adb.debug.artCompileSummary"),
-                state
-            )
         }
     }
 
     private fun showBatteryStateDialog() {
-        val device = devices.getCurrentDevice() ?: return
-        launchSafely("read battery state") {
-            val output = withContext(ioDispatcher) { adb.executeShell(device, DeviceDebugCodec.batteryStatusCommand()) }
-            if (output.startsWith(ADB_ERROR_PREFIX)) {
-                view.setDebugStatus(MyMessageBundle.message("adb.status.failed", output.removePrefix(ADB_ERROR_PREFIX).trim()), output.ifEmpty { null })
-                return@launchSafely
+        val device = devices.getCurrentDevice() ?: run {
+            reportMissingDevice(debug = true)
+            return
+        }
+        val acquisition = acquireAction(debug = true) ?: return
+        launchSafely("read battery state", onError = {
+            reportStatusError(it.message.orEmpty(), debug = true)
+        }) {
+            try {
+                val output = withContext(ioDispatcher) { adb.executeShell(device, DeviceDebugCodec.batteryStatusCommand()) }
+                if (output.startsWith(ADB_ERROR_PREFIX)) {
+                    reportStatusError(output.removePrefix(ADB_ERROR_PREFIX).trim(), output.ifEmpty { null }, debug = true)
+                    return@launchSafely
+                }
+                view.showTextResultDialog(
+                    MyMessageBundle.message("adb.debug.batteryTitle"),
+                    MyMessageBundle.message("adb.debug.batterySummary"),
+                    output
+                )
+            } finally {
+                releaseAction(acquisition)
             }
-            view.showTextResultDialog(
-                MyMessageBundle.message("adb.debug.batteryTitle"),
-                MyMessageBundle.message("adb.debug.batterySummary"),
-                output
-            )
         }
     }
 
     private fun showActivitySnapshot() {
-        val device = devices.getCurrentDevice() ?: return
-        launchSafely("read activity snapshot") {
-            val output = withContext(ioDispatcher) { adb.executeShell(device, DeviceDebugCodec.ACTIVITY_SNAPSHOT_COMMAND) }
-            if (output.startsWith(ADB_ERROR_PREFIX)) {
-                view.setDebugStatus(MyMessageBundle.message("adb.status.failed", output.removePrefix(ADB_ERROR_PREFIX).trim()), output.ifEmpty { null })
-                return@launchSafely
+        val device = devices.getCurrentDevice() ?: run {
+            reportMissingDevice(debug = true)
+            return
+        }
+        val acquisition = acquireAction(debug = true) ?: return
+        launchSafely("read activity snapshot", onError = {
+            reportStatusError(it.message.orEmpty(), debug = true)
+        }) {
+            try {
+                val output = withContext(ioDispatcher) { adb.executeShell(device, DeviceDebugCodec.ACTIVITY_SNAPSHOT_COMMAND) }
+                if (output.startsWith(ADB_ERROR_PREFIX)) {
+                    reportStatusError(output.removePrefix(ADB_ERROR_PREFIX).trim(), output.ifEmpty { null }, debug = true)
+                    return@launchSafely
+                }
+                val pairs = DeviceDebugCodec.parseActivitySnapshot(output)
+                val text = pairs.joinToString("\n") { (k, v) -> "${MyMessageBundle.message("adb.debug.snapshot.$k")}: $v" }
+                view.showTextResultDialog(
+                    MyMessageBundle.message("adb.debug.snapshotTitle"),
+                    MyMessageBundle.message("adb.debug.snapshotSummary"),
+                    text.ifEmpty { output }
+                )
+            } finally {
+                releaseAction(acquisition)
             }
-            val pairs = DeviceDebugCodec.parseActivitySnapshot(output)
-            val text = pairs.joinToString("\n") { (k, v) -> "${MyMessageBundle.message("adb.debug.snapshot.$k")}: $v" }
-            view.showTextResultDialog(
-                MyMessageBundle.message("adb.debug.snapshotTitle"),
-                MyMessageBundle.message("adb.debug.snapshotSummary"),
-                text.ifEmpty { output }
-            )
         }
     }
 
@@ -192,92 +311,137 @@ class DevicePresenter(
     }
 
     private fun showDeviceInfo() {
-        val device = devices.getCurrentDevice() ?: return
-        launchSafely("collect device system info") {
-            val output = withContext(ioDispatcher) {
-                adb.executeShell(device, com.gitalive.domain.SystemInfoReport.buildProbeCommand())
+        val device = devices.getCurrentDevice() ?: run {
+            reportMissingDevice()
+            return
+        }
+        val acquisition = acquireAction() ?: return
+        launchSafely("collect device system info", onError = {
+            reportStatusError(it.message.orEmpty())
+        }) {
+            try {
+                val output = withContext(ioDispatcher) {
+                    adb.executeShell(device, com.gitalive.domain.SystemInfoReport.buildProbeCommand())
+                }
+                if (output.startsWith(ADB_ERROR_PREFIX)) {
+                    reportStatusError(output.removePrefix(ADB_ERROR_PREFIX).trim(), output.ifEmpty { null })
+                    return@launchSafely
+                }
+                val items = com.gitalive.domain.SystemInfoReport.parse(output) { key ->
+                    MyMessageBundle.message("adb.sysinfo.device.$key")
+                }
+                view.showDeviceInfoDialog(items)
+            } finally {
+                releaseAction(acquisition)
             }
-            if (output.startsWith(ADB_ERROR_PREFIX)) {
-                view.setQuickCommandStatus(
-                    MyMessageBundle.message("adb.status.failed", output.removePrefix(ADB_ERROR_PREFIX).trim()),
-                    output.ifEmpty { null }
-                )
-                return@launchSafely
-            }
-            val items = com.gitalive.domain.SystemInfoReport.parse(output) { key ->
-                MyMessageBundle.message("adb.sysinfo.device.$key")
-            }
-            view.showDeviceInfoDialog(items)
         }
     }
 
     private fun readAllSwitches() {
         val device = devices.getCurrentDevice() ?: return
-        launchSafely("refresh device switches") {
+        switchRefreshJob?.cancel()
+        switchRefreshJob = launchSafely("refresh device switches") {
             switchMutex.withLock {
-                withContext(ioDispatcher) { refreshSwitches(device) }
+                refreshSwitches(device)
             }
         }
     }
 
     private suspend fun refreshSwitches(device: com.gitalive.model.DeviceInfo) {
-        val wifi = adb.executeShell(device, AdbShellCommands.READ_WIFI)
-        view.setSwitchState(DeviceSwitch.WIFI, DeviceSwitchCodec.parseSettingsFlag(wifi))
-        val data = adb.executeShell(device, AdbShellCommands.READ_MOBILE_DATA)
-        view.setSwitchState(DeviceSwitch.MOBILE_DATA, DeviceSwitchCodec.parseSettingsFlag(data))
-        val airplane = adb.executeShell(device, AdbShellCommands.READ_AIRPLANE_MODE)
-        view.setSwitchState(DeviceSwitch.AIRPLANE_MODE, DeviceSwitchCodec.parseAirplaneMode(airplane))
-        val bluetooth = adb.executeShell(device, AdbShellCommands.READ_BLUETOOTH)
-        view.setSwitchState(DeviceSwitch.BLUETOOTH, DeviceSwitchCodec.parseSettingsFlag(bluetooth))
-        val dnsMode = adb.executeShell(device, AdbShellCommands.READ_PRIVATE_DNS_MODE)
-        val mode = DeviceSwitchCodec.parsePrivateDnsMode(dnsMode)
-        view.setSwitchState(DeviceSwitch.PRIVATE_DNS, mode != AdbShellCommands.PRIVATE_DNS_OFF)
-        val specifier = adb.executeShell(device, AdbShellCommands.READ_PRIVATE_DNS_SPECIFIER)
-        view.setPrivateDnsHostnameVisible(
-            mode == AdbShellCommands.PRIVATE_DNS_HOSTNAME,
-            DeviceSwitchCodec.parsePrivateDnsSpecifier(specifier)
-        )
-        val touches = adb.executeShell(device, AdbShellCommands.READ_SHOW_TOUCHES)
-        view.setSwitchState(DeviceSwitch.SHOW_TOUCHES, DeviceSwitchCodec.parseSystemFlag(touches))
-        val pointer = adb.executeShell(device, AdbShellCommands.READ_POINTER_LOCATION)
-        view.setSwitchState(DeviceSwitch.POINTER_LOCATION, DeviceSwitchCodec.parseSystemFlag(pointer))
-        val rtlGlobal = adb.executeShell(device, AdbShellCommands.READ_FORCE_RTL)
-        val rtl = DeviceSwitchCodec.parseForceRtlGlobal(rtlGlobal) ?: DeviceSwitchCodec.parseForceRtlProperty(
-            adb.executeShell(device, "getprop ${AdbShellCommands.FORCE_RTL_PROPERTY}")
-        )
-        view.setSwitchState(DeviceSwitch.FORCE_RTL, rtl)
-        val stayAwake = adb.executeShell(device, AdbShellCommands.READ_STAY_AWAKE)
-        view.setSwitchState(DeviceSwitch.STAY_AWAKE, DeviceSwitchCodec.parseStayAwake(stayAwake))
+        val snapshot = readSwitchSnapshot(device)
+        applySwitchSnapshot(device, snapshot)
+    }
+
+    /** Re-reads switches after a toggle; the caller holds [switchMutex]. */
+    private suspend fun refreshSwitchesUnchecked(device: com.gitalive.model.DeviceInfo) {
+        val snapshot = readSwitchSnapshot(device)
+        applySwitchSnapshot(device, snapshot)
+    }
+
+    /** Reads all switch states on the IO dispatcher; callers apply the result on the EDT scope. */
+    private suspend fun readSwitchSnapshot(device: com.gitalive.model.DeviceInfo): SwitchSnapshot =
+        withContext(ioDispatcher) {
+            val wifi = adb.executeShell(device, AdbShellCommands.READ_WIFI)
+            val data = adb.executeShell(device, AdbShellCommands.READ_MOBILE_DATA)
+            val airplane = adb.executeShell(device, AdbShellCommands.READ_AIRPLANE_MODE)
+            val bluetooth = adb.executeShell(device, AdbShellCommands.READ_BLUETOOTH)
+            val dnsMode = adb.executeShell(device, AdbShellCommands.READ_PRIVATE_DNS_MODE)
+            val mode = DeviceSwitchCodec.parsePrivateDnsMode(dnsMode)
+            val specifier = adb.executeShell(device, AdbShellCommands.READ_PRIVATE_DNS_SPECIFIER)
+            val touches = adb.executeShell(device, AdbShellCommands.READ_SHOW_TOUCHES)
+            val pointer = adb.executeShell(device, AdbShellCommands.READ_POINTER_LOCATION)
+            val rtlGlobal = adb.executeShell(device, AdbShellCommands.READ_FORCE_RTL)
+            val rtl = DeviceSwitchCodec.parseForceRtlGlobal(rtlGlobal) ?: DeviceSwitchCodec.parseForceRtlProperty(
+                adb.executeShell(device, "getprop ${AdbShellCommands.FORCE_RTL_PROPERTY}")
+            )
+            val stayAwake = adb.executeShell(device, AdbShellCommands.READ_STAY_AWAKE)
+            SwitchSnapshot(
+                wifi = DeviceSwitchCodec.parseSettingsFlag(wifi),
+                mobileData = DeviceSwitchCodec.parseSettingsFlag(data),
+                airplaneMode = DeviceSwitchCodec.parseAirplaneMode(airplane),
+                bluetooth = DeviceSwitchCodec.parseSettingsFlag(bluetooth),
+                privateDnsEnabled = mode != AdbShellCommands.PRIVATE_DNS_OFF,
+                privateDnsVisible = mode == AdbShellCommands.PRIVATE_DNS_HOSTNAME,
+                privateDnsHostname = DeviceSwitchCodec.parsePrivateDnsSpecifier(specifier),
+                showTouches = DeviceSwitchCodec.parseSystemFlag(touches),
+                pointerLocation = DeviceSwitchCodec.parseSystemFlag(pointer),
+                forceRtl = rtl,
+                stayAwake = DeviceSwitchCodec.parseStayAwake(stayAwake),
+            )
+        }
+
+    private fun applySwitchSnapshot(device: com.gitalive.model.DeviceInfo, snapshot: SwitchSnapshot) {
+        if (devices.getCurrentDevice() != device) return
+        view.setSwitchState(DeviceSwitch.WIFI, snapshot.wifi)
+        view.setSwitchState(DeviceSwitch.MOBILE_DATA, snapshot.mobileData)
+        view.setSwitchState(DeviceSwitch.AIRPLANE_MODE, snapshot.airplaneMode)
+        view.setSwitchState(DeviceSwitch.BLUETOOTH, snapshot.bluetooth)
+        view.setSwitchState(DeviceSwitch.PRIVATE_DNS, snapshot.privateDnsEnabled)
+        view.setPrivateDnsHostnameVisible(snapshot.privateDnsVisible, snapshot.privateDnsHostname)
+        view.setSwitchState(DeviceSwitch.SHOW_TOUCHES, snapshot.showTouches)
+        view.setSwitchState(DeviceSwitch.POINTER_LOCATION, snapshot.pointerLocation)
+        view.setSwitchState(DeviceSwitch.FORCE_RTL, snapshot.forceRtl)
+        view.setSwitchState(DeviceSwitch.STAY_AWAKE, snapshot.stayAwake)
     }
 
     private fun setSwitch(switch: DeviceSwitch, enabled: Boolean) {
-        val device = devices.getCurrentDevice() ?: return
+        val device = devices.getCurrentDevice() ?: run {
+            reportMissingDevice()
+            return
+        }
+        val acquisition = acquireAction() ?: return
         val message = MyMessageBundle.message(
             "adb.dev.confirm.switch",
             MyMessageBundle.message(switch.labelKey()),
             MyMessageBundle.message(if (enabled) "adb.dev.switch.on" else "adb.dev.switch.off")
         )
         if (!view.confirm(MyMessageBundle.message("adb.dev.confirm.title"), message)) {
-            // A cancelled toggle must snap the control back to the state read from the device.
-            view.setSwitchState(switch, !enabled)
+            // The switch only changes after confirmation and a device re-read, so cancelling leaves it as is.
+            releaseAction(acquisition)
             return
         }
-        launchSafely("toggle ${switch.name}") {
-            switchMutex.withLock {
-                view.setSwitchBusy(switch, true)
-                val command = switchCommand(switch, enabled)
-                if (command != null) {
-                    val output = withContext(ioDispatcher) { adb.executeShell(device, command) }
-                    val error = errorOf(output)
-                    if (error != null) {
-                        view.setQuickCommandStatus(
-                            MyMessageBundle.message("adb.status.failed", error),
-                            output.ifEmpty { null }
-                        )
+        launchSafely("toggle ${switch.name}", onError = {
+            reportStatusError(it.message.orEmpty())
+        }) {
+            try {
+                switchMutex.withLock {
+                    view.setSwitchBusy(switch, true)
+                    try {
+                        val command = switchCommand(switch, enabled)
+                        if (command != null) {
+                            val output = withContext(ioDispatcher) { adb.executeShell(device, command) }
+                            val error = errorOf(output)
+                            if (error != null) {
+                                reportStatusError(error, output.ifEmpty { null })
+                            }
+                        }
+                        refreshSwitchesUnchecked(device)
+                    } finally {
+                        view.setSwitchBusy(switch, false)
                     }
                 }
-                withContext(ioDispatcher) { refreshSwitches(device) }
-                view.setSwitchBusy(switch, false)
+            } finally {
+                releaseAction(acquisition)
             }
         }
     }
@@ -296,30 +460,40 @@ class DevicePresenter(
     }
 
     private fun setPrivateDnsHostname(hostname: String) {
-        val device = devices.getCurrentDevice() ?: return
-        val trimmed = hostname.trim()
-        if (!DeviceSwitchCodec.isValidHostname(trimmed)) {
-            view.setQuickCommandStatus(MyMessageBundle.message("adb.dev.switch.privateDnsInvalid"), null)
+        val device = devices.getCurrentDevice() ?: run {
+            reportMissingDevice()
             return
         }
-        launchSafely("set private DNS hostname") {
-            switchMutex.withLock {
-                view.setSwitchBusy(DeviceSwitch.PRIVATE_DNS, true)
-                val modeOutput = withContext(ioDispatcher) {
-                    adb.executeShell(device, AdbShellCommands.setPrivateDnsMode(AdbShellCommands.PRIVATE_DNS_HOSTNAME))
-                }
-                val error = errorOf(modeOutput)
-                    ?: withContext(ioDispatcher) {
-                        errorOf(adb.executeShell(device, AdbShellCommands.setPrivateDnsSpecifier(trimmed)))
+        val trimmed = hostname.trim()
+        if (!DeviceSwitchCodec.isValidHostname(trimmed)) {
+            view.setQuickCommandStatus(MyMessageBundle.message("adb.dev.switch.privateDnsInvalid"), null, isError = true)
+            return
+        }
+        val acquisition = acquireAction() ?: return
+        launchSafely("set private DNS hostname", onError = {
+            reportStatusError(it.message.orEmpty())
+        }) {
+            try {
+                switchMutex.withLock {
+                    view.setSwitchBusy(DeviceSwitch.PRIVATE_DNS, true)
+                    try {
+                        val modeOutput = withContext(ioDispatcher) {
+                            adb.executeShell(device, AdbShellCommands.setPrivateDnsMode(AdbShellCommands.PRIVATE_DNS_HOSTNAME))
+                        }
+                        val error = errorOf(modeOutput)
+                            ?: withContext(ioDispatcher) {
+                                errorOf(adb.executeShell(device, AdbShellCommands.setPrivateDnsSpecifier(trimmed)))
+                            }
+                        if (error != null) {
+                            reportStatusError(error, modeOutput.ifEmpty { null })
+                        }
+                        refreshSwitchesUnchecked(device)
+                    } finally {
+                        view.setSwitchBusy(DeviceSwitch.PRIVATE_DNS, false)
                     }
-                if (error != null) {
-                    view.setQuickCommandStatus(
-                        MyMessageBundle.message("adb.status.failed", error),
-                        modeOutput.ifEmpty { null }
-                    )
                 }
-                withContext(ioDispatcher) { refreshSwitches(device) }
-                view.setSwitchBusy(DeviceSwitch.PRIVATE_DNS, false)
+            } finally {
+                releaseAction(acquisition)
             }
         }
     }
@@ -330,38 +504,47 @@ class DevicePresenter(
     }
 
     private fun runQuickCommand(command: String) {
-        val device = devices.getCurrentDevice() ?: return
+        val device = devices.getCurrentDevice() ?: run {
+            reportMissingDevice()
+            return
+        }
+        val acquisition = acquireAction() ?: return
         launchSafely(
             "run device command",
-            onError = {
-                view.setQuickCommandStatus(
-                    MyMessageBundle.message("adb.status.failed", it.message.orEmpty()),
-                    null
-                )
-            },
+            onError = { reportStatusError(it.message.orEmpty()) },
         ) {
-            val output = withContext(ioDispatcher) {
-                when (val parsed = AdbCommandLine.parse(command)) {
-                    is AdbCommandLine.Command.Shell -> adb.executeShell(device, parsed.command)
-                    is AdbCommandLine.Command.RawAdb -> adb.runRawAdb(device, parsed.args)
+            try {
+                val output = withContext(ioDispatcher) {
+                    when (val parsed = AdbCommandLine.parse(command)) {
+                        is AdbCommandLine.Command.Shell -> adb.executeShell(device, parsed.command)
+                        is AdbCommandLine.Command.RawAdb -> adb.runRawAdb(device, parsed.args)
+                    }
+                }.trim()
+                view.setQuickCommandStatus(
+                    quickCommandStatusMessage(output),
+                    output.ifEmpty { null },
+                    isError = output.startsWith(ADB_ERROR_PREFIX)
+                )
+                if (command.startsWith("adb root")) {
+                    showTempRootResult(output)
                 }
-            }.trim()
-            view.setQuickCommandStatus(quickCommandStatusMessage(output), output.ifEmpty { null })
-            if (command.startsWith("adb root")) {
-                showTempRootResult(output)
+            } finally {
+                releaseAction(acquisition)
             }
         }
     }
 
     /** Shows the adb root outcome in a dialog because adb exists/errors are easy to miss in the status line. */
-    private fun showTempRootResult(output: String) {
+    private suspend fun showTempRootResult(output: String) {
+        val failed = output.startsWith(ADB_ERROR_PREFIX)
         val summary = quickCommandStatusMessage(output).ifEmpty {
             MyMessageBundle.message("adb.dev.tempRootDone")
         }
         view.showTextResultDialog(
             MyMessageBundle.message("adb.dev.tempRootResultTitle"),
             summary,
-            output
+            output,
+            isError = failed
         )
     }
 
@@ -374,30 +557,48 @@ class DevicePresenter(
     }
 
     private fun shutdownDevice() {
-        val device = devices.getCurrentDevice() ?: return
+        val device = devices.getCurrentDevice() ?: run {
+            reportMissingDevice()
+            return
+        }
+        val acquisition = acquireAction() ?: return
         if (!view.confirm(
                 MyMessageBundle.message("adb.dev.confirm.title"),
                 MyMessageBundle.message("adb.dev.confirm.shutdown", device.serial)
             )
         ) {
+            releaseAction(acquisition)
             return
         }
         launchSafely("shutdown device") {
-            withContext(ioDispatcher) { adb.shutdown(device) }
+            try {
+                withContext(ioDispatcher) { adb.shutdown(device) }
+            } finally {
+                releaseAction(acquisition)
+            }
         }
     }
 
     private fun rebootDevice() {
-        val device = devices.getCurrentDevice() ?: return
+        val device = devices.getCurrentDevice() ?: run {
+            reportMissingDevice()
+            return
+        }
+        val acquisition = acquireAction() ?: return
         if (!view.confirm(
                 MyMessageBundle.message("adb.dev.confirm.title"),
                 MyMessageBundle.message("adb.dev.confirm.reboot", device.serial)
             )
         ) {
+            releaseAction(acquisition)
             return
         }
         launchSafely("reboot device") {
-            withContext(ioDispatcher) { adb.reboot(device) }
+            try {
+                withContext(ioDispatcher) { adb.reboot(device) }
+            } finally {
+                releaseAction(acquisition)
+            }
         }
     }
 

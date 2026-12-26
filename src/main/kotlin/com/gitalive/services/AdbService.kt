@@ -123,11 +123,14 @@ class AdbService(private val project: Project) : AdbCommands {
 
     private suspend fun runAdbArgs(timeoutSeconds: Long, vararg args: String): String {
         return try {
-            val adbPath = AndroidSdkLocator.adbPath(project.basePath) ?: return "ERROR: adb not found"
-            val result = AdbProcessRunner.run(
-                listOf(adbPath) + args.toList(),
-                timeoutSeconds
-            )
+            val adbPath = AndroidSdkLocator.cachedAdbPath(project.basePath) ?: return "ERROR: adb not found"
+            val adbSection = AdbCriticalSection.getInstance(project)
+            val result = adbSection.withAdb {
+                AdbProcessRunner.run(
+                    listOf(adbPath) + args.toList(),
+                    timeoutSeconds
+                )
+            }
             result.toAdbOutput(timeoutSeconds)
         } catch (e: CancellationException) {
             throw e

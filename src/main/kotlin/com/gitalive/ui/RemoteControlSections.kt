@@ -9,6 +9,7 @@ import com.gitalive.domain.PermissionAction
 import com.gitalive.domain.PermissionCommandCodec
 import com.gitalive.domain.PermissionFields
 import com.gitalive.services.AospPermissionCatalog
+import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.ComboBox
 import com.intellij.openapi.ui.popup.JBPopup
@@ -26,8 +27,14 @@ import javax.swing.JComponent
 import javax.swing.JLabel
 import javax.swing.JPanel
 
-internal abstract class CommandSection(private val project: Project) {
-    val component: JPanel = JPanel(GridBagLayout())
+internal abstract class CommandSection(protected val project: Project) {
+    protected var disposed: Boolean = false
+    val component: JPanel = object : JPanel(GridBagLayout()) {
+        override fun removeNotify() {
+            this@CommandSection.disposed = true
+            super.removeNotify()
+        }
+    }
     protected val body: JPanel = JPanel(GridBagLayout())
     private val rows = mutableListOf<RowEntry>()
 
@@ -400,10 +407,10 @@ internal class PermissionSection(project: Project) : CommandSection(project) {
     private val userField = HistoryFields.stored(
         HistoryFields.Keys.PERMISSION_USER, "adb.permission.userHint", 6
     )
-    private var permissions: List<String> = AospPermissionCatalog.loadLocal(project)
+    private var permissions: List<String> = emptyList()
     private val presetsButton = AccentButton(MyMessageBundle.message("adb.permission.presets")).apply {
         applyWrapContentSize(accentControlHeight())
-        isEnabled = permissions.isNotEmpty()
+        isEnabled = false
         addActionListener { createPresetsPopup().showUnderneathOf(this) }
     }
 
@@ -451,13 +458,28 @@ internal class PermissionSection(project: Project) : CommandSection(project) {
             onCopy = { recordHistory(); onCopy?.invoke(currentFields()) },
             onHistory = { onHistory?.invoke() }
         )
-        if (permissions.isEmpty()) {
-            AospPermissionCatalog.fetchRemoteAsync { loaded ->
-                permissions = loaded
-                presetsButton.isEnabled = loaded.isNotEmpty()
+        loadPermissionsAsync()
+        refreshVisibility()
+    }
+
+    private fun loadPermissionsAsync() {
+        val application = ApplicationManager.getApplication()
+        application.executeOnPooledThread {
+            val local = AospPermissionCatalog.loadLocal(project)
+            application.invokeLater {
+                if (disposed) return@invokeLater
+                if (local.isNotEmpty()) {
+                    permissions = local
+                    presetsButton.isEnabled = true
+                } else {
+                    AospPermissionCatalog.fetchRemoteAsync { loaded ->
+                        if (disposed) return@fetchRemoteAsync
+                        permissions = loaded
+                        presetsButton.isEnabled = loaded.isNotEmpty()
+                    }
+                }
             }
         }
-        refreshVisibility()
     }
 
     private fun createPresetsPopup(): JBPopup {

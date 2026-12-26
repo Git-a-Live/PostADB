@@ -6,7 +6,7 @@ import org.jetbrains.plugins.terminal.TerminalToolWindowManager
 
 class IdeTerminalLauncher(private val project: Project) : TerminalLauncher {
 
-    override suspend fun resolveAdbPath(): String? = AndroidSdkLocator.adbPath(project.basePath)
+    override suspend fun resolveAdbPath(): String? = AndroidSdkLocator.cachedAdbPath(project.basePath)
 
     override fun executeInNewTab(title: String, command: String) {
         val widget: TerminalWidget = TerminalToolWindowManager.getInstance(project)

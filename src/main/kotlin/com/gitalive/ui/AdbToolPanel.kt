@@ -3,6 +3,7 @@ package com.gitalive.ui
 import com.gitalive.MyMessageBundle
 import com.gitalive.PLUGIN_NAME
 import com.gitalive.model.DeviceInfo
+import com.gitalive.services.AdbCriticalSection
 import com.gitalive.services.AdbService
 import com.gitalive.services.DeviceManager
 import com.gitalive.services.IdeTerminalLauncher
@@ -59,9 +60,13 @@ class AdbToolPanel(private val project: Project) :
     private val adbService: AdbService = project.getService(AdbService::class.java)
     private val settings: AdbToolsSettings = AdbToolsSettings.getInstance()
     private val historyState: InputHistoryState = service()
+    private val adbSection: AdbCriticalSection = AdbCriticalSection.getInstance(project)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.EDT)
-    // All ADB CLI work is serialized so rapid UI actions keep submission order and state updates stay consistent.
-    private val adbDispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)
+    // adb is a critical resource: the presenters serialize every adb invocation with their own
+    // mutex (Structured Commands queues in submission order, Device Control allows one action at a
+    // time and rejects further clicks with a busy status). The dispatchers only move work off the EDT.
+    private val commandDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val deviceDispatcher: CoroutineDispatcher = Dispatchers.IO
     private val presenters = mutableListOf<BasePresenter>()
 
     private val deviceCombo = ComboBox<DeviceInfo>()
@@ -183,10 +188,11 @@ class AdbToolPanel(private val project: Project) :
                 adb = adbService,
                 settings = settings,
                 scope = scope,
-                ioDispatcher = adbDispatcher,
+                ioDispatcher = commandDispatcher,
                 terminal = IdeTerminalLauncher(project),
                 history = historyState,
-                loadKeyEvents = { KeyEventCatalog.load(project) }
+                loadKeyEvents = { KeyEventCatalog.load(project) },
+                adbSection = adbSection
             )
             presenters += presenter
             presenter.attach()
@@ -199,9 +205,10 @@ class AdbToolPanel(private val project: Project) :
                 devices = deviceManager,
                 adb = adbService,
                 scope = scope,
-                ioDispatcher = adbDispatcher,
+                ioDispatcher = deviceDispatcher,
                 openRunningDevices = { RunningDevicesLauncher.open(project) },
-                projectBasePath = project.basePath
+                projectBasePath = project.basePath,
+                adbSection = adbSection
             )
             presenters += presenter
             presenter.attach()
@@ -236,5 +243,5 @@ class AdbToolPanel(private val project: Project) :
     }
 
     private fun showConnectDialog() =
-        ConnectDeviceDialog(project, deviceManager, adbDispatcher).show()
+        ConnectDeviceDialog(project, deviceManager, deviceDispatcher).show()
 }

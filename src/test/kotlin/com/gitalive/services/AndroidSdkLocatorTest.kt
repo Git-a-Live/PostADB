@@ -30,6 +30,26 @@ class AndroidSdkLocatorTest {
     }
 
     @Test
+    fun cachedAdbPathReturnsResolvedExecutableFromLocalProperties() = runBlocking {
+        val projectDir = Files.createTempDirectory("adb-tools-project").toFile()
+        val sdkDir = File(projectDir, "sdk").apply { mkdirs() }
+        val platformTools = File(sdkDir, "platform-tools").apply { mkdirs() }
+        val adbExe = File(platformTools, "adb.exe").apply { writeText("") }
+        val adb = File(platformTools, "adb").apply { writeText("") }
+        val properties = Properties().apply { setProperty("sdk.dir", sdkDir.absolutePath) }
+        File(projectDir, "local.properties").outputStream().use { properties.store(it, null) }
+
+        try {
+            val first = AndroidSdkLocator.cachedAdbPath(projectDir.absolutePath)
+            val second = AndroidSdkLocator.cachedAdbPath(projectDir.absolutePath)
+            assertTrue(first == adbExe.absolutePath || first == adb.absolutePath)
+            assertEquals(first, second)
+        } finally {
+            projectDir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun findsHighestInstalledAndroidJar() {
         val projectDir = Files.createTempDirectory("adb-tools-project").toFile()
         val sdkDir = File(projectDir, "sdk").apply { mkdirs() }

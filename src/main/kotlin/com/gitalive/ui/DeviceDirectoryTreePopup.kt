@@ -46,6 +46,7 @@ internal class DeviceDirectoryTreePopup(
     ) : DefaultMutableTreeNode(label) {
         var loading = false
         var loaded = false
+        var loadSequence = 0L
 
         // Folders keep their expand handle even when empty or unreadable, matching Device Explorer.
         override fun isLeaf(): Boolean = !isDirectory
@@ -172,9 +173,12 @@ internal class DeviceDirectoryTreePopup(
     private fun requestChildren(node: DirectoryNode) {
         val path = node.remotePath ?: return
         node.loading = true
+        val sequence = ++node.loadSequence
         replaceChildren(node, listOf(placeholder(MyMessageBundle.message("adb.device.pushDirLoading"))))
         loadChildren(path) { listing ->
             if (closed) return@loadChildren
+            // Ignore a callback superseded by a newer load for the same node.
+            if (node.loadSequence != sequence) return@loadChildren
             node.loading = false
             node.loaded = true
             val children = if (listing.error != null) {

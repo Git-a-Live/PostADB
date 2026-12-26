@@ -3,6 +3,7 @@ package com.gitalive.services
 import com.intellij.openapi.diagnostic.logger
 import java.io.File
 import java.util.Properties
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Resolves Android SDK and ADB executable locations consistently across services:
@@ -25,6 +26,9 @@ object AndroidSdkLocator {
     private const val OS_NAME_PROPERTY = "os.name"
     private const val WINDOWS_OS_MARKER = "win"
     private val API_VERSION_PATTERN = Regex("^\\d+(?:\\.\\d+)?")
+
+    /** Resolved adb paths keyed by project base path; entries are re-resolved once removed from disk. */
+    private val adbPathCache = ConcurrentHashMap<String, String>()
 
     fun sdkHome(basePath: String?, env: Map<String, String> = System.getenv()): File? {
         if (!basePath.isNullOrBlank()) {
@@ -54,6 +58,15 @@ object AndroidSdkLocator {
             ).firstOrNull { it.isFile }?.let { return it.absolutePath }
         }
         return findAdbOnPath()
+    }
+
+    /** Cached [adbPath] for repeated invocations from the same project base path. */
+    suspend fun cachedAdbPath(basePath: String?): String? {
+        val key = basePath.orEmpty()
+        adbPathCache[key]?.let { cached -> if (File(cached).isFile) return cached }
+        val resolved = adbPath(basePath) ?: return null
+        adbPathCache[key] = resolved
+        return resolved
     }
 
     fun findLatestAndroidJar(basePath: String?, env: Map<String, String> = System.getenv()): File? {

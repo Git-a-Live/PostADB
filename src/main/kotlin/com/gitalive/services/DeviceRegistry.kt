@@ -11,5 +11,7 @@ interface DeviceRegistry {
     fun selectDevice(device: DeviceInfo?)
     fun addDeviceChangeListener(listener: (List<DeviceInfo>) -> Unit)
     fun removeDeviceChangeListener(listener: (List<DeviceInfo>) -> Unit)
+    fun addDeviceSelectionListener(listener: (DeviceInfo?) -> Unit) {}
+    fun removeDeviceSelectionListener(listener: (DeviceInfo?) -> Unit) {}
     suspend fun connectTcp(ip: String): String
 }

@@ -10,6 +10,7 @@ import com.gitalive.ui.applyWrapContentWidth
 import com.gitalive.ui.installOverflowTooltip
 import com.intellij.ide.BrowserUtil
 import com.intellij.ide.actions.RevealFileAction
+import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.fileChooser.FileChooser
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
@@ -256,17 +257,20 @@ class AdbToolsConfigurable : SearchableConfigurable {
             ProjectManager.getInstance().defaultProject,
             null
         ) ?: return
-        runCatching {
-            ConfigBackup.createBackup(directory.toNioPath())
-        }.fold(
-            onSuccess = { target ->
-                showBackupSuccess(target)
-            },
-            onFailure = { error ->
-                LOG.warn("$PLUGIN_NAME configuration backup failed", error)
-                showBackupStatus(MyMessageBundle.message("adb.settings.backupFailed", error.message.orEmpty()))
+        val application = ApplicationManager.getApplication()
+        val backupDir = directory.toNioPath()
+        application.executeOnPooledThread {
+            val result = runCatching { ConfigBackup.createBackup(backupDir) }
+            application.invokeLater {
+                result.fold(
+                    onSuccess = { target -> showBackupSuccess(target) },
+                    onFailure = { error ->
+                        LOG.warn("$PLUGIN_NAME configuration backup failed", error)
+                        showBackupStatus(MyMessageBundle.message("adb.settings.backupFailed", error.message.orEmpty()))
+                    }
+                )
             }
-        )
+        }
     }
 
     private fun showBackupSuccess(target: Path) {
@@ -305,21 +309,34 @@ class AdbToolsConfigurable : SearchableConfigurable {
             Messages.getQuestionIcon()
         ) == Messages.YES
         if (!confirmed) return
-        runCatching {
-            ConfigBackup.restoreBackup(file.toNioPath())
-        }.fold(
-            onSuccess = {
-                MyMessageBundle.refresh()
-                refreshLanguageOptions(settings.languageCode)
-                reset()
-                refreshToolWindow()
-                showBackupStatus(MyMessageBundle.message("adb.settings.restoreSuccess"))
-            },
-            onFailure = { error ->
-                LOG.warn("$PLUGIN_NAME configuration restore failed", error)
-                showBackupStatus(MyMessageBundle.message("adb.settings.restoreFailed", error.message.orEmpty()))
+        val application = ApplicationManager.getApplication()
+        val backupPath = file.toNioPath()
+        application.executeOnPooledThread {
+            val result = runCatching { ConfigBackup.read(backupPath) }
+            application.invokeLater {
+                result.fold(
+                    onSuccess = { data ->
+                        runCatching { ConfigBackup.applyBackup(data) }.fold(
+                            onSuccess = {
+                                MyMessageBundle.refresh()
+                                refreshLanguageOptions(settings.languageCode)
+                                reset()
+                                refreshToolWindow()
+                                showBackupStatus(MyMessageBundle.message("adb.settings.restoreSuccess"))
+                            },
+                            onFailure = { error ->
+                                LOG.warn("$PLUGIN_NAME configuration restore failed", error)
+                                showBackupStatus(MyMessageBundle.message("adb.settings.restoreFailed", error.message.orEmpty()))
+                            }
+                        )
+                    },
+                    onFailure = { error ->
+                        LOG.warn("$PLUGIN_NAME configuration restore failed", error)
+                        showBackupStatus(MyMessageBundle.message("adb.settings.restoreFailed", error.message.orEmpty()))
+                    }
+                )
             }
-        )
+        }
     }
 
     private fun exportTemplate() {
@@ -353,16 +370,23 @@ class AdbToolsConfigurable : SearchableConfigurable {
         val descriptor = FileChooserDescriptorFactory.createSingleFileDescriptor("properties")
             .withTitle(MyMessageBundle.message("adb.settings.importLanguage"))
         val file = FileChooser.chooseFile(descriptor, ProjectManager.getInstance().defaultProject, null) ?: return
-        ExternalLanguageRegistry.importFile(file.toNioPath()).fold(
-            onSuccess = { id ->
-                MyMessageBundle.refresh()
-                refreshLanguageOptions(id)
-                importStatusLabel?.text = MyMessageBundle.message("adb.settings.importSuccess", id)
-            },
-            onFailure = { error ->
-                importStatusLabel?.text = MyMessageBundle.message("adb.settings.importFailed", error.message.orEmpty())
+        val application = ApplicationManager.getApplication()
+        val source = file.toNioPath()
+        application.executeOnPooledThread {
+            val result = ExternalLanguageRegistry.importFile(source)
+            application.invokeLater {
+                result.fold(
+                    onSuccess = { id ->
+                        MyMessageBundle.refresh()
+                        refreshLanguageOptions(id)
+                        importStatusLabel?.text = MyMessageBundle.message("adb.settings.importSuccess", id)
+                    },
+                    onFailure = { error ->
+                        importStatusLabel?.text = MyMessageBundle.message("adb.settings.importFailed", error.message.orEmpty())
+                    }
+                )
             }
-        )
+        }
     }
 
     private fun refreshLanguageOptions(selectedCode: String) {

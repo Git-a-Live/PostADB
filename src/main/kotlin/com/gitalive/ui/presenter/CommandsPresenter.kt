@@ -17,6 +17,7 @@ import com.gitalive.domain.PermissionFields
 import com.gitalive.domain.WmCommandCodec
 import com.gitalive.domain.WmFields
 import com.gitalive.services.AdbCommands
+import com.gitalive.services.AdbCriticalSection
 import com.gitalive.services.AdbProcessRunner
 import com.gitalive.services.DeviceRegistry
 import com.gitalive.services.TerminalLauncher
@@ -57,6 +58,7 @@ class CommandsPresenter(
     private val terminal: TerminalLauncher,
     private val history: InputHistoryState = InputHistoryState(),
     private val loadKeyEvents: () -> List<KeyEventItem> = { emptyList() },
+    private val adbSection: AdbCriticalSection = AdbCriticalSection(),
 ) : BasePresenter(scope, ioDispatcher) {
 
     companion object {
@@ -193,38 +195,73 @@ class CommandsPresenter(
         view.onKeyCompletionQuery = null
     }
 
-    private fun showResult(title: String, summary: String, output: String = "") {
-        view.showResultDialog(title, summary, output)
+    private fun showResult(title: String, summary: String, output: String = "", isError: Boolean = false) {
+        view.showResultDialog(title, summary, output, isError)
     }
 
     private fun lastNonEmptyLine(output: String): String =
         output.lineSequence().map { it.trim() }.lastOrNull { it.isNotEmpty() }
             ?: MyMessageBundle.message("adb.status.noOutput")
 
+    /**
+     * Runs an adb call on the IO dispatcher. Every adb invocation is serialized through
+     * [AdbCriticalSection.withAdb] inside [AdbService]; user-triggered actions also hold the
+     * user-action slot through [admitUserAction].
+     */
+    private suspend fun adbCall(block: suspend () -> String): String =
+        withContext(ioDispatcher) { block() }
+
+    /**
+     * Admits a user-triggered command action against the user-action slot. When another user
+     * action (in this tab or another tool window tab) owns the slot, shows a busy dialog and
+     * returns null; the action is rejected, never queued.
+     */
+    private fun admitUserAction(title: String): AdbCriticalSection.Acquisition.Acquired? =
+        when (val acquisition = adbSection.tryAcquireForUserAction()) {
+            is AdbCriticalSection.Acquisition.Acquired -> acquisition
+            AdbCriticalSection.Acquisition.Busy -> {
+                view.showResultDialog(title, busyMessage(), "", isError = false)
+                null
+            }
+        }
+
+    private fun releaseAction(acquisition: AdbCriticalSection.Acquisition.Acquired) {
+        acquisition.release()
+    }
+
+    private fun busyMessage(): String = adbSection.busyMessage()
+
     private fun sendIntent(fields: IntentFields) {
         val title = MyMessageBundle.message("adb.intent.title")
         if (IntentCommandCodec.isEmpty(fields)) {
-            showResult(title, MyMessageBundle.message("adb.intent.nothingToSend"))
+            showResult(title, MyMessageBundle.message("adb.intent.nothingToSend"), isError = true)
             return
         }
         val command = IntentCommandCodec.build(fields)
+        val acquisition = admitUserAction(title) ?: return
         val device = devices.getCurrentDevice() ?: run {
-            showResult(title, MyMessageBundle.message("adb.status.noDevice"))
+            releaseAction(acquisition)
+            showResult(title, MyMessageBundle.message("adb.status.noDevice"), isError = true)
             return
         }
         settings.addIntentHistory(command)
         intentJob?.cancel()
         intentJob = launchSafely(
             "send intent",
-            onError = { showResult(title, MyMessageBundle.message("adb.status.failed", it.message.orEmpty())) },
+            onError = { err ->
+                releaseAction(acquisition)
+                showResult(title, MyMessageBundle.message("adb.status.failed", err.message.orEmpty()), isError = true)
+            },
         ) {
-            val output = withContext(ioDispatcher) { adb.executeShell(device, command) }
+            try {
+            val output = adbCall { adb.executeShell(device, command) }
             val prompt = "$ $command\n"
             if (isAdbFailure(output)) {
                 showResult(
                     title,
                     MyMessageBundle.message("adb.status.failed", output.removePrefix(ADB_ERROR_PREFIX).trim()),
-                    prompt + output
+                    prompt + output,
+                    isError = true
                 )
                 return@launchSafely
             }
@@ -233,8 +270,12 @@ class CommandsPresenter(
             showResult(
                 title,
                 if (failed) MyMessageBundle.message("adb.status.failed", summary) else summary,
-                prompt + output
+                prompt + output,
+                isError = failed
             )
+            } finally {
+                releaseAction(acquisition)
+            }
         }
     }
 
@@ -253,7 +294,7 @@ class CommandsPresenter(
     private fun copyIntent(fields: IntentFields) {
         val title = MyMessageBundle.message("adb.intent.title")
         if (IntentCommandCodec.isEmpty(fields)) {
-            showResult(title, MyMessageBundle.message("adb.status.nothingToCopy"))
+            showResult(title, MyMessageBundle.message("adb.status.nothingToCopy"), isError = true)
             return
         }
         val command = IntentCommandCodec.build(fields)
@@ -271,8 +312,10 @@ class CommandsPresenter(
         val title = MyMessageBundle.message("adb.tab.deeplink")
         val uri = DeeplinkCommandCodec.buildUri(fields)
         if (uri.isEmpty()) return
+        val acquisition = admitUserAction(title) ?: return
         val device = devices.getCurrentDevice() ?: run {
-            showResult(title, MyMessageBundle.message("adb.status.noDevice"))
+            releaseAction(acquisition)
+            showResult(title, MyMessageBundle.message("adb.status.noDevice"), isError = true)
             return
         }
         val action = fields.action.trim()
@@ -282,18 +325,26 @@ class CommandsPresenter(
         settings.addDeeplinkHistory(command)
         deeplinkJob = launchSafely(
             "launch deeplink",
-            onError = { showResult(title, MyMessageBundle.message("adb.status.failed", it.message.orEmpty())) },
+            onError = { err ->
+                releaseAction(acquisition)
+                showResult(title, MyMessageBundle.message("adb.status.failed", err.message.orEmpty()), isError = true)
+            },
         ) {
-            val output = withContext(ioDispatcher) { adb.startIntent(device, uri, action) }
-            val summary = output.lineSequence().map { it.trim() }.lastOrNull { it.isNotEmpty() }
-                ?: MyMessageBundle.message("adb.status.started")
-            val success = !output.contains("Error", ignoreCase = true) &&
-                !output.contains("unable to resolve", ignoreCase = true)
-            showResult(
-                title,
-                if (success) summary else MyMessageBundle.message("adb.status.failed", summary),
-                prompt + output
-            )
+            try {
+                val output = adbCall { adb.startIntent(device, uri, action) }
+                val summary = output.lineSequence().map { it.trim() }.lastOrNull { it.isNotEmpty() }
+                    ?: MyMessageBundle.message("adb.status.started")
+                val success = !output.contains("Error", ignoreCase = true) &&
+                    !output.contains("unable to resolve", ignoreCase = true)
+                showResult(
+                    title,
+                    if (success) summary else MyMessageBundle.message("adb.status.failed", summary),
+                    prompt + output,
+                    isError = !success
+                )
+            } finally {
+                releaseAction(acquisition)
+            }
         }
     }
 
@@ -301,7 +352,7 @@ class CommandsPresenter(
         val title = MyMessageBundle.message("adb.tab.deeplink")
         val command = DeeplinkCommandCodec.buildCommand(fields)
         if (command.isEmpty()) {
-            showResult(title, MyMessageBundle.message("adb.status.nothingToCopy"))
+            showResult(title, MyMessageBundle.message("adb.status.nothingToCopy"), isError = true)
             return
         }
         view.copyToClipboard(command)
@@ -317,12 +368,14 @@ class CommandsPresenter(
     private fun runMonkey(fields: MonkeyFields) {
         val title = MyMessageBundle.message("adb.monkey.title")
         if (MonkeyCommandCodec.isEmpty(fields)) {
-            showResult(title, MyMessageBundle.message("adb.monkey.nothingToRun"))
+            showResult(title, MyMessageBundle.message("adb.monkey.nothingToRun"), isError = true)
             return
         }
         val command = MonkeyCommandCodec.build(fields)
+        val acquisition = admitUserAction(title) ?: return
         val device = devices.getCurrentDevice() ?: run {
-            showResult(title, MyMessageBundle.message("adb.status.noDevice"))
+            releaseAction(acquisition)
+            showResult(title, MyMessageBundle.message("adb.status.noDevice"), isError = true)
             return
         }
         val prompt = "$ $command\n"
@@ -330,35 +383,45 @@ class CommandsPresenter(
         monkeyJob?.cancel()
         monkeyJob = launchSafely(
             "run monkey",
-            onError = { showResult(title, MyMessageBundle.message("adb.status.failed", it.message.orEmpty())) },
+            onError = { err ->
+                releaseAction(acquisition)
+                showResult(title, MyMessageBundle.message("adb.status.failed", err.message.orEmpty()), isError = true)
+            },
         ) {
-            val output = withContext(ioDispatcher) {
-                adb.executeShell(device, command, AdbProcessRunner.Timeouts.MONKEY_SECONDS)
+            try {
+                val output = adbCall {
+                    adb.executeShell(device, command, AdbProcessRunner.Timeouts.MONKEY_SECONDS)
+                }
+                val summary = lastNonEmptyLine(output)
+                val failed = MonkeyCommandCodec.isFailedOutput(output)
+                showResult(
+                    title,
+                    if (failed) MyMessageBundle.message("adb.status.failed", summary)
+                    else MyMessageBundle.message("adb.monkey.finished"),
+                    prompt + output,
+                    isError = failed
+                )
+            } finally {
+                releaseAction(acquisition)
             }
-            val summary = lastNonEmptyLine(output)
-            val failed = MonkeyCommandCodec.isFailedOutput(output)
-            showResult(
-                title,
-                if (failed) MyMessageBundle.message("adb.status.failed", summary)
-                else MyMessageBundle.message("adb.monkey.finished"),
-                prompt + output
-            )
         }
     }
 
     private fun stopMonkey() {
         val title = MyMessageBundle.message("adb.monkey.title")
         val device = devices.getCurrentDevice() ?: run {
-            showResult(title, MyMessageBundle.message("adb.status.noDevice"))
+            showResult(title, MyMessageBundle.message("adb.status.noDevice"), isError = true)
             return
         }
+        // Cancel the running monkey command so its adb process is terminated and the adb critical
+        // section is released before the stop command runs.
         monkeyJob?.cancel()
         launchSafely(
             "stop monkey",
-            onError = { showResult(title, MyMessageBundle.message("adb.status.failed", it.message.orEmpty())) },
+            onError = { showResult(title, MyMessageBundle.message("adb.status.failed", it.message.orEmpty()), isError = true) },
         ) {
             val command = MonkeyCommandCodec.STOP_COMMAND
-            val output = withContext(ioDispatcher) { adb.executeShell(device, command) }
+            val output = adbCall { adb.executeShell(device, command) }
             showResult(title, MyMessageBundle.message("adb.monkey.stopped"), "$ $command\n$output")
         }
     }
@@ -366,7 +429,7 @@ class CommandsPresenter(
     private fun copyMonkey(fields: MonkeyFields) {
         val title = MyMessageBundle.message("adb.monkey.title")
         if (MonkeyCommandCodec.isEmpty(fields)) {
-            showResult(title, MyMessageBundle.message("adb.status.nothingToCopy"))
+            showResult(title, MyMessageBundle.message("adb.status.nothingToCopy"), isError = true)
             return
         }
         val command = MonkeyCommandCodec.build(fields)
@@ -383,12 +446,14 @@ class CommandsPresenter(
     private fun runContent(fields: ContentFields) {
         val title = MyMessageBundle.message("adb.content.title")
         if (fields.uri.isBlank()) {
-            showResult(title, MyMessageBundle.message("adb.content.nothingToRun"))
+            showResult(title, MyMessageBundle.message("adb.content.nothingToRun"), isError = true)
             return
         }
         val command = ContentCommandCodec.build(fields)
+        val acquisition = admitUserAction(title) ?: return
         val device = devices.getCurrentDevice() ?: run {
-            showResult(title, MyMessageBundle.message("adb.status.noDevice"))
+            releaseAction(acquisition)
+            showResult(title, MyMessageBundle.message("adb.status.noDevice"), isError = true)
             return
         }
         val prompt = "$ $command\n"
@@ -396,27 +461,35 @@ class CommandsPresenter(
         contentJob?.cancel()
         contentJob = launchSafely(
             "run content command",
-            onError = { showResult(title, MyMessageBundle.message("adb.status.failed", it.message.orEmpty()), prompt) },
+            onError = { err ->
+                releaseAction(acquisition)
+                showResult(title, MyMessageBundle.message("adb.status.failed", err.message.orEmpty()), prompt, isError = true)
+            },
         ) {
-            val output = withContext(ioDispatcher) { adb.executeShell(device, command) }
-            if (isAdbFailure(output)) {
-                showResult(
-                    title,
-                    MyMessageBundle.message("adb.status.failed", output.removePrefix(ADB_ERROR_PREFIX).trim()),
-                    prompt + output
-                )
-                return@launchSafely
+            try {
+                val output = adbCall { adb.executeShell(device, command) }
+                if (isAdbFailure(output)) {
+                    showResult(
+                        title,
+                        MyMessageBundle.message("adb.status.failed", output.removePrefix(ADB_ERROR_PREFIX).trim()),
+                        prompt + output,
+                        isError = true
+                    )
+                    return@launchSafely
+                }
+                val summary = if (output.isBlank()) MyMessageBundle.message("adb.status.noOutput") else lastNonEmptyLine(output)
+                val failed = hasErrorOutput(output)
+                showResult(title, if (failed) MyMessageBundle.message("adb.status.failed", summary) else summary, prompt + output, isError = failed)
+            } finally {
+                releaseAction(acquisition)
             }
-            val summary = if (output.isBlank()) MyMessageBundle.message("adb.status.noOutput") else lastNonEmptyLine(output)
-            val failed = hasErrorOutput(output)
-            showResult(title, if (failed) MyMessageBundle.message("adb.status.failed", summary) else summary, prompt + output)
         }
     }
 
     private fun copyContent(fields: ContentFields) {
         val title = MyMessageBundle.message("adb.content.title")
         if (fields.uri.isBlank()) {
-            showResult(title, MyMessageBundle.message("adb.content.nothingToRun"))
+            showResult(title, MyMessageBundle.message("adb.content.nothingToRun"), isError = true)
             return
         }
         val command = ContentCommandCodec.build(fields)
@@ -433,12 +506,14 @@ class CommandsPresenter(
     private fun runPermission(fields: PermissionFields) {
         val title = MyMessageBundle.message("adb.permission.title")
         if (fields.packageName.isBlank() || fields.permission.isBlank()) {
-            showResult(title, MyMessageBundle.message("adb.permission.nothingToRun"))
+            showResult(title, MyMessageBundle.message("adb.permission.nothingToRun"), isError = true)
             return
         }
         val command = PermissionCommandCodec.build(fields)
+        val acquisition = admitUserAction(title) ?: return
         val device = devices.getCurrentDevice() ?: run {
-            showResult(title, MyMessageBundle.message("adb.status.noDevice"))
+            releaseAction(acquisition)
+            showResult(title, MyMessageBundle.message("adb.status.noDevice"), isError = true)
             return
         }
         val prompt = "$ $command\n"
@@ -446,31 +521,39 @@ class CommandsPresenter(
         permissionJob?.cancel()
         permissionJob = launchSafely(
             "run permission command",
-            onError = { showResult(title, MyMessageBundle.message("adb.status.failed", it.message.orEmpty()), prompt) },
+            onError = { err ->
+                releaseAction(acquisition)
+                showResult(title, MyMessageBundle.message("adb.status.failed", err.message.orEmpty()), prompt, isError = true)
+            },
         ) {
-            val output = withContext(ioDispatcher) { adb.executeShell(device, command) }
-            if (isAdbFailure(output)) {
-                showResult(
-                    title,
-                    MyMessageBundle.message("adb.status.failed", output.removePrefix(ADB_ERROR_PREFIX).trim()),
-                    prompt + output
-                )
-                return@launchSafely
+            try {
+                val output = adbCall { adb.executeShell(device, command) }
+                if (isAdbFailure(output)) {
+                    showResult(
+                        title,
+                        MyMessageBundle.message("adb.status.failed", output.removePrefix(ADB_ERROR_PREFIX).trim()),
+                        prompt + output,
+                        isError = true
+                    )
+                    return@launchSafely
+                }
+                val summary = if (output.isBlank()) {
+                    MyMessageBundle.message("adb.result.shellDone")
+                } else {
+                    lastNonEmptyLine(output)
+                }
+                val failed = hasErrorOutput(output)
+                showResult(title, if (failed) MyMessageBundle.message("adb.status.failed", summary) else summary, prompt + output, isError = failed)
+            } finally {
+                releaseAction(acquisition)
             }
-            val summary = if (output.isBlank()) {
-                MyMessageBundle.message("adb.result.shellDone")
-            } else {
-                lastNonEmptyLine(output)
-            }
-            val failed = hasErrorOutput(output)
-            showResult(title, if (failed) MyMessageBundle.message("adb.status.failed", summary) else summary, prompt + output)
         }
     }
 
     private fun copyPermission(fields: PermissionFields) {
         val title = MyMessageBundle.message("adb.permission.title")
         if (fields.packageName.isBlank() || fields.permission.isBlank()) {
-            showResult(title, MyMessageBundle.message("adb.permission.nothingToRun"))
+            showResult(title, MyMessageBundle.message("adb.permission.nothingToRun"), isError = true)
             return
         }
         val command = PermissionCommandCodec.build(fields)
@@ -486,12 +569,14 @@ class CommandsPresenter(
     private fun runInput(fields: InputFields) {
         val title = MyMessageBundle.message("adb.input.title")
         if (InputCommandCodec.isEmpty(fields)) {
-            showResult(title, MyMessageBundle.message("adb.input.nothingToRun"))
+            showResult(title, MyMessageBundle.message("adb.input.nothingToRun"), isError = true)
             return
         }
         val command = InputCommandCodec.build(fields)
+        val acquisition = admitUserAction(title) ?: return
         val device = devices.getCurrentDevice() ?: run {
-            showResult(title, MyMessageBundle.message("adb.status.noDevice"))
+            releaseAction(acquisition)
+            showResult(title, MyMessageBundle.message("adb.status.noDevice"), isError = true)
             return
         }
         val prompt = "$ $command\n"
@@ -499,26 +584,35 @@ class CommandsPresenter(
         inputJob?.cancel()
         inputJob = launchSafely(
             "run input command",
-            onError = { showResult(title, MyMessageBundle.message("adb.status.failed", it.message.orEmpty()), prompt) },
+            onError = { err ->
+                releaseAction(acquisition)
+                showResult(title, MyMessageBundle.message("adb.status.failed", err.message.orEmpty()), prompt, isError = true)
+            },
         ) {
-            val output = withContext(ioDispatcher) { adb.executeShell(device, command) }
-            if (isAdbFailure(output)) {
-                showResult(
-                    title,
-                    MyMessageBundle.message("adb.status.failed", output.removePrefix(ADB_ERROR_PREFIX).trim()),
-                    prompt + output
-                )
-                return@launchSafely
+            try {
+                val output = adbCall { adb.executeShell(device, command) }
+                if (isAdbFailure(output)) {
+                    showResult(
+                        title,
+                        MyMessageBundle.message("adb.status.failed", output.removePrefix(ADB_ERROR_PREFIX).trim()),
+                        prompt + output,
+                        isError = true
+                    )
+                    return@launchSafely
+                }
+                val summary = if (output.isBlank()) MyMessageBundle.message("adb.result.shellDone") else lastNonEmptyLine(output)
+                val failed = hasErrorOutput(output)
+                showResult(title, if (failed) MyMessageBundle.message("adb.status.failed", summary) else summary, prompt + output, isError = failed)
+            } finally {
+                releaseAction(acquisition)
             }
-            val summary = if (output.isBlank()) MyMessageBundle.message("adb.result.shellDone") else lastNonEmptyLine(output)
-            showResult(title, summary, prompt + output)
         }
     }
 
     private fun copyInput(fields: InputFields) {
         val title = MyMessageBundle.message("adb.input.title")
         if (InputCommandCodec.isEmpty(fields)) {
-            showResult(title, MyMessageBundle.message("adb.status.nothingToCopy"))
+            showResult(title, MyMessageBundle.message("adb.status.nothingToCopy"), isError = true)
             return
         }
         val command = InputCommandCodec.build(fields)
@@ -535,12 +629,14 @@ class CommandsPresenter(
     private fun runWm(fields: WmFields) {
         val title = MyMessageBundle.message("adb.wm.title")
         if (WmCommandCodec.isEmpty(fields)) {
-            showResult(title, MyMessageBundle.message("adb.wm.nothingToRun"))
+            showResult(title, MyMessageBundle.message("adb.wm.nothingToRun"), isError = true)
             return
         }
         val command = WmCommandCodec.build(fields)
+        val acquisition = admitUserAction(title) ?: return
         val device = devices.getCurrentDevice() ?: run {
-            showResult(title, MyMessageBundle.message("adb.status.noDevice"))
+            releaseAction(acquisition)
+            showResult(title, MyMessageBundle.message("adb.status.noDevice"), isError = true)
             return
         }
         val prompt = "$ $command\n"
@@ -548,26 +644,35 @@ class CommandsPresenter(
         wmJob?.cancel()
         wmJob = launchSafely(
             "run wm command",
-            onError = { showResult(title, MyMessageBundle.message("adb.status.failed", it.message.orEmpty()), prompt) },
+            onError = { err ->
+                releaseAction(acquisition)
+                showResult(title, MyMessageBundle.message("adb.status.failed", err.message.orEmpty()), prompt, isError = true)
+            },
         ) {
-            val output = withContext(ioDispatcher) { adb.executeShell(device, command) }
-            if (isAdbFailure(output)) {
-                showResult(
-                    title,
-                    MyMessageBundle.message("adb.status.failed", output.removePrefix(ADB_ERROR_PREFIX).trim()),
-                    prompt + output
-                )
-                return@launchSafely
+            try {
+                val output = adbCall { adb.executeShell(device, command) }
+                if (isAdbFailure(output)) {
+                    showResult(
+                        title,
+                        MyMessageBundle.message("adb.status.failed", output.removePrefix(ADB_ERROR_PREFIX).trim()),
+                        prompt + output,
+                        isError = true
+                    )
+                    return@launchSafely
+                }
+                val summary = if (output.isBlank()) MyMessageBundle.message("adb.result.shellDone") else lastNonEmptyLine(output)
+                val failed = hasErrorOutput(output)
+                showResult(title, if (failed) MyMessageBundle.message("adb.status.failed", summary) else summary, prompt + output, isError = failed)
+            } finally {
+                releaseAction(acquisition)
             }
-            val summary = if (output.isBlank()) MyMessageBundle.message("adb.result.shellDone") else lastNonEmptyLine(output)
-            showResult(title, summary, prompt + output)
         }
     }
 
     private fun copyWm(fields: WmFields) {
         val title = MyMessageBundle.message("adb.wm.title")
         if (WmCommandCodec.isEmpty(fields)) {
-            showResult(title, MyMessageBundle.message("adb.status.nothingToCopy"))
+            showResult(title, MyMessageBundle.message("adb.status.nothingToCopy"), isError = true)
             return
         }
         val command = WmCommandCodec.build(fields)
@@ -584,46 +689,54 @@ class CommandsPresenter(
     private fun installApk(rawPath: String, flags: String, options: String) {
         val path = rawPath.trim()
         if (path.isEmpty()) {
-            view.setInstallStatus(MyMessageBundle.message("adb.app.selectApkFirst"), null)
+            view.setInstallStatus(MyMessageBundle.message("adb.app.selectApkFirst"), null, isError = true)
             return
         }
         val device = devices.getCurrentDevice() ?: run {
-            view.setInstallStatus(MyMessageBundle.message("adb.status.noDevice"), null)
+            view.setInstallStatus(MyMessageBundle.message("adb.status.noDevice"), null, isError = true)
             return
         }
         val extension = File(path).extension.lowercase(Locale.ROOT)
         if (extension == "aab") {
-            view.setInstallStatus(MyMessageBundle.message("adb.app.aabNotInstallable"), path)
+            view.setInstallStatus(MyMessageBundle.message("adb.app.aabNotInstallable"), path, isError = true)
             return
         }
         if (extension !in INSTALL_EXTENSIONS) {
-            view.setInstallStatus(MyMessageBundle.message("adb.app.installFailed"), path)
+            view.setInstallStatus(MyMessageBundle.message("adb.app.installFailed"), path, isError = true)
             return
         }
+        val acquisition = admitUserAction(MyMessageBundle.message("adb.ops.installTitle")) ?: return
         view.setInstallStatus(MyMessageBundle.message("adb.app.installing"), path)
+        // Cancel the previous install so its adb process is killed and the user-action slot is freed.
         installJob?.cancel()
         installJob = launchSafely(
             "install APK",
             onError = {
                 view.setInstallStatus(
                     MyMessageBundle.message("adb.app.installFailed"),
-                    it.message.orEmpty()
+                    it.message.orEmpty(),
+                    isError = true
                 )
             },
         ) {
-            val installArgs = buildInstallArgs(flags, options)
-            val output = withContext(ioDispatcher) {
-                if (extension == "apk") adb.installApk(device, path, installArgs)
-                else installSplitArchive(device, path, installArgs)
-            }
-            val success = output.contains("Success", ignoreCase = true)
-            if (success) {
-                view.setInstallStatus(MyMessageBundle.message("adb.app.installComplete"), output)
-            } else {
-                view.setInstallStatus(
-                    MyMessageBundle.message("adb.app.installFailed"),
-                    output.ifBlank { MyMessageBundle.message("adb.status.noOutput") }
-                )
+            try {
+                val installArgs = buildInstallArgs(flags, options)
+                val output = adbCall {
+                    if (extension == "apk") adb.installApk(device, path, installArgs)
+                    else installSplitArchive(device, path, installArgs)
+                }
+                val success = output.contains("Success", ignoreCase = true)
+                if (success) {
+                    view.setInstallStatus(MyMessageBundle.message("adb.app.installComplete"), output)
+                } else {
+                    view.setInstallStatus(
+                        MyMessageBundle.message("adb.app.installFailed"),
+                        output.ifBlank { MyMessageBundle.message("adb.status.noOutput") },
+                        isError = true
+                    )
+                }
+            } finally {
+                releaseAction(acquisition)
             }
         }
     }
@@ -653,59 +766,73 @@ class CommandsPresenter(
 
     private fun loadPackages() {
         val device = devices.getCurrentDevice() ?: run {
-            view.setStatus(MyMessageBundle.message("adb.app.noDeviceSelected"))
+            view.setStatus(MyMessageBundle.message("adb.app.noDeviceSelected"), isError = true)
             return
         }
+        val acquisition = admitUserAction(MyMessageBundle.message("adb.app.packagesTitle")) ?: return
         loadPackagesJob?.cancel()
         view.setStatus(MyMessageBundle.message("adb.app.loadingPackages"))
         view.clearPackages()
         view.clearPackageList()
         loadPackagesJob = launchSafely(
             "load packages",
-            onError = { view.setStatus(MyMessageBundle.message("adb.status.failed", it.message.orEmpty())) },
+            onError = { view.setStatus(MyMessageBundle.message("adb.status.failed", it.message.orEmpty()), isError = true) },
         ) {
-            val output = withContext(ioDispatcher) {
-                adb.executeShell(device, AdbShellCommands.LIST_THIRD_PARTY_PACKAGES)
+            try {
+                val output = adbCall {
+                    adb.executeShell(device, AdbShellCommands.LIST_THIRD_PARTY_PACKAGES)
+                }
+                if (output.startsWith(ADB_ERROR_PREFIX)) {
+                    view.setStatus(
+                        MyMessageBundle.message("adb.status.failed", output.removePrefix(ADB_ERROR_PREFIX).trim()),
+                        isError = true
+                    )
+                    return@launchSafely
+                }
+                val packages = output.lines()
+                    .filter { it.startsWith(AdbShellCommands.PACKAGE_PREFIX) }
+                    .map { it.removePrefix(AdbShellCommands.PACKAGE_PREFIX) }
+                    .sorted()
+                view.setPackages(packages)
+                view.setStatus(MyMessageBundle.message("adb.app.foundPackages", packages.size))
+            } finally {
+                releaseAction(acquisition)
             }
-            if (output.startsWith(ADB_ERROR_PREFIX)) {
-                view.setStatus(MyMessageBundle.message("adb.status.failed", output.removePrefix(ADB_ERROR_PREFIX).trim()))
-                return@launchSafely
-            }
-            val packages = output.lines()
-                .filter { it.startsWith(AdbShellCommands.PACKAGE_PREFIX) }
-                .map { it.removePrefix(AdbShellCommands.PACKAGE_PREFIX) }
-                .sorted()
-            view.setPackages(packages)
-            view.setStatus(MyMessageBundle.message("adb.app.foundPackages", packages.size))
         }
     }
 
     private fun executePackageAction(action: PackageAction, rawPackage: String, rawUser: String) {
         val pkg = rawPackage.trim()
         if (pkg.isEmpty()) {
-            view.setStatus(MyMessageBundle.message("adb.app.enterPackage"))
+            view.setStatus(MyMessageBundle.message("adb.app.enterPackage"), isError = true)
             return
         }
         val device = devices.getCurrentDevice() ?: run {
-            view.setStatus(MyMessageBundle.message("adb.status.noDevice"))
+            view.setStatus(MyMessageBundle.message("adb.status.noDevice"), isError = true)
             return
         }
         val user = rawUser.trim().ifEmpty { "0" }
         if (action == PackageAction.DISABLE || action == PackageAction.ENABLE) {
             if (user.toIntOrNull() == null || user.toInt() < 0) {
-                view.setStatus(MyMessageBundle.message("adb.app.invalidUser", user))
+                view.setStatus(MyMessageBundle.message("adb.app.invalidUser", user), isError = true)
                 return
             }
         }
+        val acquisition = admitUserAction(MyMessageBundle.message("adb.app.packagesTitle")) ?: return
         addPackageHistory(pkg)
         packageActionJob?.cancel()
         view.setStatus(MyMessageBundle.message("adb.app.actionRunning", action.label(), pkg))
         packageActionJob = launchSafely(
             "package action",
-            onError = { view.setStatus(MyMessageBundle.message("adb.status.failed", it.message.orEmpty())) },
+            onError = { view.setStatus(MyMessageBundle.message("adb.status.failed", it.message.orEmpty()), isError = true) },
         ) {
-            val result = withContext(ioDispatcher) { runPackageAction(action, device, pkg, user) }
-            view.setStatus(packageActionResult(action, pkg, result))
+            try {
+                val result = adbCall { runPackageAction(action, device, pkg, user) }
+                val outcome = packageActionResult(action, pkg, result)
+                view.setStatus(outcome.message, outcome.isError)
+            } finally {
+                releaseAction(acquisition)
+            }
         }
     }
 
@@ -719,24 +846,33 @@ class CommandsPresenter(
             PackageAction.ENABLE -> adb.executeShell(device, AdbShellCommands.enablePackage(pkg, user))
         }
 
-    private fun packageActionResult(action: PackageAction, pkg: String, result: String): String {
+    private data class PackageActionOutcome(val message: String, val isError: Boolean)
+
+    private fun packageActionResult(action: PackageAction, pkg: String, result: String): PackageActionOutcome {
         if (action == PackageAction.UNINSTALL) {
             if (isUninstallFailure(result)) {
                 val trimmed = result.trim()
                 val detail = if (isAdbFailure(trimmed)) trimmed.removePrefix(ADB_ERROR_PREFIX).trim() else trimmed
-                return MyMessageBundle.message("adb.status.failed", detail)
+                return PackageActionOutcome(MyMessageBundle.message("adb.status.failed", detail), isError = true)
             }
-            return MyMessageBundle.message("adb.app.actionDone", action.label(), pkg)
+            return PackageActionOutcome(MyMessageBundle.message("adb.app.actionDone", action.label(), pkg), isError = false)
         }
         if (isAdbFailure(result)) {
-            return MyMessageBundle.message("adb.status.failed", result.removePrefix(ADB_ERROR_PREFIX).trim())
+            return PackageActionOutcome(
+                MyMessageBundle.message("adb.status.failed", result.removePrefix(ADB_ERROR_PREFIX).trim()),
+                isError = true
+            )
         }
-        if (action == PackageAction.START && result.isNotBlank()) return result.trim()
+        if (action == PackageAction.START && result.isNotBlank()) {
+            return PackageActionOutcome(result.trim(), isError = false)
+        }
         if (action == PackageAction.DISABLE || action == PackageAction.ENABLE) {
             val failure = result.lines().firstOrNull { it.contains("Failure", ignoreCase = true) }
-            if (failure != null) return MyMessageBundle.message("adb.status.failed", failure.trim())
+            if (failure != null) {
+                return PackageActionOutcome(MyMessageBundle.message("adb.status.failed", failure.trim()), isError = true)
+            }
         }
-        return MyMessageBundle.message("adb.app.actionDone", action.label(), pkg)
+        return PackageActionOutcome(MyMessageBundle.message("adb.app.actionDone", action.label(), pkg), isError = false)
     }
 
     private fun addPackageHistory(pkg: String) {
@@ -767,21 +903,39 @@ class CommandsPresenter(
         args.split(' ').contains("--longpress") && args.split(' ').contains("--duration")
 
     private fun sendKey(args: String, key: String, displayId: String) {
-        val device = devices.getCurrentDevice() ?: return
+        val title = MyMessageBundle.message("adb.remote.keyEvents")
+        val device = devices.getCurrentDevice() ?: run {
+            showResult(title, MyMessageBundle.message("adb.status.noDevice"), isError = true)
+            return
+        }
         val keyArg = if (args.isEmpty()) key else "$args $key"
+        val acquisition = admitUserAction(title) ?: return
         launchSafely(
             "send key event",
-            onError = { logKeyEventFailure("key", keyArg, it) },
+            onError = {
+                logKeyEventFailure("key", keyArg, it)
+                releaseAction(acquisition)
+                showResult(title, MyMessageBundle.message("adb.status.failed", it.message.orEmpty()), isError = true)
+            },
         ) {
-            val output = withContext(ioDispatcher) { adb.sendKeyEvent(device, keyArg, displayId) }
-            reportKeyEventAdbFailure("key", keyArg, output)
+            try {
+                val output = adbCall { adb.sendKeyEvent(device, keyArg, displayId) }
+                reportKeyEventAdbFailure(title, "key", keyArg, output)
+            } finally {
+                releaseAction(acquisition)
+            }
         }
     }
 
     private fun sendText(raw: String, displayId: String) {
+        val title = MyMessageBundle.message("adb.remote.textTitle")
         val text = raw.trim()
         if (text.isEmpty()) return
-        val device = devices.getCurrentDevice() ?: return
+        val device = devices.getCurrentDevice() ?: run {
+            showResult(title, MyMessageBundle.message("adb.status.noDevice"), isError = true)
+            return
+        }
+        val acquisition = admitUserAction(title) ?: return
 
         history.addRecord(text)
         view.showHistory(history.getRecords())
@@ -789,16 +943,25 @@ class CommandsPresenter(
 
         launchSafely(
             "send text",
-            onError = { logKeyEventFailure("text", text, it) },
+            onError = {
+                logKeyEventFailure("text", text, it)
+                releaseAction(acquisition)
+                showResult(title, MyMessageBundle.message("adb.status.failed", it.message.orEmpty()), isError = true)
+            },
         ) {
-            val output = withContext(ioDispatcher) { adb.sendText(device, text, displayId) }
-            reportKeyEventAdbFailure("text", text, output)
+            try {
+                val output = adbCall { adb.sendText(device, text, displayId) }
+                reportKeyEventAdbFailure(title, "text", text, output)
+            } finally {
+                releaseAction(acquisition)
+            }
         }
     }
 
-    private fun reportKeyEventAdbFailure(kind: String, payload: String, output: String) {
+    private fun reportKeyEventAdbFailure(title: String, kind: String, payload: String, output: String) {
         if (output.startsWith(ADB_ERROR_PREFIX)) {
             log.warn("$PLUGIN_NAME: send $kind failed: $output [$payload]")
+            showResult(title, MyMessageBundle.message("adb.status.failed", output.removePrefix(ADB_ERROR_PREFIX).trim()), isError = true)
         }
     }
 
@@ -809,18 +972,19 @@ class CommandsPresenter(
     private fun pushFile(rawLocalPath: String, rawRemoteDir: String) {
         val localPath = rawLocalPath.trim()
         if (localPath.isEmpty()) {
-            view.setTransferStatus(MyMessageBundle.message("adb.device.pushSelectFirst"), null)
+            view.setTransferStatus(MyMessageBundle.message("adb.device.pushSelectFirst"), null, isError = true)
             return
         }
         val localFile = File(localPath)
         if (!localFile.isFile) {
-            view.setTransferStatus(MyMessageBundle.message("adb.device.pushNoFile", localPath), null)
+            view.setTransferStatus(MyMessageBundle.message("adb.device.pushNoFile", localPath), null, isError = true)
             return
         }
         val device = devices.getCurrentDevice() ?: run {
-            view.setTransferStatus(MyMessageBundle.message("adb.status.noDevice"), null)
+            view.setTransferStatus(MyMessageBundle.message("adb.status.noDevice"), null, isError = true)
             return
         }
+        val acquisition = admitUserAction(MyMessageBundle.message("adb.ops.transferTitle")) ?: return
         val remoteTarget = DeviceFileTransfer.remoteTarget(rawRemoteDir, localFile.name)
         pushJob?.cancel()
         view.setTransferStatus(
@@ -832,26 +996,32 @@ class CommandsPresenter(
             onError = {
                 view.setTransferStatus(
                     MyMessageBundle.message("adb.device.pushFailed", it.message.orEmpty()),
-                    null
+                    null,
+                    isError = true
                 )
             },
         ) {
-            val output = withContext(ioDispatcher) {
-                adb.pushFile(device, localPath, remoteTarget)
-            }.trim()
-            if (isPushFailure(output)) {
-                view.setTransferStatus(
-                    MyMessageBundle.message(
-                        "adb.device.pushFailed",
-                        output.ifEmpty { MyMessageBundle.message("adb.status.noOutput") }
-                    ),
-                    output.ifEmpty { null }
-                )
-            } else {
-                view.setTransferStatus(
-                    MyMessageBundle.message("adb.device.pushComplete", remoteTarget),
-                    output.ifEmpty { null }
-                )
+            try {
+                val output = adbCall {
+                    adb.pushFile(device, localPath, remoteTarget)
+                }.trim()
+                if (isPushFailure(output)) {
+                    view.setTransferStatus(
+                        MyMessageBundle.message(
+                            "adb.device.pushFailed",
+                            output.ifEmpty { MyMessageBundle.message("adb.status.noOutput") }
+                        ),
+                        output.ifEmpty { null },
+                        isError = true
+                    )
+                } else {
+                    view.setTransferStatus(
+                        MyMessageBundle.message("adb.device.pushComplete", remoteTarget),
+                        output.ifEmpty { null }
+                    )
+                }
+            } finally {
+                releaseAction(acquisition)
             }
         }
     }
@@ -866,8 +1036,16 @@ class CommandsPresenter(
             "list device directories",
             onError = { onResult(DeviceDirectoryListing(error = it.message.orEmpty())) },
         ) {
-            val output = withContext(ioDispatcher) {
-                adb.executeShell(device, DeviceDirectoryListingParser.listCommand(path))
+            // Background tree picker read: a running user action yields the busy message instead
+            // of waiting; adb serialization itself is handled inside withAdb.
+            if (adbSection.isBusy) {
+                onResult(DeviceDirectoryListing(error = busyMessage()))
+                return@launchSafely
+            }
+            val output = adbSection.withAdb {
+                adbCall {
+                    adb.executeShell(device, DeviceDirectoryListingParser.listCommand(path))
+                }
             }
             onResult(DeviceDirectoryListingParser.parse(output))
         }

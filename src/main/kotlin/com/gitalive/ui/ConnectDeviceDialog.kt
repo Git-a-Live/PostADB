@@ -1,11 +1,13 @@
 package com.gitalive.ui
 
 import com.gitalive.MyMessageBundle
+import com.gitalive.services.AdbCriticalSection
 import com.gitalive.services.DeviceRegistry
 import com.intellij.openapi.application.EDT
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.DialogWrapper
+import com.intellij.openapi.ui.Messages
 import com.intellij.ui.components.JBList
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.util.ui.JBUI
@@ -38,6 +40,8 @@ class ConnectDeviceDialog(
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.EDT)
+    private var connecting = false
+    private var connectButton: PrimaryButton? = null
     private val ipField = HistoryFields.stored(
         HistoryFields.Keys.CONNECT_IP,
         "adb.connect.ipHint"
@@ -59,6 +63,7 @@ class ConnectDeviceDialog(
         inputRow.add(PanelStyle.leftLabel(MyMessageBundle.message("adb.connect.ipLabel")))
         inputRow.add(ipField)
         val connectBtn = PrimaryButton(MyMessageBundle.message("adb.connect.btn"))
+        connectButton = connectBtn
         connectBtn.addActionListener { doConnect() }
         inputRow.add(connectBtn)
         panel.add(inputRow, BorderLayout.NORTH)
@@ -78,9 +83,19 @@ class ConnectDeviceDialog(
     }
 
     private fun doConnect() {
+        if (connecting) return
         val ip = ipField.text.trim()
         if (ip.isEmpty()) return
+        // The dialog is modal, so no other user action can start while it is open; rejecting here
+        // prevents a silent wait behind a long-running user action (bug report, monkey, install).
+        val section = AdbCriticalSection.getInstance(project)
+        if (section.isBusy) {
+            Messages.showInfoMessage(project, section.busyMessage(), MyMessageBundle.message("adb.connect.title"))
+            return
+        }
         HistoryFields.record(ipField)
+        connecting = true
+        connectButton?.isEnabled = false
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 withContext(ioDispatcher) { deviceManager.connectTcp(ip) }
@@ -88,6 +103,9 @@ class ConnectDeviceDialog(
                 throw e
             } catch (t: Throwable) {
                 LOG.warn("ADB connect failed", t)
+            } finally {
+                connecting = false
+                connectButton?.isEnabled = true
             }
             refreshList()
         }

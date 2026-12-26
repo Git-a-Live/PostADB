@@ -39,7 +39,8 @@ interface DeviceView {
     /** Invoked when the user clicks a remote-control key button; [keyCode] is an Android KeyEvent code. */
     var onKeyPressed: ((Int) -> Unit)?
 
-    fun setQuickCommandStatus(message: String, tooltip: String?)
+    /** Shows a status line at the bottom of the Device Control tab; [isError] renders it in the error color. */
+    fun setQuickCommandStatus(message: String, tooltip: String?, isError: Boolean = false)
 
     /** Sets the switch control to the given state and clears its busy marker. */
     fun setSwitchState(switch: DeviceSwitch, enabled: Boolean)
@@ -53,11 +54,11 @@ interface DeviceView {
     /** Shows the device system information dialog. */
     fun showDeviceInfoDialog(items: List<SystemInfoItem>)
 
-    /** Shows a plain result dialog with title, summary and raw output. */
-    fun showTextResultDialog(title: String, summary: String, output: String)
+    /** Shows a plain result dialog with title, summary and raw output; [isError] renders the summary in the error color. */
+    fun showTextResultDialog(title: String, summary: String, output: String, isError: Boolean = false)
 
-    /** Updates the status line in the device debug section. */
-    fun setDebugStatus(message: String, tooltip: String?)
+    /** Updates the status line in the device debug section; [isError] renders it in the error color. */
+    fun setDebugStatus(message: String, tooltip: String?, isError: Boolean = false)
 
     /**
      * Asks the user to confirm a destructive or state-changing device action.

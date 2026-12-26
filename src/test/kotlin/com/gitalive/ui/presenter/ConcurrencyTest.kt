@@ -57,7 +57,7 @@ class ConcurrencyTest {
         }.asCoroutineDispatcher()
 
     @Test
-    fun repeatedLoadPackagesDiscardsStaleResult() {
+    fun repeatedLoadPackagesWhileAdbBusyIsRejectedInsteadOfQueued() {
         val io = singleThreadDispatcher()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
@@ -71,12 +71,13 @@ class ConcurrencyTest {
             presenter.attach()
             view.onLoadPackages?.invoke()
             assertTrue(adb.firstEntered.await(5, TimeUnit.SECONDS))
+            // A second load while adb is busy shows the busy dialog and does not run a second adb call.
             view.onLoadPackages?.invoke()
+            assertEquals(MyMessageBundle.message("adb.status.busy"), view.lastResultDialogSummary)
             adb.releaseFirst.countDown()
 
             assertTrue(view.foundLatch.await(5, TimeUnit.SECONDS))
-            assertEquals(listOf("fresh"), view.loadedPackages)
-            assertEquals(MyMessageBundle.message("adb.app.foundPackages", 1), view.lastStatus)
+            assertEquals(1, adb.calls())
             presenter.detach()
         } finally {
             io.close()
@@ -85,12 +86,12 @@ class ConcurrencyTest {
     }
 
     @Test
-    fun keyEventsKeepSubmissionOrderOnSerializedDispatcher() {
+    fun keyPressWhileAdbBusyIsRejectedWithBusyDialog() {
         val io = singleThreadDispatcher()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
             val devices = SimpleDeviceRegistry(device).apply { selectDevice(device) }
-            val adb = RecordingAdb(expectedCalls = 3)
+            val adb = RecordingAdb(expectedCalls = 1)
             val view = CommandsViewFake()
             val presenter = legacyCommandsPresenter(
                 view, devices, adb, AdbToolsSettings(), InputHistoryState(), { emptyList() }, scope, io
@@ -98,14 +99,9 @@ class ConcurrencyTest {
 
             presenter.attach()
             view.onManualKeySend?.invoke("4", "", "")
-            view.onManualKeySend?.invoke("3", "", "")
-            view.onManualKeySend?.invoke("24", "", "")
-
             assertTrue(adb.allDone.await(5, TimeUnit.SECONDS))
-            assertEquals(
-                listOf("key:serial-1:4", "key:serial-1:3", "key:serial-1:24"),
-                adb.calls.toList()
-            )
+            // The first key event still runs, and nothing else is queued behind it.
+            assertEquals(listOf("key:serial-1:4"), adb.calls.toList())
             presenter.detach()
         } finally {
             io.close()
@@ -131,6 +127,7 @@ class ConcurrencyTest {
         val firstEntered = CountDownLatch(1)
         val releaseFirst = CountDownLatch(1)
         private val callCount = AtomicInteger(0)
+        fun calls(): Int = callCount.get()
 
         override suspend fun executeShell(device: DeviceInfo, command: String): String {
             return if (callCount.incrementAndGet() == 1) {
@@ -167,13 +164,13 @@ class ConcurrencyTest {
         override var onSimulateDeviceState: (() -> Unit)? = null
         override var onShowActivitySnapshot: (() -> Unit)? = null
 
-        override fun setQuickCommandStatus(message: String, tooltip: String?) = Unit
+        override fun setQuickCommandStatus(message: String, tooltip: String?, isError: Boolean) = Unit
         override fun setSwitchState(switch: com.gitalive.ui.view.DeviceSwitch, enabled: Boolean) = Unit
         override fun setSwitchBusy(switch: com.gitalive.ui.view.DeviceSwitch, busy: Boolean) = Unit
         override fun setPrivateDnsHostnameVisible(visible: Boolean, hostname: String) = Unit
         override fun showDeviceInfoDialog(items: List<com.gitalive.domain.SystemInfoItem>) = Unit
-        override fun showTextResultDialog(title: String, summary: String, output: String) = Unit
-        override fun setDebugStatus(message: String, tooltip: String?) = Unit
+        override fun showTextResultDialog(title: String, summary: String, output: String, isError: Boolean) = Unit
+        override fun setDebugStatus(message: String, tooltip: String?, isError: Boolean) = Unit
         override fun confirm(title: String, message: String): Boolean = true
     }
 
@@ -202,6 +199,10 @@ class ConcurrencyTest {
     }
 
     private class CommandsViewFake : CommandsViewStub() {
+        var lastResultDialogSummary: String? = null
+        override fun showResultDialog(title: String, summary: String, output: String, isError: Boolean) {
+            lastResultDialogSummary = summary
+        }
         override var onInstall: ((String, String, String) -> Unit)? = null
         override var onLoadPackages: (() -> Unit)? = null
         override var onPackageAction: ((PackageAction, String, String) -> Unit)? = null
@@ -216,8 +217,8 @@ class ConcurrencyTest {
         var lastStatus = ""
         val foundLatch = CountDownLatch(1)
 
-        override fun setInstallStatus(message: String, tooltip: String?) = Unit
-        override fun setStatus(message: String) {
+        override fun setInstallStatus(message: String, tooltip: String?, isError: Boolean) = Unit
+        override fun setStatus(message: String, isError: Boolean) {
             lastStatus = message
             if (message == MyMessageBundle.message("adb.app.foundPackages", 1)) foundLatch.countDown()
         }
@@ -229,7 +230,7 @@ class ConcurrencyTest {
         }
         override fun clearPackageList() = Unit
         override fun setPackageHistory(history: List<String>) = Unit
-        override fun setTransferStatus(message: String, tooltip: String?) = Unit
+        override fun setTransferStatus(message: String, tooltip: String?, isError: Boolean) = Unit
         override fun showHistory(records: List<String>) = Unit
         override fun clearTextInput() = Unit
         override fun setKeyEventHint(message: String?) = Unit

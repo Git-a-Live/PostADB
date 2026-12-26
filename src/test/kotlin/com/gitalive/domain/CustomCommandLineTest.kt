@@ -19,6 +19,19 @@ class CustomCommandLineTest {
     }
 
     @Test
+    fun resolvedAdbExecutableReplacesLeadingTokenAndQuotesSpaces() {
+        val adbPath = "C:\\Android SDK\\platform-tools\\adb.exe"
+        assertEquals(
+            "\"C:\\Android SDK\\platform-tools\\adb.exe\" devices -l",
+            CustomCommandLine.toTerminalCommand("adb devices -l", adbPath)
+        )
+        assertEquals(
+            "\"C:\\Android SDK\\platform-tools\\adb.exe\" shell pm list packages",
+            CustomCommandLine.toTerminalCommand("pm list packages", adbPath)
+        )
+    }
+
+    @Test
     fun displayTextsTruncateOverflowingContentWithEllipsis() {
         val longCommand = "adb shell " + "a".repeat(80)
         val commandPreview = CustomCommandLine.displayCommand(longCommand)

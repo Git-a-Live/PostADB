@@ -9,6 +9,7 @@ import com.intellij.openapi.project.Project
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -35,6 +36,9 @@ class DeviceManager(private val project: Project) : Disposable, DeviceRegistry {
     }
 
     private val listeners = CopyOnWriteArrayList<(List<DeviceInfo>) -> Unit>()
+    private val selectionListeners = CopyOnWriteArrayList<(DeviceInfo?) -> Unit>()
+    /** Project-scoped critical section shared with all other adb callers (AdbService, presenters). */
+    private val adbSection: AdbCriticalSection = AdbCriticalSection.getInstance(project)
     @Volatile
     private var currentDevice: DeviceInfo? = null
     @Volatile
@@ -43,14 +47,36 @@ class DeviceManager(private val project: Project) : Disposable, DeviceRegistry {
     private var disposed = false
 
     private val pollerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile
+    private var pollerJob: Job? = null
 
-    init {
-        pollerScope.launch {
-            while (isActive && !disposed) {
-                pollDevicesSafely()
-                delay(AdbProcessRunner.Timeouts.DEVICE_POLL_INTERVAL_MS)
-            }
-        }
+    override fun getDevices(): List<DeviceInfo> = lastDevices
+
+    override fun getCurrentDevice(): DeviceInfo? = currentDevice
+
+    override fun selectDevice(device: DeviceInfo?) {
+        if (currentDevice == device) return
+        currentDevice = device
+        notifySelectionListeners(device)
+    }
+
+    override fun addDeviceChangeListener(listener: (List<DeviceInfo>) -> Unit) {
+        val wasEmpty = listeners.isEmpty()
+        listeners.add(listener)
+        if (wasEmpty) startPoller()
+    }
+
+    override fun removeDeviceChangeListener(listener: (List<DeviceInfo>) -> Unit) {
+        listeners.remove(listener)
+        if (listeners.isEmpty()) stopPoller()
+    }
+
+    override fun addDeviceSelectionListener(listener: (DeviceInfo?) -> Unit) {
+        selectionListeners.add(listener)
+    }
+
+    override fun removeDeviceSelectionListener(listener: (DeviceInfo?) -> Unit) {
+        selectionListeners.remove(listener)
     }
 
     private suspend fun pollDevicesSafely() {
@@ -63,23 +89,41 @@ class DeviceManager(private val project: Project) : Disposable, DeviceRegistry {
         }
     }
 
-    override fun getDevices(): List<DeviceInfo> = lastDevices
-
-    override fun getCurrentDevice(): DeviceInfo? = currentDevice
-
-    override fun selectDevice(device: DeviceInfo?) {
-        currentDevice = device
-    }
-
-    override fun addDeviceChangeListener(listener: (List<DeviceInfo>) -> Unit) {
-        listeners.add(listener)
-    }
-
-    override fun removeDeviceChangeListener(listener: (List<DeviceInfo>) -> Unit) {
-        listeners.remove(listener)
-    }
-
     override suspend fun connectTcp(ip: String): String = runAdb("connect", ip)
+
+    private fun startPoller() {
+        if (disposed || pollerJob?.isActive == true) return
+        pollerJob = pollerScope.launch {
+            while (isActive && !disposed) {
+                pollDevicesSafely()
+                delay(AdbProcessRunner.Timeouts.DEVICE_POLL_INTERVAL_MS)
+            }
+        }
+    }
+
+    private fun stopPoller() {
+        pollerJob?.cancel()
+        pollerJob = null
+    }
+
+    private fun notifySelectionListeners(device: DeviceInfo?) {
+        val application = ApplicationManager.getApplication()
+        if (application == null || application.isDispatchThread) {
+            invokeSelectionListeners(device)
+        } else {
+            application.invokeLater { invokeSelectionListeners(device) }
+        }
+    }
+
+    private fun invokeSelectionListeners(device: DeviceInfo?) {
+        selectionListeners.forEach { listener ->
+            try {
+                listener(device)
+            } catch (t: Throwable) {
+                LOG.warn("ADB device selection listener failed", t)
+            }
+        }
+    }
 
     private suspend fun pollDevices() {
         if (disposed) return
@@ -113,9 +157,11 @@ class DeviceManager(private val project: Project) : Disposable, DeviceRegistry {
      * `serial device product:xxx model:xxx device:xxx transport_id:1`
      */
     private suspend fun queryDevices(): List<DeviceInfo> {
-        val adbPath = AndroidSdkLocator.adbPath(project.basePath) ?: return emptyList()
+        val adbPath = AndroidSdkLocator.cachedAdbPath(project.basePath) ?: return emptyList()
         val timeoutSeconds = AdbProcessRunner.Timeouts.DEVICE_POLL_SECONDS
-        val result = AdbProcessRunner.run(listOf(adbPath, "devices", "-l"), timeoutSeconds)
+        val result = adbSection.withAdb {
+            AdbProcessRunner.run(listOf(adbPath, "devices", "-l"), timeoutSeconds)
+        }
         if (result.timedOut) throw IOException("adb devices -l timed out after ${timeoutSeconds}s")
         return result.output.lineSequence()
             .filter { it.isNotBlank() && !it.startsWith(DEVICES_HEADER) && !it.startsWith(DAEMON_PREFIX) }
@@ -131,9 +177,11 @@ class DeviceManager(private val project: Project) : Disposable, DeviceRegistry {
 
     private suspend fun runAdb(vararg args: String): String {
         return try {
-            val adbPath = AndroidSdkLocator.adbPath(project.basePath) ?: return "ERROR: adb not found"
+            val adbPath = AndroidSdkLocator.cachedAdbPath(project.basePath) ?: return "ERROR: adb not found"
             val timeoutSeconds = AdbProcessRunner.Timeouts.HOST_COMMAND_SECONDS
-            val result = AdbProcessRunner.run(listOf(adbPath) + args.toList(), timeoutSeconds)
+            val result = adbSection.withAdb {
+                AdbProcessRunner.run(listOf(adbPath) + args.toList(), timeoutSeconds)
+            }
             result.toAdbOutput(timeoutSeconds)
         } catch (e: CancellationException) {
             throw e
@@ -145,7 +193,9 @@ class DeviceManager(private val project: Project) : Disposable, DeviceRegistry {
 
     override fun dispose() {
         disposed = true
+        stopPoller()
         pollerScope.cancel()
         listeners.clear()
+        selectionListeners.clear()
     }
 }

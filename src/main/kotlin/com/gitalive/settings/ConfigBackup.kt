@@ -59,7 +59,11 @@ internal object ConfigBackup {
 
     /** Applies the contents of [source] over the current plugin configuration. */
     fun restoreBackup(source: Path) {
-        val data = read(source)
+        applyBackup(read(source))
+    }
+
+    /** Applies validated backup contents without reading the archive from disk. */
+    fun applyBackup(data: BackupData) {
         ExternalLanguageRegistry.restoreImportedFiles(data.languages)
         AdbToolsSettings.getInstance().loadState(data.settings)
         service<InputHistoryState>().loadState(data.inputHistory)

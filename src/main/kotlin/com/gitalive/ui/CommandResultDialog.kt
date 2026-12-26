@@ -24,6 +24,7 @@ class CommandResultDialog(
     titleText: String,
     private val summary: String,
     private val output: String,
+    private val isError: Boolean = false,
 ) : DialogWrapper(project, false) {
 
     init {
@@ -37,7 +38,11 @@ class CommandResultDialog(
         // readable width; a wrapping JTextArea has a 1px preferred width and squeezes the dialog.
         val summaryLabel = JBLabel(htmlText(summary)).apply {
             font = JBUI.Fonts.label()
-            foreground = JBUI.CurrentTheme.ContextHelp.FOREGROUND
+            foreground = if (isError) {
+                JBUI.CurrentTheme.Label.errorForeground()
+            } else {
+                JBUI.CurrentTheme.ContextHelp.FOREGROUND
+            }
         }
         panel.add(summaryLabel, BorderLayout.NORTH)
 

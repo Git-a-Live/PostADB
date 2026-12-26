@@ -59,14 +59,20 @@ interface CommandsView {
     fun copyToClipboard(text: String)
     fun showHistoryDialog(history: List<String>, onPick: (String) -> Unit)
     fun showMonkeyHistory(history: List<String>, onPick: (String) -> Unit)
-    fun showResultDialog(title: String, summary: String, output: String)
-    fun setInstallStatus(message: String, tooltip: String?)
-    fun setStatus(message: String)
+    /** Shows a command result dialog; [isError] renders the summary in the error color. */
+    fun showResultDialog(title: String, summary: String, output: String, isError: Boolean = false)
+
+    /** Shows install status text; [isError] renders it in the error color. */
+    fun setInstallStatus(message: String, tooltip: String?, isError: Boolean = false)
+
+    /** Shows the packages section status text; [isError] renders it in the error color. */
+    fun setStatus(message: String, isError: Boolean = false)
     fun setPackages(packages: List<String>)
     fun clearPackages()
     fun clearPackageList()
     fun setPackageHistory(history: List<String>)
-    fun setTransferStatus(message: String, tooltip: String?)
+    /** Shows file transfer status text; [isError] renders it in the error color. */
+    fun setTransferStatus(message: String, tooltip: String?, isError: Boolean = false)
     fun showHistory(records: List<String>)
     fun clearTextInput()
     fun setKeyEventHint(message: String?)

@@ -38,12 +38,18 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.file.Files
+import java.util.concurrent.Executors
+import kotlinx.coroutines.asCoroutineDispatcher
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class PresenterTest {
 
@@ -771,6 +777,35 @@ class PresenterTest {
         presenter.detach()
     }
 
+    @Test
+    fun commandsPresenterSerializesConcurrentAdbCalls() {
+        val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
+        val adb = FakeAdb().apply { holdFirstShell() }
+        val view = FakeCommandsView()
+        val io = Executors.newFixedThreadPool(2).asCoroutineDispatcher()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val presenter = CommandsPresenter(
+                view, devices, adb, AdbToolsSettings(), scope, io, FakeTerminalLauncher()
+            )
+            presenter.attach()
+            view.onManualKeySend?.invoke("3", "", "")
+            // The first adb call is now held inside the critical section.
+            assertTrue(adb.holdEntered.await(5, TimeUnit.SECONDS))
+            // A second key press while the critical section is held is rejected with a busy dialog
+            // and never starts a second adb call.
+            view.onManualKeySend?.invoke("4", "", "")
+            assertEquals(1, adb.maxInFlight.get())
+            assertEquals(1, adb.inFlight.get())
+            adb.releaseHold()
+            assertEquals(listOf("key:serial-1:3"), adb.calls)
+            presenter.detach()
+        } finally {
+            io.close()
+            scope.cancel()
+        }
+    }
+
     private class FakeDeviceRegistry(vararg initial: DeviceInfo) : DeviceRegistry {
         private val devices = initial.toMutableList()
         private val listeners = mutableListOf<(List<DeviceInfo>) -> Unit>()
@@ -798,7 +833,7 @@ class PresenterTest {
     }
 
     private class FakeAdb : AdbCommands {
-        val calls = mutableListOf<String>()
+        val calls = java.util.Collections.synchronizedList(mutableListOf<String>())
         var shellOutput = ""
         var installOutput = "Success"
         var lastShellTimeout: Long? = null
@@ -818,9 +853,41 @@ class PresenterTest {
             return shellOutput
         }
 
+        val inFlight = AtomicInteger(0)
+        val maxInFlight = AtomicInteger(0)
+        val holdEntered = CountDownLatch(1)
+        val secondCalled = CountDownLatch(1)
+        private val holdRelease = CountDownLatch(1)
+        private var holdFirst = false
+        private val keyCallCount = AtomicInteger(0)
+
+        fun holdFirstShell() { holdFirst = true }
+        fun releaseHold() { holdRelease.countDown() }
+
+        private suspend fun runAdbCall(block: suspend () -> String): String {
+            val now = inFlight.incrementAndGet()
+            maxInFlight.updateAndGet { maxOf(it, now) }
+            try {
+                return block()
+            } finally {
+                inFlight.decrementAndGet()
+            }
+        }
+
         override suspend fun sendKeyEvent(device: DeviceInfo, key: String, displayId: String): String {
-            calls += "key:${device.serial}:${if (displayId.isBlank()) "" else "-d $displayId "}$key"
-            return ""
+            return runAdbCall {
+                if (holdFirst && keyCallCount.incrementAndGet() == 1) {
+                    calls += "key:${device.serial}:${if (displayId.isBlank()) "" else "-d $displayId "}$key"
+                    holdEntered.countDown()
+                    holdRelease.await(5, TimeUnit.SECONDS)
+                } else if (holdFirst) {
+                    secondCalled.countDown()
+                    calls += "key:${device.serial}:${if (displayId.isBlank()) "" else "-d $displayId "}$key"
+                } else {
+                    calls += "key:${device.serial}:${if (displayId.isBlank()) "" else "-d $displayId "}$key"
+                }
+                ""
+            }
         }
 
         override suspend fun sendText(device: DeviceInfo, text: String, displayId: String): String {
@@ -1033,15 +1100,15 @@ class PresenterTest {
             lastWmPick = onPick
         }
 
-        override fun showResultDialog(title: String, summary: String, output: String) {
+        override fun showResultDialog(title: String, summary: String, output: String, isError: Boolean) {
             lastResult = ResultDialog(title, summary, output)
         }
 
-        override fun setInstallStatus(message: String, tooltip: String?) {
+        override fun setInstallStatus(message: String, tooltip: String?, isError: Boolean) {
             lastInstallStatus = message
         }
 
-        override fun setStatus(message: String) {
+        override fun setStatus(message: String, isError: Boolean) {
             lastStatus = message
         }
 
@@ -1059,7 +1126,7 @@ class PresenterTest {
 
         override fun setPackageHistory(history: List<String>) = Unit
 
-        override fun setTransferStatus(message: String, tooltip: String?) {
+        override fun setTransferStatus(message: String, tooltip: String?, isError: Boolean) {
             lastTransferStatus = message
             lastTransferTooltip = tooltip
         }
@@ -1098,7 +1165,7 @@ class PresenterTest {
         var privateDnsVisible = false
         var privateDnsHostname = ""
 
-        override fun setQuickCommandStatus(message: String, tooltip: String?) {
+        override fun setQuickCommandStatus(message: String, tooltip: String?, isError: Boolean) {
             lastQuickStatus = message
             lastQuickTooltip = tooltip
         }
@@ -1119,10 +1186,10 @@ class PresenterTest {
         override fun showDeviceInfoDialog(items: List<com.gitalive.domain.SystemInfoItem>) {
         }
 
-        override fun showTextResultDialog(title: String, summary: String, output: String) {
+        override fun showTextResultDialog(title: String, summary: String, output: String, isError: Boolean) {
         }
 
-        override fun setDebugStatus(message: String, tooltip: String?) {
+        override fun setDebugStatus(message: String, tooltip: String?, isError: Boolean) {
         }
 
         override fun confirm(title: String, message: String): Boolean {
