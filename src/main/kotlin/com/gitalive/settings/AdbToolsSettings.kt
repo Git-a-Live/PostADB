@@ -282,7 +282,7 @@ class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
         state.customCommands.map { CustomCommand(remark = it.remark, command = it.command) }
 
     /**
-     * Saves a new quick command at the top of the list.
+     * Saves a new custom command at the top of the list.
      * An existing record with the same command text blocks the save; reaching [MAX_CUSTOM_COMMANDS]
      * also blocks the save and leaves deletion to the user.
      */

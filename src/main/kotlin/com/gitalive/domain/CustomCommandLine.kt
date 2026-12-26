@@ -1,7 +1,7 @@
 package com.gitalive.domain
 
 /**
- * Normalizes custom quick commands for IDE terminal execution and formats list display text.
+ * Normalizes custom commands for IDE terminal execution and formats list display text.
  * Input whose first token is `adb` is treated as a full adb command line; anything else is
  * treated as an Android shell command and prefixed with `adb shell`.
  */

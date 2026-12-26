@@ -13,8 +13,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 
 /**
- * Custom quick commands presenter: executes commands in the IDE terminal and
- * persists saved commands through [AdbToolsSettings].
+ * Custom commands presenter: executes commands in the IDE terminal and
+ * persists saved custom commands through [AdbToolsSettings].
  */
 class CustomCommandsPresenter(
     private val view: CustomCommandsView,

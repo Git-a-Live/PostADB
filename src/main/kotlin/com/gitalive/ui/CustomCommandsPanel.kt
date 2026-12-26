@@ -19,6 +19,8 @@ import java.awt.BorderLayout
 import java.awt.Dimension
 import java.awt.Font
 import java.awt.FontMetrics
+import java.awt.Graphics
+import java.awt.Graphics2D
 import java.awt.GridBagConstraints
 import java.awt.GridBagLayout
 import javax.swing.BorderFactory
@@ -27,9 +29,10 @@ import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.JTextArea
 import javax.swing.ScrollPaneConstants
+import javax.swing.UIManager
 
 /**
- * Custom quick commands view: command input, execution in the IDE terminal,
+ * Custom commands view: command input, execution in the IDE terminal,
  * a persisted command list with per-item run/delete actions and batch selection.
  */
 class CustomCommandsPanel(private val project: Project) :
@@ -51,7 +54,7 @@ class CustomCommandsPanel(private val project: Project) :
     override var onDeleteItems: ((List<CustomCommand>) -> Unit)? = null
 
     private val content = ScrollableContentPanel()
-    private val commandArea = JTextArea(COMMAND_AREA_ROWS, 20).apply {
+    private val commandArea = HintTextArea(COMMAND_AREA_ROWS, 20).apply {
         font = Font(Font.MONOSPACED, Font.PLAIN, JBUI.Fonts.label().size)
         lineWrap = true
         wrapStyleWord = false
@@ -88,6 +91,7 @@ class CustomCommandsPanel(private val project: Project) :
     private var shownCommands: List<CustomCommand> = emptyList()
 
     init {
+        commandArea.hintText = MyMessageBundle.message("adb.custom.commandHint")
         commandArea.toolTipText = MyMessageBundle.message("adb.custom.commandHint")
         remarkField.emptyText.text = MyMessageBundle.message("adb.custom.remarkHint")
         add(createVerticalScroll(content), BorderLayout.CENTER)
@@ -468,4 +472,56 @@ private fun ellipsize(text: String, metrics: FontMetrics, maxWidth: Int): String
         }
     }
     return text.substring(0, low).trimEnd() + ellipsis
+}
+
+/**
+ * Multi-line input area that paints [hintText] while empty, wrapped to the current width.
+ */
+private class HintTextArea(rows: Int, columns: Int) : JTextArea(rows, columns) {
+
+    var hintText: String? = null
+
+    override fun paintComponent(g: Graphics) {
+        super.paintComponent(g)
+        val hint = hintText
+        if (text.isNotEmpty() || hint.isNullOrEmpty()) return
+        val left = insets.left + margin.left
+        val availableWidth = width - insets.left - insets.right - margin.left - margin.right
+        if (availableWidth <= 0) return
+        val g2 = g.create() as Graphics2D
+        try {
+            g2.color = UIManager.getColor("Label.disabledForeground") ?: foreground
+            g2.font = font
+            val metrics = g2.fontMetrics
+            var y = insets.top + margin.top + metrics.ascent
+            for (line in wrapHintText(hint, metrics, availableWidth)) {
+                g2.drawString(line, left, y)
+                y += metrics.height
+            }
+        } finally {
+            g2.dispose()
+        }
+    }
+}
+
+private fun wrapHintText(text: String, metrics: FontMetrics, maxWidth: Int): List<String> {
+    val lines = mutableListOf<String>()
+    val line = StringBuilder()
+    for (ch in text) {
+        if (ch == '\n') {
+            lines += line.toString()
+            line.setLength(0)
+            continue
+        }
+        line.append(ch)
+        if (line.length > 1 && metrics.stringWidth(line.toString()) > maxWidth) {
+            val overflow = line.last()
+            line.setLength(line.length - 1)
+            lines += line.toString().trimEnd()
+            line.setLength(0)
+            if (!overflow.isWhitespace()) line.append(overflow)
+        }
+    }
+    if (line.isNotEmpty()) lines += line.toString()
+    return lines
 }
