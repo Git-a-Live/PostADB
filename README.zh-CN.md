@@ -1,8 +1,8 @@
-# ADBToolsWithGUI
+# PostADB
 
 [![English](https://img.shields.io/badge/README-English-lightgrey.svg)](README.md) [![简体中文](https://img.shields.io/badge/README-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-blue.svg)](#)
 
-ADBToolsWithGUI 为 Android Studio 提供可视化的 ADB 控制面板。无需离开 IDE 或在终端中手动输入命令，即可控制已连接的设备与模拟器、发送 Intent 与按键事件、构建并启动 Deeplink、运行结构化的 ADB 命令，以及管理已安装应用。
+PostADB 为 Android Studio 提供可视化的 ADB 控制面板。无需离开 IDE 或在终端中手动输入命令，即可控制已连接的设备与模拟器、发送 Intent 与按键事件、构建并启动 Deeplink、运行结构化的 ADB 命令，以及管理已安装应用。
 
 ## 功能
 
@@ -23,9 +23,9 @@ ADBToolsWithGUI 为 Android Studio 提供可视化的 ADB 控制面板。无需�
 - **国际化**：
   - 内置英文、简体中文、法语与俄语界面资源。
   - 启动时自动检测系统语言（`zh*`、`fr*`、`ru*` 对应匹配的内置语言，其余语言一律回退英文），也可在设置中手动切换。
-  - 支持导入外部语言包：UTF-8 编码的 `.properties` 文件保存在 IDE 配置目录下的 `adbToolsWithGUI/languages/<id>.properties`，作为叠加层覆盖内置资源（未翻译的键自动回退英文），无需重新打包插件即可出现在语言选择器中。设置页还可导出当前系统语言（或英文）的模板文件作为翻译起点。
+  - 支持导入外部语言包：UTF-8 编码的 `.properties` 文件保存在 IDE 配置目录下的 `postADB/languages/<id>.properties`，作为叠加层覆盖内置资源（未翻译的键自动回退英文），无需重新打包插件即可出现在语言选择器中。设置页还可导出当前系统语言（或英文）的模板文件作为翻译起点。
 - **输入体验**：输入框占位提示；手动编辑字段的持久化下拉历史（APK 路径、Intent 字段与 extras、包名、Deeplink 字段、连接 IP）；按钮文案因宽度被截断时，悬停显示完整文案；工具窗口某区块初始化失败时提供降级界面。
-- **设置**（**Settings/Preferences | Other Settings | ADBToolsWithGUI**）：
+- **设置**（**Settings/Preferences | Other Settings | PostADB**）：
   - Intent 与 Deeplink 历史最大条数（1–30，默认 10）；
   - 界面语言选择（自动 / English / 简体中文 / Français / Русский / 已导入语言）；
   - 导入语言资源与导出模板操作。
@@ -41,7 +41,7 @@ ADBToolsWithGUI 为 Android Studio 提供可视化的 ADB 控制面板。无需�
 
 ## 安装
 
-在 **Settings/Preferences | Plugins | Marketplace** 中安装 `ADBToolsWithGUI`，或本地构建插件归档（见[从源码构建](#从源码构建)）后通过 **Install Plugin from Disk** 安装。
+在 **Settings/Preferences | Plugins | Marketplace** 中安装 `PostADB`，或本地构建插件归档（见[从源码构建](#从源码构建)）后通过 **Install Plugin from Disk** 安装。
 
 ## 使用
 
@@ -126,7 +126,7 @@ signing.certificateChainFile=<chain.crt 的绝对路径>
 
 ## 仓库
 
-源码与问题跟踪：<https://github.com/Git-a-Live/ADBToolsWithGUI>
+源码与问题跟踪：<https://github.com/Git-a-Live/PostADB>
 
 ## 许可证
 

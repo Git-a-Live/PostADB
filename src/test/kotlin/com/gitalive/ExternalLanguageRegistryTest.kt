@@ -58,7 +58,7 @@ class ExternalLanguageRegistryTest {
         listOf("en", "zh", "fr", "ru").forEach { code ->
             val template = ExternalLanguageRegistry.builtInTemplate(code)
             assertTrue("Missing template for $code", template != null)
-            assertTrue("Missing header for $code", template!!.startsWith("# ADBToolsWithGUI language resource template"))
+            assertTrue("Missing header for $code", template!!.startsWith("# PostADB language resource template"))
             val parsed = Properties().apply { load(StringReader(template)) }
             assertEquals("Template keys mismatch for $code", expectedKeys, parsed.stringPropertyNames())
         }

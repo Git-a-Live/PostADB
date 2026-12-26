@@ -1,6 +1,7 @@
 package com.gitalive.ui
 
 import com.gitalive.MyMessageBundle
+import com.gitalive.PLUGIN_NAME
 import com.gitalive.model.DeviceInfo
 import com.gitalive.services.AdbService
 import com.gitalive.services.DeviceManager
@@ -107,7 +108,7 @@ class AdbToolPanel(private val project: Project) :
             try {
                 presenter.detach()
             } catch (t: Throwable) {
-                LOG.warn("Failed to detach ADBToolsWithGUI presenter", t)
+                LOG.warn("Failed to detach $PLUGIN_NAME presenter", t)
             }
         }
         presenters.clear()
@@ -224,7 +225,7 @@ class AdbToolPanel(private val project: Project) :
         val component = try {
             create()
         } catch (t: Throwable) {
-            LOG.warn("ADBToolsWithGUI tab failed to initialize: $title", t)
+            LOG.warn("$PLUGIN_NAME tab failed to initialize: $title", t)
             JBPanel<JBPanel<*>>(BorderLayout()).apply {
                 add(JBLabel(MyMessageBundle.message("adb.status.tabUnavailable", title)), BorderLayout.CENTER)
             }

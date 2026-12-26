@@ -1,4 +1,4 @@
-# ADBToolsWithGUI Changelog
+# PostADB Changelog
 
 [![English](https://img.shields.io/badge/CHANGELOG-English-lightgrey.svg)](#) [![简体中文](https://img.shields.io/badge/CHANGELOG-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-blue.svg)](CHANGELOG.zh-CN.md)
 
@@ -22,7 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   language detection (unsupported languages fall back to English) and a manual language selector in
   settings.
 - External language pack import: UTF-8 `.properties` files stored under the IDE configuration
-  directory (`adbToolsWithGUI/languages/`) overlay the built-in bundle and appear in the language
+  directory (`postADB/languages/`) overlay the built-in bundle and appear in the language
   selector without rebuilding the plugin. Imported templates are validated with `MessageFormat`
   before being saved.
 - Language template export from settings, producing a UTF-8 configuration file for the current
@@ -78,7 +78,7 @@ Initial release.
 
 ### Added
 
-- Visual ADBToolsWithGUI tool window in Android Studio with a device selector bar, automatic device polling refresh, and Connect by IP for wireless debugging.
+- Visual PostADB tool window in Android Studio with a device selector bar, automatic device polling refresh, and Connect by IP for wireless debugging.
 - Remote tab with D-pad and system key buttons, manual key event input with KEYCODE completion loaded from the installed Android SDK, and text sending with persisted history.
 - Manual key input accepts completion labels, full or short KEYCODE names, and numeric key codes, resolving them to key values before sending.
 - Device tab with quick commands for screen, rotation, day/night mode, Wi-Fi, mobile data, layout bounds, and reboot; a structured deeplink builder with history and copy actions; and a shell command console with output display.

@@ -1,8 +1,8 @@
-# ADBToolsWithGUI
+# PostADB
 
 [![English](https://img.shields.io/badge/README-English-lightgrey.svg)](#) [![简体中文](https://img.shields.io/badge/README-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-blue.svg)](README.zh-CN.md)
 
-ADBToolsWithGUI brings a visual ADB control panel into Android Studio. It lets you control connected
+PostADB brings a visual ADB control panel into Android Studio. It lets you control connected
 devices and emulators, send intents and key events, build and launch deeplinks, run structured
 ADB commands, and manage installed applications without leaving the IDE.
 
@@ -43,7 +43,7 @@ ADB commands, and manage installed applications without leaving the IDE.
     built-in language; every other language falls back to English). The language can be switched
     manually in settings.
   - External language packs can be imported as UTF-8 `.properties` files; they are stored in the
-    IDE configuration directory under `adbToolsWithGUI/languages/<id>.properties`, overlay the
+    IDE configuration directory under `postADB/languages/<id>.properties`, overlay the
     built-in bundle (untranslated keys fall back to English) and appear in the language selector
     without rebuilding the plugin. A template of the current system language (or English) can be
     exported from settings as a starting point.
@@ -51,7 +51,7 @@ ADB commands, and manage installed applications without leaving the IDE.
   (APK path, Intent fields and extras, package names, deeplink fields, connect IP), and hover
   tooltips showing the full label only when a button label is clipped by its width. The tool window
   degrades gracefully if a section fails to initialize.
-- **Settings** under **Settings/Preferences | Other Settings | ADBToolsWithGUI**:
+- **Settings** under **Settings/Preferences | Other Settings | PostADB**:
   - maximum number of intent and deeplink history records (1-30, default 10);
   - UI language selector (Auto / English / 简体中文 / Français / Русский / imported languages);
   - import language resource and export template actions.
@@ -68,13 +68,13 @@ ADB commands, and manage installed applications without leaving the IDE.
 
 ## Installation
 
-Install `ADBToolsWithGUI` from **Settings/Preferences | Plugins | Marketplace**, or build the plugin
+Install `PostADB` from **Settings/Preferences | Plugins | Marketplace**, or build the plugin
 archive locally (see [Building from source](#building-from-source)) and install it with
 **Install Plugin from Disk**.
 
 ## Usage
 
-1. Open the **ADBToolsWithGUI** tool window on the right side of Android Studio.
+1. Open the **PostADB** tool window on the right side of Android Studio.
 2. Select a device in the top bar, or click **Connect by IP** and enter an address such as
    `192.168.1.100:5555`.
 3. Choose a tab:
@@ -171,7 +171,7 @@ Predefined run configurations are also available in `.run/`.
 
 ## Repository
 
-Source code and issue tracking: <https://github.com/Git-a-Live/ADBToolsWithGUI>
+Source code and issue tracking: <https://github.com/Git-a-Live/PostADB>
 
 ## License
 

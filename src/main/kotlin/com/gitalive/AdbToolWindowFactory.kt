@@ -16,7 +16,7 @@ import com.intellij.util.ui.JBUI
 import java.awt.BorderLayout
 import javax.swing.JComponent
 
-private const val TOOL_WINDOW_ID = "ADBToolsWithGUI"
+private const val TOOL_WINDOW_ID = "PostADB"
 private val LOG = logger<AdbToolWindowFactory>()
 private const val FALLBACK_PADDING = 16
 
@@ -31,7 +31,7 @@ fun refreshToolWindow() {
         val projects = try {
             ProjectManager.getInstance().openProjects
         } catch (t: Throwable) {
-            LOG.warn("ADBToolsWithGUI tool window refresh skipped: project manager unavailable", t)
+            LOG.warn("$PLUGIN_NAME tool window refresh skipped: project manager unavailable", t)
             return@invokeLater
         }
         projects.forEach { project ->
@@ -41,7 +41,7 @@ fun refreshToolWindow() {
                 toolWindow.contentManager.removeAllContents(true)
                 buildContent(project, toolWindow)
             } catch (t: Throwable) {
-                LOG.warn("ADBToolsWithGUI tool window refresh failed", t)
+                LOG.warn("$PLUGIN_NAME tool window refresh failed", t)
             }
         }
     }
@@ -51,7 +51,7 @@ private fun buildContent(project: Project, toolWindow: ToolWindow) {
     val panel: JComponent = try {
         AdbToolPanel(project)
     } catch (t: Throwable) {
-        LOG.warn("ADBToolsWithGUI tool window failed to initialize", t)
+        LOG.warn("$PLUGIN_NAME tool window failed to initialize", t)
         createFallbackPanel()
     }
     val content = ContentFactory.getInstance().createContent(panel, null, false)
@@ -64,5 +64,5 @@ private fun buildContent(project: Project, toolWindow: ToolWindow) {
 private fun createFallbackPanel(): JComponent =
     JBPanel<JBPanel<*>>(BorderLayout()).apply {
         border = JBUI.Borders.empty(FALLBACK_PADDING)
-        add(JBLabel(MyMessageBundle.message("adb.error.initFailed")), BorderLayout.CENTER)
+        add(JBLabel(MyMessageBundle.message("adb.error.initFailed", PLUGIN_NAME)), BorderLayout.CENTER)
     }

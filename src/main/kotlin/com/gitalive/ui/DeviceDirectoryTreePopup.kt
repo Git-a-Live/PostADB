@@ -141,7 +141,7 @@ internal class DeviceDirectoryTreePopup(
             .setRequestFocus(true)
             .setCancelOnClickOutside(true)
             .setCancelKeyEnabled(true)
-            .setDimensionServiceKey(project, "AdbToolsWithGUI.deviceDirectoryTree", true)
+            .setDimensionServiceKey(project, "PostADB.deviceDirectoryTree", true)
             .setMinSize(Dimension(JBUI.scale(280), JBUI.scale(260)))
             .createPopup()
         created.addListener(object : JBPopupListener {

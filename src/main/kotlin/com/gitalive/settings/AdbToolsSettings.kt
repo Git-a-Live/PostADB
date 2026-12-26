@@ -10,7 +10,7 @@ import com.intellij.openapi.components.service
 import java.util.Locale
 
 /**
- * Application-level persisted settings and command history for ADBToolsWithGUI.
+ * Application-level persisted settings and command history for PostADB.
  */
 @State(name = "AdbToolsSettings", storages = [Storage("adbToolsSettings.xml")])
 @Service(Service.Level.APP)

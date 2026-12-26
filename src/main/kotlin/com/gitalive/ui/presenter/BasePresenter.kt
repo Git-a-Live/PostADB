@@ -1,5 +1,6 @@
 package com.gitalive.ui.presenter
 
+import com.gitalive.PLUGIN_NAME
 import com.intellij.openapi.diagnostic.Logger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -39,11 +40,11 @@ abstract class BasePresenter(
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
-            log.warn("ADBToolsWithGUI: $action failed", t)
+            log.warn("$PLUGIN_NAME: $action failed", t)
             try {
                 onError?.invoke(t)
             } catch (handlerError: Throwable) {
-                log.warn("ADBToolsWithGUI: error handler for '$action' failed", handlerError)
+                log.warn("$PLUGIN_NAME: error handler for '$action' failed", handlerError)
             }
         }
     }

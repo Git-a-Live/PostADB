@@ -1,19 +1,19 @@
 <!-- Plugin Configuration File. Read more: https://plugins.jetbrains.com/docs/intellij/plugin-configuration-file.html -->
 <idea-plugin>
     <!-- Unique identifier of the plugin. It should be FQN. It cannot be changed between the plugin versions. -->
-    <id>com.gitalive.adbtoolswithgui</id>
+    <id>com.gitalive.postadb</id>
 
     <!-- Public plugin name should be written in Title Case.
      Guidelines: https://plugins.jetbrains.com/docs/marketplace/best-practices-for-listing.html#plugin-name -->
-    <name>ADBToolsWithGUI</name>
+    <name>PostADB</name>
 
     <!-- A displayed Vendor name or Organization ID displayed on the Plugins Page. -->
-    <vendor url="https://github.com/Git-a-Live/ADBToolsWithGUI">Git-a-Live</vendor>
+    <vendor url="https://github.com/Git-a-Live/PostADB">Git-a-Live</vendor>
 
     <!-- Description of the plugin displayed on the Plugin Page and IDE Plugin Manager.
          Guidelines: https://plugins.jetbrains.com/docs/marketplace/best-practices-for-listing.html#plugin-description -->
     <description><![CDATA[
-        <p><b>ADBToolsWithGUI</b> adds a visual ADB control panel to Android Studio so you can operate connected devices and emulators without typing adb commands in a terminal.</p>
+        <p><b>PostADB</b> adds a visual ADB control panel to Android Studio so you can operate connected devices and emulators without typing adb commands in a terminal.</p>
         <ul>
             <li><b>Commands</b>: a structured deeplink builder with launch, copy and history actions; a structured Monkey stress-test builder with run, stop, copy and history actions; and structured Content and Permission builders.</li>
             <li><b>Device tools</b>: quick actions for screen state, rotation, day/night mode, Wi-Fi and mobile data, layout bounds, reboot, temporary root and filesystem remount; file push with a directory tree picker; plus D-pad and system key buttons, manual key event input with KEYCODE completion loaded from the installed Android SDK, and text input with history.</li>
@@ -49,11 +49,11 @@
     <extensions defaultExtensionNs="com.intellij">
         <errorHandler
             implementation="com.intellij.diagnostic.JetBrainsMarketplaceErrorReportSubmitter" />
-        <toolWindow id="ADBToolsWithGUI" anchor="right"
+        <toolWindow id="PostADB" anchor="right"
             factoryClass="com.gitalive.AdbToolWindowFactory"
             icon="/icons/adbToolWindow.svg" />
         <applicationConfigurable parentId="other" id="com.gitalive.ADBToolsSettings"
-            displayName="ADBToolsWithGUI"
+            displayName="PostADB"
             instance="com.gitalive.settings.AdbToolsConfigurable" />
     </extensions>
 

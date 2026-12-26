@@ -1,6 +1,6 @@
 import org.jetbrains.intellij.platform.gradle.extensions.intellijPlatform
 
-rootProject.name = "ADBToolsWithGUI"
+rootProject.name = "PostADB"
 
 pluginManagement {
     val isCi = gradle.providers.environmentVariable("CI").orNull.equals("true", ignoreCase = true)

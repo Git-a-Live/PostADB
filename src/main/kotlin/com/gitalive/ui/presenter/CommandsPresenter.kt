@@ -1,6 +1,7 @@
 package com.gitalive.ui.presenter
 
 import com.gitalive.MyMessageBundle
+import com.gitalive.PLUGIN_NAME
 import com.gitalive.domain.ContentCommandCodec
 import com.gitalive.domain.ContentFields
 import com.gitalive.domain.DeeplinkCommandCodec
@@ -797,12 +798,12 @@ class CommandsPresenter(
 
     private fun reportKeyEventAdbFailure(kind: String, payload: String, output: String) {
         if (output.startsWith(ADB_ERROR_PREFIX)) {
-            log.warn("ADBToolsWithGUI: send $kind failed: $output [$payload]")
+            log.warn("$PLUGIN_NAME: send $kind failed: $output [$payload]")
         }
     }
 
     private fun logKeyEventFailure(kind: String, payload: String, error: Throwable) {
-        log.warn("ADBToolsWithGUI: send $kind failed [$payload]", error)
+        log.warn("$PLUGIN_NAME: send $kind failed [$payload]", error)
     }
 
     private fun pushFile(rawLocalPath: String, rawRemoteDir: String) {

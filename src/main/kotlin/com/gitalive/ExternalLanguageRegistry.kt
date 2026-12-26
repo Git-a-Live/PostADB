@@ -22,7 +22,7 @@ internal val NO_FALLBACK_CONTROL: ResourceBundle.Control = ResourceBundle.Contro
  */
 object ExternalLanguageRegistry {
 
-    private const val DIRECTORY = "adbToolsWithGUI/languages"
+    private const val DIRECTORY = "postADB/languages"
     private const val EXTENSION = ".properties"
     private val LANGUAGE_ID = Regex("[a-z0-9_-]+")
 
@@ -106,8 +106,8 @@ object ExternalLanguageRegistry {
         val stream = ExternalLanguageRegistry::class.java.classLoader.getResourceAsStream(resource) ?: return null
         val body = stream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
         return buildString {
-            append("# ADBToolsWithGUI language resource template (base: $languageCode)\n")
-            append("# Rename to <id>.properties, translate the values, then import it in Settings | Other Settings | ADBToolsWithGUI.\n")
+            append("# $PLUGIN_NAME language resource template (base: $languageCode)\n")
+            append("# Rename to <id>.properties, translate the values, then import it in Settings | Other Settings | $PLUGIN_NAME.\n")
             append("# Untranslated keys fall back to English.\n\n")
             append(body)
         }

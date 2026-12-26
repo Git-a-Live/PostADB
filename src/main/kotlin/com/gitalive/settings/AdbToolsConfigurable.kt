@@ -2,6 +2,7 @@ package com.gitalive.settings
 
 import com.gitalive.ExternalLanguageRegistry
 import com.gitalive.MyMessageBundle
+import com.gitalive.PLUGIN_NAME
 import com.gitalive.refreshToolWindow
 import com.gitalive.systemTemplateLanguageCode
 import com.gitalive.ui.applyWrapContentWidth
@@ -29,7 +30,7 @@ import javax.swing.JButton
 import javax.swing.JComponent
 
 /**
- * Settings entry under Other Settings for ADBToolsWithGUI.
+ * Settings entry under Other Settings for PostADB.
  */
 class AdbToolsConfigurable : SearchableConfigurable {
 
@@ -53,16 +54,16 @@ class AdbToolsConfigurable : SearchableConfigurable {
 
     override fun getId(): String = "com.gitalive.ADBToolsSettings"
 
-    override fun getDisplayName(): String = "ADBToolsWithGUI"
+    override fun getDisplayName(): String = PLUGIN_NAME
 
     override fun createComponent(): JComponent {
         return try {
             createSettingsPanel()
         } catch (t: Throwable) {
-            LOG.warn("ADBToolsWithGUI settings page failed to initialize", t)
+            LOG.warn("$PLUGIN_NAME settings page failed to initialize", t)
             JBPanel<JBPanel<*>>(BorderLayout()).apply {
                 border = JBUI.Borders.empty(CONTENT_INSET)
-                add(JBLabel(MyMessageBundle.message("adb.error.initFailed")), BorderLayout.CENTER)
+                add(JBLabel(MyMessageBundle.message("adb.error.initFailed", PLUGIN_NAME)), BorderLayout.CENTER)
             }
         }
     }
@@ -222,7 +223,7 @@ class AdbToolsConfigurable : SearchableConfigurable {
         try {
             applySettings()
         } catch (t: Throwable) {
-            LOG.warn("ADBToolsWithGUI settings failed to apply", t)
+            LOG.warn("$PLUGIN_NAME settings failed to apply", t)
             importStatusLabel?.text = MyMessageBundle.message("adb.settings.importFailed", t.message.orEmpty())
         }
     }

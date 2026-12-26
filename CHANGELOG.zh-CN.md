@@ -1,4 +1,4 @@
-# ADBToolsWithGUI 更新日志
+# PostADB 更新日志
 
 [![English](https://img.shields.io/badge/CHANGELOG-English-lightgrey.svg)](CHANGELOG.md) [![简体中文](https://img.shields.io/badge/CHANGELOG-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-blue.svg)](#)
 
@@ -17,7 +17,7 @@
 ### 新增
 
 - 内置英文、简体中文、法语与俄语界面资源，启动时自动检测系统语言（不支持的语言回退英文），并在设置中提供手动语言选择。
-- 外部语言包导入：存放在 IDE 配置目录（`adbToolsWithGUI/languages/`）下的 UTF-8 `.properties` 文件可叠加覆盖内置资源，无需重新构建插件即可出现在语言选择器中；导入前会校验模板的 `MessageFormat` 格式。
+- 外部语言包导入：存放在 IDE 配置目录（`postADB/languages/`）下的 UTF-8 `.properties` 文件可叠加覆盖内置资源，无需重新构建插件即可出现在语言选择器中；导入前会校验模板的 `MessageFormat` 格式。
 - 设置页导出语言模板，生成当前系统语言（或英文）的 UTF-8 配置文件作为翻译起点。
 - 支持分包 APK 归档安装：`.apkm` 与 `.apks` 文件解压到临时目录后通过 `adb install-multiple -r` 安装；识别 bundletool APK 集与 `.aab` 包并给出可操作的提示。
 - **命令（Commands）**标签页：自定义命令控制台（多行可滚动输入框，接受 Shell 命令或完整 `adb` 命令并支持引号感知分词，输入时从命令历史与已保存命令自动补全，持久化历史，支持已保存命令按钮与删除）、结构化 Deeplink 构建器，以及结构化 Monkey 压测构建器（包名、事件数、随机种子、事件间隔、详细级别、忽略崩溃/超时开关、附加选项，以及停止/复制/历史）。
