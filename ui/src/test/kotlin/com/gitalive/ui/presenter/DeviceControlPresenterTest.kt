@@ -5,6 +5,7 @@ import com.gitalive.domain.DeviceDebugCodec
 import com.gitalive.domain.SystemInfoItem
 import com.gitalive.model.DeviceInfo
 import com.gitalive.services.AdbCommands
+import com.gitalive.services.AdbCriticalSection
 import com.gitalive.services.DeviceRegistry
 import com.gitalive.ui.view.DeviceSwitch
 import com.gitalive.ui.view.DeviceView
@@ -34,7 +35,8 @@ class DeviceControlPresenterTest {
         devices: DeviceRegistry = SimpleRegistry(device),
         openRunningDevices: () -> Boolean = { true },
         ioDispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
-    ) = DevicePresenter(view, devices, adb, scope(), ioDispatcher, openRunningDevices)
+        adbSection: AdbCriticalSection = AdbCriticalSection(),
+    ) = DevicePresenter(view, devices, adb, scope(), ioDispatcher, openRunningDevices, adbSection = adbSection)
 
     @Test
     fun attachReadsAllSwitchStates() {
@@ -323,7 +325,8 @@ class DeviceControlPresenterTest {
         adb.responses[DeviceDebugCodec.batteryStatusCommand()] = "Current Battery Service state:\n  level: 80"
         adb.bugreportEntered = CountDownLatch(1)
         adb.bugreportRelease = CountDownLatch(1)
-        val p = presenter(view, adb, ioDispatcher = Dispatchers.IO)
+        val adbSection = AdbCriticalSection()
+        val p = presenter(view, adb, ioDispatcher = Dispatchers.IO, adbSection = adbSection)
         p.attach()
         view.refreshComplete.await(3, TimeUnit.SECONDS)
         adb.calls.clear()
@@ -356,7 +359,10 @@ class DeviceControlPresenterTest {
         assertEquals(MyMessageBundle.message("adb.debug.bugreportTitle"), view.lastTextResult?.first)
         assertFalse(view.lastDebugStatusIsError)
 
-        // Once the running action finishes, device actions work again.
+        // Once the running action finishes, device actions work again. The bug-report coroutine
+        // shows its result dialog before its finally block releases the user-action slot, so wait
+        // for the slot to become free before starting the next action.
+        awaitActionIdle(adbSection)
         val batteryDialog = CountDownLatch(1)
         view.textResultShown = batteryDialog
         view.onSimulateDeviceState?.invoke()
@@ -365,18 +371,16 @@ class DeviceControlPresenterTest {
         p.detach()
     }
 
-
     /**
-     * The key press latch is counted down on the IO thread before the coroutine's finally block
-     * releases the busy guard; wait until a follow-up action is accepted again.
+     * The view callback (and the key press latch) fires before the coroutine's finally block
+     * releases the user-action slot; wait until a follow-up action is accepted again.
      */
-    private fun awaitActionIdle(presenter: DevicePresenter) {
-        val field = DevicePresenter::class.java.getDeclaredField("actionInProgress")
-        field.isAccessible = true
+    private fun awaitActionIdle(section: AdbCriticalSection) {
         val deadline = System.currentTimeMillis() + 3000
-        while (field.getBoolean(presenter) && System.currentTimeMillis() < deadline) {
+        while (section.isBusy && System.currentTimeMillis() < deadline) {
             Thread.sleep(5)
         }
+        assertFalse("User-action slot should be released before the next action", section.isBusy)
     }
 
     private class EmptyRegistry : DeviceRegistry {
