@@ -15,15 +15,15 @@ plugins {
     id("org.jetbrains.intellij.platform")
 }
 
-// Date-based project version (1.yyyy.MMdd, Beijing time) exposed as a configuration-cache input via ValueSource.
+// Date-based project version (2.yyyy.MMdd, Beijing time) exposed as a configuration-cache input via ValueSource.
 abstract class BuildDateVersionValueSource : ValueSource<String, ValueSourceParameters.None> {
     override fun obtain(): String {
         val date = LocalDate.now(ZoneId.of("Asia/Shanghai")).format(DateTimeFormatter.ofPattern("yyyy.MMdd"))
-        return "1.$date"
+        return "2.$date"
     }
 }
 
-// Allow an explicit release version, e.g. -PpluginVersion=1.2026.1225 or the workflow env var.
+// Allow an explicit release version, e.g. -PpluginVersion=2.2026.1225 or the workflow env var.
 val configuredVersion: String? = providers.gradleProperty("pluginVersion").orNull?.trim()?.takeIf { it.isNotEmpty() }
     ?: providers.environmentVariable("PLUGIN_VERSION").orNull?.trim()?.takeIf { it.isNotEmpty() }
 version = configuredVersion ?: providers.of(BuildDateVersionValueSource::class) {}.get()
@@ -213,6 +213,12 @@ dependencies {
 
     // IntelliJ Platform Gradle Plugin Dependencies Extension - read more: https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin-dependencies-extension.html
     intellijPlatform {
+        // Merge submodule classes into the main plugin JAR (pluginComposedModule requires 2.7.0+); also provides the classpath the root module needs to compile.
+        pluginComposedModule(implementation(project(":core")))
+        pluginComposedModule(implementation(project(":domain")))
+        pluginComposedModule(implementation(project(":adb")))
+        pluginComposedModule(implementation(project(":ui")))
+
         if (isCi) {
             val cachedVersions = cachedGradleAndroidStudioVersions()
             val cachedFallback = fallbackAndroidStudioVersion in cachedVersions

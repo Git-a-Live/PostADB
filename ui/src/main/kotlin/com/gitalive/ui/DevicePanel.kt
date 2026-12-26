@@ -440,7 +440,7 @@ class DevicePanel(private val project: Project?) : JBPanel<JBPanel<*>>(BorderLay
         gridy = row
         fill = GridBagConstraints.HORIZONTAL
         weightx = 1.0
-        // 相邻区块间距 = 上行 bottom(SECTION_GAP) + 下行 top(0)
+        // Gap between adjacent sections = upper row bottom (SECTION_GAP) + lower row top (0)
         insets = JBUI.insets(
             0,
             PanelStyle.SECTION_PADDING,

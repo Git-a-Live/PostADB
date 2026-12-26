@@ -53,7 +53,7 @@ object CustomCommandLine {
     fun terminalTitle(remark: String, command: String): String =
         remark.trim().ifEmpty { shorten(command.trim(), FALLBACK_REMARK_LENGTH) }
 
-    internal fun shorten(text: String, maxLength: Int): String {
+    fun shorten(text: String, maxLength: Int): String {
         if (text.length <= maxLength) return text
         if (maxLength <= 1) return ELLIPSIS
         return text.take(maxLength - 1).trimEnd() + ELLIPSIS

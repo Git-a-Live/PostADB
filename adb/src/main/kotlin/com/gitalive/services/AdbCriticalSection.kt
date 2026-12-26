@@ -41,7 +41,7 @@ class AdbCriticalSection {
             private val section: AdbCriticalSection,
             private val owner: Any,
         ) : Acquisition {
-            internal fun release() = section.releaseUserAction(owner)
+            fun release() = section.releaseUserAction(owner)
         }
 
         /** Another user action owns the slot; nothing was started and nothing was queued. */

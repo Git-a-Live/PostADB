@@ -173,7 +173,7 @@ open class PrimaryButton(text: String, icon: Icon? = null) : JButton(text, icon)
             JBUI.CurrentTheme.ComboBox.minimumSize().height + JBUI.scale(6)
     }
 
-    // Darcula 边框逻辑 insets 为 3，未选中描边居中绘制，外缘距组件边界为 3 - LW/2
+    // Darcula border insets are 3; the unselected stroke is centred, so its outer edge is 3 - LW/2 from the component bounds.
     private fun outlineInset(): Int = outlineInsetPx()
 
     override fun updateUI() {
@@ -195,7 +195,7 @@ open class PrimaryButton(text: String, icon: Icon? = null) : JButton(text, icon)
     override fun getMinimumSize(): Dimension = Dimension(buttonWidth(), controlHeight())
 
     // Keep the intrinsic width: layouts such as BoxLayout stretch children up to their maximum
-    // width, which would make content-sized buttons such as 重启/关机 span the whole row.
+    // width, which would make content-sized buttons such as Reboot/Shut Down span the whole row.
     override fun getMaximumSize(): Dimension = Dimension(buttonWidth(), controlHeight())
 
     override fun paintComponent(g: Graphics) {
@@ -212,7 +212,7 @@ open class PrimaryButton(text: String, icon: Icon? = null) : JButton(text, icon)
             return
         }
         // Paint icon + label centred by their combined visual box; BasicButtonUI anchors the label on
-        // the font baseline, which sits low for CJK glyphs such as 重启/关机.
+        // the font baseline, which sits low for CJK glyphs such as Reboot/Shut Down.
         paintContentCentered(g)
     }
 

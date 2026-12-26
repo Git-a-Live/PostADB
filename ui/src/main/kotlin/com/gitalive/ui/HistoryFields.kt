@@ -13,7 +13,7 @@ import javax.swing.plaf.basic.BasicComboBoxEditor
  * Builds editable text fields with a persisted dropdown history menu.
  * The inner editor is a [JBTextField] so placeholder hints behave like other text inputs.
  */
-internal object HistoryFields {
+object HistoryFields {
 
     object Keys {
         const val APP_APK = "adbTools.history.app.apk"

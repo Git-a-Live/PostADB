@@ -33,10 +33,10 @@ private fun languageCodeForLocale(locale: Locale): String = when (locale) {
 }
 
 /** Returns the built-in language matching the system locale, or English as the template base. */
-internal fun systemTemplateLanguageCode(): String =
+fun systemTemplateLanguageCode(): String =
     languageCodeForLocale(localeForSystemLanguage(Locale.getDefault().language))
 
-internal object MyMessageBundle {
+object MyMessageBundle {
     @Volatile
     private var currentLanguage: String? = null
 

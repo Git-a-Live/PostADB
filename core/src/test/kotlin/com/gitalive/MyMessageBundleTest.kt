@@ -69,14 +69,20 @@ class MyMessageBundleTest {
         val locales = listOf(Locale.ENGLISH, Locale.SIMPLIFIED_CHINESE, Locale.FRENCH, Locale.forLanguageTag("ru"))
         val bundles = locales.map { ResourceBundle.getBundle("messages.MyMessageBundle", it, control) }
         val keyPattern = Regex("\"(adb\\.[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+)\"")
-        val sourceRoot = File("src/main/kotlin")
-        val referencedKeys = sourceRoot.walkTopDown()
+        // The test runs in the :core module directory; walk up to the Gradle project root, then collect every module's source roots.
+        val projectRoot = generateSequence(File("").absoluteFile) { it.parentFile }
+            .first { File(it, "settings.gradle.kts").isFile }
+        val moduleDirs = projectRoot.listFiles().orEmpty()
+            .filter { it.isDirectory && File(it, "src/main/kotlin").isDirectory } + projectRoot
+        val sourceRoots = moduleDirs.map { File(it, "src/main/kotlin") }
+        val referencedKeys = sourceRoots.asSequence()
+            .flatMap { it.walkTopDown() }
             .filter { it.isFile && it.extension == "kt" }
             .flatMap { keyPattern.findAll(it.readText(Charsets.UTF_8)) }
             .map { it.groupValues[1] }
             .toSet()
 
-        assertTrue("No message keys found in $sourceRoot", referencedKeys.isNotEmpty())
+        assertTrue("No message keys found in $sourceRoots", referencedKeys.isNotEmpty())
         bundles.forEach { bundle ->
             val missing = (referencedKeys - bundle.keySet()).sorted()
             assertTrue("Missing keys in $bundle: $missing", missing.isEmpty())

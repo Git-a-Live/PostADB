@@ -6,7 +6,7 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [1.2026.1226] - 2026-12-26
+## [2.2026.1226] - 2026-12-26
 
 ### Added
 
@@ -51,6 +51,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   cancelled toggle leaves the switch at the device state.
 - Structured commands report results through a unified result dialog with copyable output; custom
   commands and package operations show status and confirmation dialogs.
+- The plugin is split into layered Gradle modules (`:core`, `:domain`, `:adb`, `:ui`) merged into the
+  main plugin JAR; the project version is now 2.yyyy.MMdd.
 
 ### Fixed
 

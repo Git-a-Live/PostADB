@@ -340,7 +340,7 @@ internal class ContentSection(project: Project) : CommandSection(project) {
         val visibleControlHeight = (binds.first().typeCombo.preferredSize.height - 2 * fieldVisualInset)
             .coerceAtLeast(JBUI.scale(16))
         val buttonGap = PanelStyle.BUTTON_GAP
-        // 方形按钮的 preferredSize 与 minimumSize 保持一致，避免窄宽度布局回退到 LAF 默认最小宽度时撑宽按钮容器
+        // Square buttons keep preferredSize equal to minimumSize so narrow layouts do not fall back to the LAF default minimum and stretch the button container.
         val bindButtonSize = Dimension(visibleControlHeight, visibleControlHeight)
         val addBtn = AccentButton(MyMessageBundle.message("adb.content.addBind")).apply {
             toolTipText = MyMessageBundle.message("adb.content.addBindTooltip")
@@ -445,7 +445,7 @@ internal class PermissionSection(project: Project) : CommandSection(project) {
                 gridx = 1; gridy = 0
                 fill = GridBagConstraints.NONE
                 weightx = 0.0
-                // AccentButton 绘制贴组件边界，补偿 PrimaryButton 的内缩描边以对齐全局按钮间距
+                // AccentButton paints to the component bounds; compensate for PrimaryButton's inset stroke to align with the global button gap.
                 insets = JBUI.insetsLeft(PanelStyle.BUTTON_GAP + PrimaryButton.outlineInsetPx())
             })
         }

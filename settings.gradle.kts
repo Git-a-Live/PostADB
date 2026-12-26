@@ -2,6 +2,12 @@ import org.jetbrains.intellij.platform.gradle.extensions.intellijPlatform
 
 rootProject.name = "PostADB"
 
+// Layered Gradle submodules with a one-way dependency direction: :core -> :domain -> :adb -> :ui -> root plugin module.
+include(":core")
+include(":domain")
+include(":adb")
+include(":ui")
+
 pluginManagement {
     // Standard CI convention: CI=true in any CI (GitHub Actions also sets GITHUB_ACTIONS=true).
     val isCi = gradle.providers.environmentVariable("CI").orNull.equals("true", ignoreCase = true) ||
