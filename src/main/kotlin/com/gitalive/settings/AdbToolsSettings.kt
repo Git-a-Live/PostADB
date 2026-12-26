@@ -73,6 +73,10 @@ class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
         var permissionHistory: MutableList<String> = mutableListOf()
         var inputHistory: MutableList<String> = mutableListOf()
         var wmHistory: MutableList<String> = mutableListOf()
+        var maxContentHistory: Int = DEFAULT_MAX_HISTORY
+        var maxPermissionHistory: Int = DEFAULT_MAX_HISTORY
+        var maxInputHistory: Int = DEFAULT_MAX_HISTORY
+        var maxWmHistory: Int = DEFAULT_MAX_HISTORY
         var customCommands: MutableList<CustomCommandEntry> = mutableListOf()
         var language: String = LANGUAGE_AUTO
     }
@@ -112,10 +116,14 @@ class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
                 .distinct()
                 .take(MAX_PACKAGE_HISTORY)
                 .toMutableList()
-            contentHistory = sanitizeCommands(loaded.contentHistory.orEmpty(), MAX_MODULE_COMMAND_HISTORY)
-            permissionHistory = sanitizeCommands(loaded.permissionHistory.orEmpty(), MAX_MODULE_COMMAND_HISTORY)
-            inputHistory = sanitizeCommands(loaded.inputHistory.orEmpty(), MAX_MODULE_COMMAND_HISTORY)
-            wmHistory = sanitizeCommands(loaded.wmHistory.orEmpty(), MAX_MODULE_COMMAND_HISTORY)
+            maxContentHistory = loaded.maxContentHistory.coerceIn(MIN_HISTORY, MAX_HISTORY)
+            contentHistory = sanitizeCommands(loaded.contentHistory.orEmpty(), maxContentHistory)
+            maxPermissionHistory = loaded.maxPermissionHistory.coerceIn(MIN_HISTORY, MAX_HISTORY)
+            permissionHistory = sanitizeCommands(loaded.permissionHistory.orEmpty(), maxPermissionHistory)
+            maxInputHistory = loaded.maxInputHistory.coerceIn(MIN_HISTORY, MAX_HISTORY)
+            inputHistory = sanitizeCommands(loaded.inputHistory.orEmpty(), maxInputHistory)
+            maxWmHistory = loaded.maxWmHistory.coerceIn(MIN_HISTORY, MAX_HISTORY)
+            wmHistory = sanitizeCommands(loaded.wmHistory.orEmpty(), maxWmHistory)
             customCommands = sanitizeCustomCommands(loaded.customCommands.orEmpty())
             language = normalizeStoredLanguage(loaded.language)
         }
@@ -222,19 +230,53 @@ class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
         }
     }
 
+    val maxContentHistory: Int
+        get() = state.maxContentHistory.coerceIn(MIN_HISTORY, MAX_HISTORY)
+
+    fun setMaxContentHistory(max: Int) {
+        state.maxContentHistory = max.coerceIn(MIN_HISTORY, MAX_HISTORY)
+        trimHistory()
+    }
+
     fun getContentHistory(): List<String> = state.contentHistory.toList()
 
-    fun addContentHistory(command: String) = addModuleHistory(state.contentHistory, command)
+    fun addContentHistory(command: String) = addModuleHistory(state.contentHistory, command, maxContentHistory)
+
+    val maxPermissionHistory: Int
+        get() = state.maxPermissionHistory.coerceIn(MIN_HISTORY, MAX_HISTORY)
+
+    fun setMaxPermissionHistory(max: Int) {
+        state.maxPermissionHistory = max.coerceIn(MIN_HISTORY, MAX_HISTORY)
+        trimHistory()
+    }
 
     fun getPermissionHistory(): List<String> = state.permissionHistory.toList()
 
-    fun addPermissionHistory(command: String) = addModuleHistory(state.permissionHistory, command)
+    fun addPermissionHistory(command: String) = addModuleHistory(state.permissionHistory, command, maxPermissionHistory)
+
+    val maxInputHistory: Int
+        get() = state.maxInputHistory.coerceIn(MIN_HISTORY, MAX_HISTORY)
+
+    fun setMaxInputHistory(max: Int) {
+        state.maxInputHistory = max.coerceIn(MIN_HISTORY, MAX_HISTORY)
+        trimHistory()
+    }
 
     fun getInputHistory(): List<String> = state.inputHistory.toList()
 
-    fun addInputHistory(command: String) = addModuleHistory(state.inputHistory, command)
+    fun addInputHistory(command: String) = addModuleHistory(state.inputHistory, command, maxInputHistory)
+
+    val maxWmHistory: Int
+        get() = state.maxWmHistory.coerceIn(MIN_HISTORY, MAX_HISTORY)
+
+    fun setMaxWmHistory(max: Int) {
+        state.maxWmHistory = max.coerceIn(MIN_HISTORY, MAX_HISTORY)
+        trimHistory()
+    }
 
     fun getWmHistory(): List<String> = state.wmHistory.toList()
+
+    fun addWmHistory(command: String) = addModuleHistory(state.wmHistory, command, maxWmHistory)
 
     fun getCustomCommands(): List<CustomCommand> =
         state.customCommands.map { CustomCommand(remark = it.remark, command = it.command) }
@@ -268,30 +310,27 @@ class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
         state.customCommands.removeAll { it.command in targets }
     }
 
-    fun addWmHistory(command: String) = addModuleHistory(state.wmHistory, command)
-
-    private fun addModuleHistory(target: MutableList<String>, command: String) {
+    private fun addModuleHistory(target: MutableList<String>, command: String, max: Int) {
         val trimmed = command.trim()
         if (trimmed.isEmpty()) return
         target.remove(trimmed)
         target.add(0, trimmed)
-        while (target.size > MAX_MODULE_COMMAND_HISTORY) {
-            target.removeAt(target.lastIndex)
-        }
+        trimToSize(target, max)
     }
 
     private fun trimHistory() {
-        val maxIntent = maxIntentHistory
-        while (state.broadcastHistory.size > maxIntent) {
-            state.broadcastHistory.removeAt(state.broadcastHistory.lastIndex)
-        }
-        val maxDeeplink = maxDeeplinkHistory
-        while (state.deeplinkHistory.size > maxDeeplink) {
-            state.deeplinkHistory.removeAt(state.deeplinkHistory.lastIndex)
-        }
-        val maxMonkey = maxMonkeyHistory
-        while (state.monkeyHistory.size > maxMonkey) {
-            state.monkeyHistory.removeAt(state.monkeyHistory.lastIndex)
+        trimToSize(state.broadcastHistory, maxIntentHistory)
+        trimToSize(state.deeplinkHistory, maxDeeplinkHistory)
+        trimToSize(state.monkeyHistory, maxMonkeyHistory)
+        trimToSize(state.contentHistory, maxContentHistory)
+        trimToSize(state.permissionHistory, maxPermissionHistory)
+        trimToSize(state.inputHistory, maxInputHistory)
+        trimToSize(state.wmHistory, maxWmHistory)
+    }
+
+    private fun trimToSize(history: MutableList<String>, max: Int) {
+        while (history.size > max) {
+            history.removeAt(history.lastIndex)
         }
     }
 }

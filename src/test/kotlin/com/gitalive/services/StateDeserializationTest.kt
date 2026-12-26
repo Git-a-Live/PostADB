@@ -37,9 +37,17 @@ class StateDeserializationTest {
         assertEquals(AdbToolsSettings.DEFAULT_MAX_HISTORY, settings.maxIntentHistory)
         assertEquals(AdbToolsSettings.DEFAULT_MAX_HISTORY, settings.maxDeeplinkHistory)
         assertEquals(AdbToolsSettings.DEFAULT_MAX_HISTORY, settings.maxMonkeyHistory)
+        assertEquals(AdbToolsSettings.DEFAULT_MAX_HISTORY, settings.maxContentHistory)
+        assertEquals(AdbToolsSettings.DEFAULT_MAX_HISTORY, settings.maxPermissionHistory)
+        assertEquals(AdbToolsSettings.DEFAULT_MAX_HISTORY, settings.maxInputHistory)
+        assertEquals(AdbToolsSettings.DEFAULT_MAX_HISTORY, settings.maxWmHistory)
         assertTrue(settings.getIntentHistory().isEmpty())
         assertTrue(settings.getDeeplinkHistory().isEmpty())
         assertTrue(settings.getMonkeyHistory().isEmpty())
+        assertTrue(settings.getContentHistory().isEmpty())
+        assertTrue(settings.getPermissionHistory().isEmpty())
+        assertTrue(settings.getInputHistory().isEmpty())
+        assertTrue(settings.getWmHistory().isEmpty())
         assertFalse(settings.monkeyDefaultIgnoreCrashes)
         assertFalse(settings.monkeyDefaultIgnoreTimeouts)
         assertEquals(AdbToolsSettings.LANGUAGE_AUTO, settings.languageCode)
@@ -91,6 +99,54 @@ class StateDeserializationTest {
 
         settings.addMonkeyHistory("monkey -v 300")
         assertEquals(listOf("monkey -v 300", "monkey -v 100"), settings.getMonkeyHistory())
+    }
+
+    @Test
+    fun moduleHistoriesLoadTrimmedDeduplicatedAndCapped() {
+        val root = Element("component").apply { name = "AdbToolsSettings" }
+        listOf("maxContentHistory", "maxPermissionHistory", "maxInputHistory", "maxWmHistory").forEach {
+            root.addContent(Element("option").apply {
+                setAttribute("name", it)
+                setAttribute("value", "2")
+            })
+        }
+        listOf(
+            "contentHistory" to "content query --uri content://a",
+            "permissionHistory" to "pm grant pkg android.permission.CAMERA",
+            "inputHistory" to "input tap 100 200",
+            "wmHistory" to "wm size 1080x1920"
+        ).forEach { (field, command) ->
+            root.addContent(Element("option").apply {
+                setAttribute("name", field)
+                addContent(Element("list").apply {
+                    listOf(command, "second-$field", command, " ").forEach {
+                        addContent(Element("option").apply { setAttribute("value", it) })
+                    }
+                })
+            })
+        }
+
+        val loaded = XmlSerializer.deserialize(root, AdbToolsSettings.State::class.java)
+        val settings = AdbToolsSettings().apply { loadState(loaded) }
+
+        assertEquals(2, settings.maxContentHistory)
+        assertEquals(2, settings.maxPermissionHistory)
+        assertEquals(2, settings.maxInputHistory)
+        assertEquals(2, settings.maxWmHistory)
+        assertEquals(listOf("content query --uri content://a", "second-contentHistory"), settings.getContentHistory())
+        assertEquals(listOf("pm grant pkg android.permission.CAMERA", "second-permissionHistory"), settings.getPermissionHistory())
+        assertEquals(listOf("input tap 100 200", "second-inputHistory"), settings.getInputHistory())
+        assertEquals(listOf("wm size 1080x1920", "second-wmHistory"), settings.getWmHistory())
+
+        settings.setMaxContentHistory(1)
+        assertEquals(listOf("content query --uri content://a"), settings.getContentHistory())
+        settings.addContentHistory("content query --uri content://b")
+        assertEquals(listOf("content query --uri content://b"), settings.getContentHistory())
+
+        settings.setMaxInputHistory(30)
+        assertEquals(2, settings.getInputHistory().size)
+        settings.addInputHistory("input keyevent 3")
+        assertEquals("input keyevent 3", settings.getInputHistory().first())
     }
 
     @Test

@@ -47,6 +47,10 @@ class AdbToolsConfigurable : SearchableConfigurable {
     private var intentSpinner: JBIntSpinner? = null
     private var deeplinkSpinner: JBIntSpinner? = null
     private var monkeySpinner: JBIntSpinner? = null
+    private var contentSpinner: JBIntSpinner? = null
+    private var permissionSpinner: JBIntSpinner? = null
+    private var inputSpinner: JBIntSpinner? = null
+    private var wmSpinner: JBIntSpinner? = null
     private var monkeyDefaultCrashesCheck: JBCheckBox? = null
     private var monkeyDefaultTimeoutsCheck: JBCheckBox? = null
     private var languageCombo: ComboBox<LanguageEntry>? = null
@@ -88,6 +92,30 @@ class AdbToolsConfigurable : SearchableConfigurable {
             AdbToolsSettings.MAX_HISTORY
         )
         monkeySpinner = monkey
+        val content = JBIntSpinner(
+            settings.maxContentHistory,
+            AdbToolsSettings.MIN_HISTORY,
+            AdbToolsSettings.MAX_HISTORY
+        )
+        contentSpinner = content
+        val permission = JBIntSpinner(
+            settings.maxPermissionHistory,
+            AdbToolsSettings.MIN_HISTORY,
+            AdbToolsSettings.MAX_HISTORY
+        )
+        permissionSpinner = permission
+        val input = JBIntSpinner(
+            settings.maxInputHistory,
+            AdbToolsSettings.MIN_HISTORY,
+            AdbToolsSettings.MAX_HISTORY
+        )
+        inputSpinner = input
+        val wm = JBIntSpinner(
+            settings.maxWmHistory,
+            AdbToolsSettings.MIN_HISTORY,
+            AdbToolsSettings.MAX_HISTORY
+        )
+        wmSpinner = wm
         val defaultCrashes = JBCheckBox(MyMessageBundle.message("adb.monkey.ignoreCrashes")).apply {
             isSelected = settings.monkeyDefaultIgnoreCrashes
         }
@@ -146,6 +174,18 @@ class AdbToolsConfigurable : SearchableConfigurable {
             .addComponentToRightColumn(hintLabel(hint))
             .addVerticalGap(JBUI.scale(CONTROL_GAP))
             .addLabeledComponent(MyMessageBundle.message("adb.settings.maxMonkeyRecords"), monkey)
+            .addComponentToRightColumn(hintLabel(hint))
+            .addVerticalGap(JBUI.scale(CONTROL_GAP))
+            .addLabeledComponent(MyMessageBundle.message("adb.settings.maxContentRecords"), content)
+            .addComponentToRightColumn(hintLabel(hint))
+            .addVerticalGap(JBUI.scale(CONTROL_GAP))
+            .addLabeledComponent(MyMessageBundle.message("adb.settings.maxPermissionRecords"), permission)
+            .addComponentToRightColumn(hintLabel(hint))
+            .addVerticalGap(JBUI.scale(CONTROL_GAP))
+            .addLabeledComponent(MyMessageBundle.message("adb.settings.maxInputRecords"), input)
+            .addComponentToRightColumn(hintLabel(hint))
+            .addVerticalGap(JBUI.scale(CONTROL_GAP))
+            .addLabeledComponent(MyMessageBundle.message("adb.settings.maxWmRecords"), wm)
             .addComponentToRightColumn(hintLabel(hint))
             .addVerticalGap(JBUI.scale(CONTROL_GAP))
             .addLabeledComponent(MyMessageBundle.message("adb.settings.monkeyDefaults"), monkeyFlagsRow)
@@ -214,6 +254,10 @@ class AdbToolsConfigurable : SearchableConfigurable {
         return intentSpinner?.number != settings.maxIntentHistory ||
             deeplinkSpinner?.number != settings.maxDeeplinkHistory ||
             monkeySpinner?.number != settings.maxMonkeyHistory ||
+            contentSpinner?.number != settings.maxContentHistory ||
+            permissionSpinner?.number != settings.maxPermissionHistory ||
+            inputSpinner?.number != settings.maxInputHistory ||
+            wmSpinner?.number != settings.maxWmHistory ||
             monkeyDefaultCrashesCheck?.isSelected != settings.monkeyDefaultIgnoreCrashes ||
             monkeyDefaultTimeoutsCheck?.isSelected != settings.monkeyDefaultIgnoreTimeouts ||
             (languageCombo?.selectedItem as? LanguageEntry)?.code != settings.languageCode
@@ -233,6 +277,10 @@ class AdbToolsConfigurable : SearchableConfigurable {
         intentSpinner?.let { settings.setMaxIntentHistory(it.number) }
         deeplinkSpinner?.let { settings.setMaxDeeplinkHistory(it.number) }
         monkeySpinner?.let { settings.setMaxMonkeyHistory(it.number) }
+        contentSpinner?.let { settings.setMaxContentHistory(it.number) }
+        permissionSpinner?.let { settings.setMaxPermissionHistory(it.number) }
+        inputSpinner?.let { settings.setMaxInputHistory(it.number) }
+        wmSpinner?.let { settings.setMaxWmHistory(it.number) }
         var rebuild = settings.monkeyDefaultIgnoreCrashes != monkeyDefaultCrashesCheck?.isSelected ||
             settings.monkeyDefaultIgnoreTimeouts != monkeyDefaultTimeoutsCheck?.isSelected
         monkeyDefaultCrashesCheck?.let { settings.setMonkeyDefaultIgnoreCrashes(it.isSelected) }
@@ -251,6 +299,10 @@ class AdbToolsConfigurable : SearchableConfigurable {
         intentSpinner?.number = settings.maxIntentHistory
         deeplinkSpinner?.number = settings.maxDeeplinkHistory
         monkeySpinner?.number = settings.maxMonkeyHistory
+        contentSpinner?.number = settings.maxContentHistory
+        permissionSpinner?.number = settings.maxPermissionHistory
+        inputSpinner?.number = settings.maxInputHistory
+        wmSpinner?.number = settings.maxWmHistory
         monkeyDefaultCrashesCheck?.isSelected = settings.monkeyDefaultIgnoreCrashes
         monkeyDefaultTimeoutsCheck?.isSelected = settings.monkeyDefaultIgnoreTimeouts
         val options = languageOptions()
@@ -261,6 +313,10 @@ class AdbToolsConfigurable : SearchableConfigurable {
         intentSpinner = null
         deeplinkSpinner = null
         monkeySpinner = null
+        contentSpinner = null
+        permissionSpinner = null
+        inputSpinner = null
+        wmSpinner = null
         monkeyDefaultCrashesCheck = null
         monkeyDefaultTimeoutsCheck = null
         languageCombo = null
