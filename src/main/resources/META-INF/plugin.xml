@@ -33,6 +33,9 @@
             <li>Custom Commands tab: multi-line input, execution in the IDE terminal, persisted list with per-item and batch deletion.</li>
             <li>Configurable history limits for all structured commands and configuration backup/restore as a zip archive.</li>
             <li>Plugin and tool window renamed to PostADB.</li>
+            <li>ADB invocations are serialized through a shared project-wide critical section; a user action running in any tab rejects further clicks and key presses with a busy dialog instead of queueing them, while background polling and refresh never reject a user action.</li>
+            <li>Device switch, reboot and shut-down confirmations show the device name and cancel if the selected device changes while the dialog is open; switches no longer change state before confirmation, are marked busy immediately after confirmation, and re-read state from the device.</li>
+            <li>Device action and structured command errors are shown in the error color; permission presets, configuration backup/restore and language import run off the EDT; Connect by IP rejects connecting while a user action is running.</li>
         </ul>
     ]]></change-notes>
 

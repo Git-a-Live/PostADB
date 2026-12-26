@@ -6,7 +6,7 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [1.2026.1226] - 2026-12-26
 
 ### Added
 
@@ -64,10 +64,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Device actions report a missing device, uncaught failures and ADB errors as error-colored status
   text instead of failing silently; error summaries in result dialogs and Commands tab status
   labels (install, packages, file transfer) also render in the error color.
-- adb is treated as a critical resource: all adb invocations are serialized through presenter
-  mutexes (and a device-poll/connect mutex); Device Control allows one user-triggered device
-  action at a time and rejects further clicks or key presses with a busy status instead of
-  queuing them for later, while bug report generation shows an in-progress status.
+- adb is treated as a project-wide critical resource through a shared `AdbCriticalSection`: every
+  adb invocation (user actions, device polling, switch refresh, directory listing and Connect by
+  IP) is serialized through one `withAdb` mutex, and nested `withAdb` calls re-enter through a
+  coroutine lock token instead of deadlocking. A single user-triggered action owns the user-action
+  slot, so further clicks or key presses in any tab are rejected immediately with a busy dialog
+  instead of being queued, while background adb work never rejects a user action. Bug report
+  generation shows an in-progress status.
+- Device switch, reboot and shut-down confirmations show the device name (`serial (model)`); a
+  confirmed action is cancelled with a notice when the selected device changed while the dialog
+  was open, and a switch is marked busy immediately after confirmation before waiting for the
+  switch lock.
+- Connect by IP rejects a connect attempt while a user action is running with a busy message,
+  duplicate connects are ignored, and stale directory loads are discarded in the device tree
+  popup.
+- The resolved adb executable is cached per project and shared by the ADB service, device manager
+  and custom command terminals; unused message keys were removed.
 - Device Control and structured command failures (switch toggles, quick commands, system info,
   ART/battery/activity debug actions, Wm and Input builders) show visible feedback instead of
   failing silently.

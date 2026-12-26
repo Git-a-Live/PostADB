@@ -223,21 +223,24 @@ available in `.run/`.
 - The UI follows a passive MVP layout: panels implement view interfaces, presenters coordinate
   services and expose state through coroutines, and the domain layer holds pure command encoding,
   decoding, tokenization, parsing and escaping logic.
-- ADB is a critical resource: all adb invocations are serialized. Structured Commands serializes
-  its adb calls with a presenter mutex so rapid actions keep submission order, while Device Control
-  allows one user-triggered device action at a time: while an action is running (for example bug
-  report generation, which shows an in-progress status), further clicks and key presses are
-  rejected immediately with a busy status instead of being queued for later execution. The device
-  poller and TCP connect also share a mutex so they never invoke adb concurrently. A new Structured
-  Commands command cancels the previous one; cancellation terminates the running process and
-  suppresses its stale output.
+- ADB is a critical resource coordinated by a project-scoped `AdbCriticalSection`: every adb
+  invocation (user actions, device polling, switch refresh, directory listing and Connect by IP)
+  is serialized through one `withAdb` mutex, and nested `withAdb` calls re-enter through a
+  coroutine lock token instead of deadlocking. A single user-triggered action owns the user-action
+  slot: further clicks or key presses in any tab are rejected immediately with a busy dialog
+  instead of being queued, while background adb work never rejects a user action (a running bug
+  report shows an in-progress status). A new Structured Commands command cancels the previous one;
+  cancellation terminates the running process and suppresses its stale output.
 - Device switch changes and device-change refreshes share a mutex, so rapid toggles cannot
-  interleave apply/refresh sequences. Every toggle is confirmed and followed by a full state
-  refresh from the device.
+  interleave apply/refresh sequences. Device switch, reboot and shut-down confirmations show the
+  target device name, the selection is re-checked after confirmation, switches are marked busy
+  immediately, and every toggle is followed by a full state refresh from the device.
 - Presenter state and UI updates run on the IDE event dispatch thread; background work resumes back
   to that thread before touching views or persisted settings.
 - External ADB processes run in coroutines with output draining, a 1 MiB output cap and enforced
-  timeouts; failures are surfaced in the UI instead of blocking the IDE.
+  timeouts; failures are surfaced in the UI instead of blocking the IDE. The adb executable path is
+  resolved once per project (local.properties, ANDROID_HOME / ANDROID_SDK_ROOT, then PATH) and
+  shared by the ADB service, device manager and custom command terminals.
 - Custom commands execute through the IDE terminal; configuration backup produces a versioned zip
   containing settings, histories and imported language packs, and validates it before restoring.
 - UI text goes through a plugin-managed `ResourceBundle` that overlays imported language packs on
