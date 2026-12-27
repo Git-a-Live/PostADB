@@ -82,9 +82,8 @@ class AdbToolPanel(private val project: Project) :
     private val conflictListener: (AdbConflictDetector.Evidence?) -> Unit = { evidence ->
         UIUtil.invokeLaterIfNeeded { if (!disposed) renderConflict(evidence) }
     }
-    // adb is a critical resource: the presenters serialize every adb invocation with their own
-    // mutex (Structured Commands queues in submission order, Device Control allows one action at a
-    // time and rejects further clicks with a busy status). The dispatchers only move work off the EDT.
+    // adb is a critical resource coordinated by the application-scoped AdbCriticalSection; the
+    // dispatchers below only move work off the EDT.
     private val commandDispatcher: CoroutineDispatcher = Dispatchers.IO
     private val deviceDispatcher: CoroutineDispatcher = Dispatchers.IO
     private val presenters = mutableListOf<BasePresenter>()

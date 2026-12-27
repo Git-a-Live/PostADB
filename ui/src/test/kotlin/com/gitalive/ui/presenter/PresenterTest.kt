@@ -603,7 +603,7 @@ class PresenterTest {
     @Test
     fun installOptionLabelsContainDescriptionButOnlyFlagIsPassed() {
         assertEquals(
-            "-r -d -g -t --grant-all-runtime-permissions --instant --force-sdk --streaming",
+            "-r -d -g -t --instant --force-sdk --streaming",
             InstallOption.entries.joinToString(" ") { it.flag }
         )
         InstallOption.entries.forEach { option ->

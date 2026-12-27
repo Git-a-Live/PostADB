@@ -25,6 +25,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   are queried in parallel and the first successful response cancels the other request, with a
   near-simultaneous tie preferring the global site.
 
+### Fixed
+
+- The bundletool guidance for `.aab` and `.apks` files now shows complete commands with the
+  required arguments: `bundletool build-apks --bundle=<app>.aab --output=<app>.apks` followed by
+  `bundletool install-apks --apks=<app>.apks`.
+- Removed invalid command options: the `--grant-all-runtime-permissions` install toggle (`-g`
+  already grants all runtime permissions), the `wm overscan` Wm type (removed from Android 11) and
+  the `wm immersive` Wm type (not an AOSP `wm` subcommand).
+
 ## [2.2026.1227] - 2026-12-27
 
 ### Added

@@ -13,9 +13,9 @@ PostADB 为 Android Studio 提供可视化的 ADB 控制面板。无需离开 ID
   - **Monkey**：结构化压测构建器（包名、事件数、随机种子、事件间隔、详细级别、忽略崩溃/忽略超时开关与附加选项），支持运行、停止、复制与历史记录。
   - **Deeplink**：结构化 Deeplink 构建器（Action、Scheme、Host、Path、Query、显示器 ID），支持启动、复制与历史记录。
   - **输入（Input）**：结构化输入手势构建器（点按、滑动、拖放、滚动、MotionEvent、按键事件、组合键、文本），可配置输入源、坐标、时长、按键、文本、附加选项与显示器 ID；按键事件支持基于已安装 Android SDK 的 `KEYCODE_*` 补全、`--longpress`/`--doubletap`/`--async` 选项、延迟与按住时长字段（附冲突提示）；以及文本输入。提供运行、复制与历史记录操作。
-  - **Wm 指令**：屏幕尺寸、屏幕密度、显示区域、缩放模式、沉浸模式与关闭锁屏等命令，支持设置/重置、针对尺寸/密度/缩放的显示器 ID 目标与历史记录。
+  - **Wm 指令**：屏幕尺寸、屏幕密度、缩放模式与关闭锁屏等命令，支持设置/重置、针对尺寸/密度/缩放的显示器 ID 目标与历史记录。
   - **Content Provider**：`content` 的 query、insert、update、delete、call 命令，可填写 URI、用户、投影、查询条件、排序、方法、参数与带类型的绑定值。
-  - **安装（Install）**：通过文件选择器或拖放安装 `.apk`、`.apkm` 与 `.apks` 文件。单个 APK 使用 `adb install`；`.apkm`/`.apks` 归档先解压到临时目录，再通过 `adb install-multiple` 安装并自动清理。提供安装选项（`-r`、`-d`、`-g`、`-t`、`--grant-all-runtime-permissions`、`--instant`、`--force-sdk`、`--streaming`）、目标用户与 ABI 字段。可识别 bundletool APK 集（含 `toc.pb`）并提示使用 `bundletool install-apks`；可识别 `.aab` 文件并明确提示无法直接安装，需先转换为 APK 集。
+  - **安装（Install）**：通过文件选择器或拖放安装 `.apk`、`.apkm` 与 `.apks` 文件。单个 APK 使用 `adb install`；`.apkm`/`.apks` 归档先解压到临时目录，再通过 `adb install-multiple` 安装并自动清理。提供安装选项（`-r`、`-d`、`-g`、`-t`、`--instant`、`--force-sdk`、`--streaming`）、目标用户与 ABI 字段。可识别 bundletool APK 集（含 `toc.pb`）并提示使用 `bundletool install-apks --apks=<app>.apks` 安装；可识别 `.aab` 文件并明确提示无法直接安装，需先通过 `bundletool build-apks --bundle=<app>.aab --output=<app>.apks` 生成 APK 集，再使用 `bundletool install-apks --apks=<app>.apks` 安装。
   - **操作（Operations）**：加载第三方包列表（`pm list packages -3`）并以可过滤弹窗展示，可针对选中包与目标用户执行启动、强行停止、清除数据、卸载、停用或启用。
   - **文件传输（File Transfer）**：通过文件选择器或拖放将本地文件推送到设备路径，提供常用路径与设备目录树选择器；并提供打开 Device Explorer 的入口，便于从设备拉取文件。
 - **设备控制（Device Control）标签页**：
@@ -65,11 +65,11 @@ PostADB 为 Android Studio 提供可视化的 ADB 控制面板。无需离开 ID
 
 构建环境通过标准 CI 信号区分（`CI=true`，同时识别 GitHub Actions 的 `GITHUB_ACTIONS=true`）：
 
-- **CI 环境**：使用官方仓库与固定的 Gradle 托管 Android Studio `2026.2.3.7`；允许执行兼容性验证与签名（`verifyPlugin`、`signPlugin`、`verifyPluginSignature`）。
+- **CI 环境**：使用官方仓库与固定的 Gradle 托管 Android Studio `2026.2.3.7`；允许执行兼容性验证、签名与 Marketplace 发布（`verifyPlugin`、`signPlugin`、`verifyPluginSignature`、`publishPlugin`）。
 - **位于中国大陆的本地环境**（CN 区域设置或中国大陆时区）：插件与依赖解析使用中国大陆镜像，并必须使用已安装的本地 Android Studio；本地构建不会联网下载 Android Studio，未找到时直接报错并提示配置方式。
 - **位于中国大陆以外的本地环境**：使用官方仓库，同样要求使用已安装的本地 Android Studio。
 
-两种本地环境均可执行编译、测试、打包（`buildPlugin`）与 `runIde`，但兼容性验证与签名（`verifyPlugin`、`signPlugin`、`verifyPluginSignature`）会被拒绝执行。
+两种本地环境均可执行编译、测试、打包（`buildPlugin`）与 `runIde`，但仅限 CI 的任务——兼容性验证、签名与 Marketplace 发布（`verifyPlugin`、`signPlugin`、`verifyPluginSignature`、`publishPlugin`）——会被拒绝执行。
 
 本地 Android Studio 解析顺序：
 
@@ -98,15 +98,16 @@ signing.certificateChainFile=<chain.crt 的绝对路径>
 ./gradlew runIde                 # 启动带插件的沙箱 Android Studio
 ```
 
-仅限 CI（本地调用兼容性验证与签名会直接失败）：
+仅限 CI（本地调用兼容性验证、签名与 Marketplace 发布会直接失败）：
 
 ```bash
 ./gradlew verifyPlugin           # 针对 IDE 构建验证插件兼容性
 ./gradlew signPlugin             # 配置签名密钥后为插件 ZIP 签名
 ./gradlew verifyPluginSignature  # 验证已签名的插件 ZIP
+./gradlew publishPlugin          # 将已签名插件发布到 JetBrains Marketplace（需要 PUBLISH_TOKEN）
 ```
 
-兼容性验证与签名（`verifyPlugin`、`signPlugin`、`verifyPluginSignature`）仅限 CI 环境（`CI=true` 或 `GITHUB_ACTIONS=true`），由 CI 工作流（如 `.github/workflows`）执行；如果确实需要在本地执行，请自行配置好所需环境并修改 `build.gradle.kts`。`.run/` 中同样提供了预置运行配置。
+兼容性验证、签名与 Marketplace 发布（`verifyPlugin`、`signPlugin`、`verifyPluginSignature`、`publishPlugin`）仅限 CI 环境（`CI=true` 或 `GITHUB_ACTIONS=true`），由 CI 工作流（如 `.github/workflows`）执行；如果确实需要在本地执行，请自行配置好所需环境并修改 `build.gradle.kts`。`.run/` 中同样提供了预置运行配置。
 
 ## 项目结构
 
@@ -124,8 +125,8 @@ signing.certificateChainFile=<chain.crt 的绝对路径>
 │   └── src/main/kotlin           系统信息报告、Shell 命令模板
 │       └── com/gitalive/domain/
 ├── adb/                          ADB 服务与进程执行器、设备管理、SDK 定位、键码与 AOSP
-│   └── src/main/kotlin           权限目录、历史状态、终端启动器、AdbCriticalSection
-│       └── com/gitalive/services/
+│   └── src/main/kotlin           权限目录、历史状态、终端启动器、AdbCriticalSection、
+│       └── com/gitalive/services/ AdbConflictDetector、AdbResourceConflictMonitor
 ├── ui/                           Swing 视图、区块构建、对话框与 Presenter（MVP）
 │   └── src/main/kotlin/com/gitalive/ui/
 │       ├── view/                 被动视图接口
@@ -157,11 +158,11 @@ signing.certificateChainFile=<chain.crt 的绝对路径>
 
 - 项目按单向依赖拆分为分层 Gradle 模块：`:core` ← `:domain` ← `:adb` ← `:ui` ← 根插件模块。子模块通过 `pluginComposedModule` 合并进主插件 JAR；根模块只保留工具窗口工厂、设置页与配置备份。
 - 界面采用被动 MVP 结构：面板实现视图接口，Presenter 协调服务并通过协程更新状态，领域层存放纯命令编码、解码、分词、解析与转义逻辑。
-- ADB 属于临界资源，由应用级共享的 `AdbCriticalSection` 统一协调：所有 adb 调用（用户操作、设备轮询、开关刷新、目录列表与 IP 连接）通过同一个 `withAdb` 互斥锁串行执行，多个 IDE 项目窗口共享该锁，嵌套 `withAdb` 调用通过协程锁令牌重入而不会死锁。同一时间只允许一个用户触发的操作占用用户操作槽：任何标签页中再次点击按钮或按键会立即以忙碌弹窗拒绝，不再排队；后台 adb 任务不会拒绝用户操作（生成 Bug 报告期间显示进行中状态）。结构化指令的新命令会取消上一条命令；取消会终止正在运行的进程并抑制其过期输出。
-- 插件之外的资源占用由应用级 `AdbResourceConflictMonitor` 上报：adb 调用失败或超时后经防抖探测 5037 端口的监听进程（Windows 下使用 `netstat`/`tasklist`）以及长驻的外部 adb 客户端。5037 端口被非 adb 进程监听、服务端版本不匹配、守护进程启动失败或存在长驻外部 adb 客户端时，设备栏上方会显示提示横幅并提供复制操作；插件只做提示，不主动结束进程或重启 adb 服务端。之后若 adb 调用成功，横幅会在短暂延迟后自动消失。
+- ADB 属于临界资源，由应用级共享的 `AdbCriticalSection` 统一协调：所有 adb 调用（用户操作、设备轮询、开关刷新、目录列表与 IP 连接）通过同一个 `withAdb` 互斥锁串行执行，多个 IDE 项目窗口共享该锁，嵌套 `withAdb` 调用通过协程锁令牌重入而不会死锁。同一时间只允许一个用户触发的操作占用用户操作槽：任何标签页中再次点击按钮或按键会立即以忙碌弹窗拒绝，不再排队；后台 adb 任务不会拒绝用户操作（生成 Bug 报告期间显示进行中状态）。停止 Monkey 会先取消正在运行的 Monkey 命令再执行 `killall monkey`；取消待处理任务（例如关闭工具窗口）会终止其正在运行的 adb 进程并抑制过期输出。
+- 插件之外的资源占用由应用级 `AdbResourceConflictMonitor` 统一检测（在 IDE 内所有已打开项目间共享）：adb 调用失败或超时后，经防抖探测 5037 端口的监听进程（Windows 下使用 `netstat`/`tasklist`）以及长驻的外部 adb 客户端（Windows 下使用 PowerShell CIM，其他系统使用 `ps`）。5037 端口被非 adb 进程监听、服务端版本不匹配、守护进程启动失败或存在长驻外部 adb 客户端时，设备栏上方会显示提示横幅；端口被占用与外部客户端两种情况另提供“复制 PID / 复制命令”操作（已知 PID 时）。插件只做提示，不主动结束进程或重启 adb 服务端。之后若 adb 调用成功，横幅会在短暂延迟后自动消失。
 - 设备开关切换与设备变更刷新共享同一互斥锁，避免快速切换交错执行应用/刷新流程；开关、重启与关机确认框显示目标设备名，确认后会重新校验选中设备，开关在确认后立即置忙，每次切换后都会重新读取完整设备状态。
 - Presenter 状态与界面更新运行在 IDE 事件分发线程（EDT）上；后台任务完成后回到该线程再更新视图或持久化设置。
-- 外部 ADB 进程在协程中运行，具备输出并发排空、1 MiB 输出上限与强制超时，失败信息展示在界面中而不会阻塞 IDE。adb 可执行文件路径按项目解析一次（local.properties、ANDROID_HOME / ANDROID_SDK_ROOT、PATH）后缓存，由 ADB 服务、设备管理与自定义指令终端共用。
+- 外部 ADB 进程在协程中运行，具备输出并发排空、1,048,576 字符输出上限与强制超时，失败信息展示在界面中而不会阻塞 IDE。adb 可执行文件路径按项目解析一次（local.properties、ANDROID_HOME / ANDROID_SDK_ROOT、PATH）后缓存，由 ADB 服务、设备管理与自定义指令终端共用。
 - 自定义指令通过 IDE 终端执行；配置备份生成带版本标记的 zip 包（含设置、历史与导入语言包），恢复前会校验格式。
 - 界面文案经由插件自管理的 `ResourceBundle` 读取，导入的语言包叠加在内置资源之上，因此新增语言无需修改代码或重新发版。
 
