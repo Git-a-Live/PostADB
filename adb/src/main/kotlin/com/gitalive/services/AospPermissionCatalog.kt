@@ -4,6 +4,14 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.PathManager
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.project.Project
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.org.objectweb.asm.ClassReader
 import org.jetbrains.org.objectweb.asm.ClassVisitor
 import org.jetbrains.org.objectweb.asm.FieldVisitor
@@ -13,11 +21,16 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.atomic.AtomicReferenceArray
 import java.util.jar.JarFile
 
 /**
  * Loads AOSP standard permissions from the highest installed Android SDK platform,
- * falling back to a cached or freshly fetched list from the official Chinese developer mirror.
+ * falling back to a cached or freshly fetched list from the official Android developer
+ * documentation. Outside mainland China only the global site is requested; in a confirmed
+ * mainland China environment the global site and the China mirror are requested in parallel
+ * and the first successful response wins, cancelling the other request. A mirror response
+ * that wins within the tie window still yields to a successful global response.
  */
 object AospPermissionCatalog {
     private val LOG = logger<AospPermissionCatalog>()
@@ -30,9 +43,13 @@ object AospPermissionCatalog {
     private const val CACHE_FILENAME = "aosp-permissions.txt"
     private const val CONNECT_TIMEOUT_MS = 10_000
     private const val READ_TIMEOUT_MS = 15_000
+    private const val MAINLAND_OFFICIAL_CONNECT_TIMEOUT_MS = 2_000
+    private const val MAINLAND_OFFICIAL_READ_TIMEOUT_MS = 4_000
+    private const val MAINLAND_OFFICIAL_TIE_WINDOW_MS = 100L
     private const val ASM_API_VERSION = Opcodes.ASM9
     private val PERMISSION_PATTERN = Regex("android\\.permission\\.[A-Z][A-Z0-9_]*")
     private val MAINLAND_TIME_ZONES = setOf("Asia/Shanghai", "Asia/Chongqing", "Asia/Urumqi", "PRC")
+    private val fetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @Volatile
     private var cached: List<String>? = null
@@ -46,7 +63,7 @@ object AospPermissionCatalog {
     }
 
     fun fetchRemoteAsync(onReady: (List<String>) -> Unit) {
-        ApplicationManager.getApplication().executeOnPooledThread {
+        fetchScope.launch {
             val permissions = fetchFromOfficialSite().orEmpty()
             if (permissions.isNotEmpty()) {
                 cached = permissions
@@ -55,12 +72,12 @@ object AospPermissionCatalog {
         }
     }
 
-    internal fun preferredUrls(
+    internal fun fetchUrls(
         country: String = Locale.getDefault().country,
         timeZone: String = TimeZone.getDefault().id,
     ): List<String> {
         val mainland = country.equals("CN", ignoreCase = true) || timeZone in MAINLAND_TIME_ZONES
-        return if (mainland) listOf(CN_MIRROR_URL, GLOBAL_URL) else listOf(GLOBAL_URL, CN_MIRROR_URL)
+        return if (mainland) listOf(GLOBAL_URL, CN_MIRROR_URL) else listOf(GLOBAL_URL)
     }
 
     private fun readFromSdk(basePath: String?): List<String>? =
@@ -94,27 +111,102 @@ object AospPermissionCatalog {
             .toSet()
             .sorted()
 
-    private fun fetchFromOfficialSite(): List<String>? {
-        for (url in preferredUrls()) {
-            val permissions = try {
-                val connection = URI.create(url).toURL().openConnection() as HttpURLConnection
-                connection.connectTimeout = CONNECT_TIMEOUT_MS
-                connection.readTimeout = READ_TIMEOUT_MS
-                connection.instanceFollowRedirects = true
-                connection.setRequestProperty("User-Agent", "ADBToolsPlugin")
-                connection.inputStream.use { stream ->
-                    parsePermissions(stream.readBytes().toString(Charsets.UTF_8))
-                }
-            } catch (t: Throwable) {
-                LOG.warn("Failed to fetch AOSP permissions from $url", t)
-                continue
-            }
-            if (permissions.isNotEmpty()) {
-                saveCache(permissions)
-                return permissions
+    private suspend fun fetchFromOfficialSite(): List<String>? {
+        val urls = fetchUrls()
+        val permissions = if (urls.size == 1) {
+            fetchPermissions(urls.single(), CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS)
+        } else {
+            raceMainlandPermissions()
+        }
+        if (permissions.isNullOrEmpty()) return null
+        saveCache(permissions)
+        return permissions
+    }
+
+    private suspend fun raceMainlandPermissions(): List<String>? {
+        val connections = AtomicReferenceArray<HttpURLConnection?>(2)
+        val results = Channel<Pair<Int, List<String>?>>(Channel.UNLIMITED)
+        val jobs = listOf(
+            fetchScope.launch {
+                results.trySend(
+                    0 to fetchPermissions(
+                        GLOBAL_URL,
+                        MAINLAND_OFFICIAL_CONNECT_TIMEOUT_MS,
+                        MAINLAND_OFFICIAL_READ_TIMEOUT_MS,
+                    ) { connections.set(0, it) }
+                )
+            },
+            fetchScope.launch {
+                results.trySend(
+                    1 to fetchPermissions(CN_MIRROR_URL, CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS) {
+                        connections.set(1, it)
+                    }
+                )
+            },
+        )
+        fun cancelExcept(winnerIndex: Int) {
+            for (index in jobs.indices) {
+                if (index == winnerIndex) continue
+                jobs[index].cancel()
+                connections.get(index)?.disconnect()
             }
         }
-        return null
+        try {
+            var remaining = jobs.size
+            var mirrorFallback: List<String>? = null
+            while (remaining > 0) {
+                val next = if (mirrorFallback == null) {
+                    results.receive()
+                } else {
+                    withTimeoutOrNull(MAINLAND_OFFICIAL_TIE_WINDOW_MS) { results.receive() }
+                }
+                if (next == null) {
+                    cancelExcept(winnerIndex = 1)
+                    return mirrorFallback
+                }
+                val (index, permissions) = next
+                remaining--
+                if (permissions.isNullOrEmpty()) {
+                    if (mirrorFallback != null) return mirrorFallback
+                    continue
+                }
+                if (index == 0) {
+                    cancelExcept(winnerIndex = 0)
+                    return permissions
+                }
+                mirrorFallback = permissions
+            }
+            return mirrorFallback
+        } finally {
+            jobs.forEach { it.cancel() }
+            results.close()
+        }
+    }
+
+    private suspend fun fetchPermissions(
+        url: String,
+        connectTimeoutMs: Int,
+        readTimeoutMs: Int,
+        onConnection: (HttpURLConnection) -> Unit = {},
+    ): List<String>? = withContext(Dispatchers.IO) {
+        val connection = URI.create(url).toURL().openConnection() as HttpURLConnection
+        connection.connectTimeout = connectTimeoutMs
+        connection.readTimeout = readTimeoutMs
+        connection.instanceFollowRedirects = true
+        connection.setRequestProperty("User-Agent", "ADBToolsPlugin")
+        onConnection(connection)
+        if (!isActive) {
+            connection.disconnect()
+            return@withContext null
+        }
+        try {
+            connection.inputStream.use { stream ->
+                parsePermissions(stream.readBytes().toString(Charsets.UTF_8))
+            }
+        } catch (t: Throwable) {
+            if (isActive) LOG.warn("Failed to fetch AOSP permissions from $url", t)
+            null
+        }
     }
 
     private fun saveCache(permissions: List<String>) {
