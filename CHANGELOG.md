@@ -6,6 +6,20 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.2026.1227] - 2026-12-27
+
+### Added
+
+- Android robot with a USB cable plugin logo (`pluginIcon.svg`, `pluginIcon_dark.svg`).
+
+### Changed
+
+- The module-split changes first ship in `2.2026.1227`.
+
+### Fixed
+
+- Use `java.awt.Insets` instead of the internal `JBInsets.emptyInsets()` so `verifyPlugin` no longer fails on internal API usages.
+
 ## [2.2026.1226] - 2026-12-26
 
 ### Added

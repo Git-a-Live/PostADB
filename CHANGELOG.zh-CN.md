@@ -6,6 +6,20 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [2.2026.1227] - 2026-12-27
+
+### 新增
+
+- 采用 Android 机器人与 USB 线缆构成的新插件 Logo（`pluginIcon.svg`、`pluginIcon_dark.svg`）。
+
+### 变更
+
+- 模块拆分变更首批随 `2.2026.1227` 发布。
+
+### 修复
+
+- 使用 `java.awt.Insets` 替代内部 `JBInsets.emptyInsets()`，`verifyPlugin` 不再因内部 API 使用而失败。
+
 ## [2.2026.1226] - 2026-12-26
 
 ### 新增
