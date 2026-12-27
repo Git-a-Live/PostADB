@@ -294,6 +294,16 @@ intellijPlatform {
         privateKeyPath?.let { privateKeyFile.set(file(it)) }
         certificateChainPath?.let { certificateChainFile.set(file(it)) }
     }
+    publishing {
+        // Marketplace permanent token: CI secret only, never stored in the repository.
+        token = providers.environmentVariable("PUBLISH_TOKEN")
+        // Non-default release channel, e.g. -PpublishChannel=eap; empty publishes to the default channel.
+        channels = providers.gradleProperty("publishChannel").orNull
+            ?.split(',')
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?: emptyList()
+    }
 }
 
 // Test the plugin in a sandbox IDE
@@ -339,11 +349,12 @@ tasks.named<Zip>("buildPlugin") {
 val ciOnlyTaskNames = setOf(
     "verifyPlugin",
     "signPlugin",
-    "verifyPluginSignature"
+    "verifyPluginSignature",
+    "publishPlugin"
 )
 
 fun ciOnlyTaskRestriction(taskName: String): String =
-    "Task '$taskName' verifies compatibility or handles plugin signing and is restricted to CI environments " +
+    "Task '$taskName' verifies compatibility, handles plugin signing or publishes to the Marketplace and is restricted to CI environments " +
         "(CI=true or GITHUB_ACTIONS=true). Local builds can run compileKotlin, compileTestKotlin, test, " +
         "buildPlugin or runIde; configure the required environment and adjust build.gradle.kts locally " +
         "yourself if you really need to run it here."
