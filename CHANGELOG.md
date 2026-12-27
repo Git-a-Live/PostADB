@@ -6,6 +6,21 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- External ADB conflict reporting: a non-adb listener on port 5037, a server version mismatch, a
+  daemon start failure or a long-running external `adb` client is surfaced as an in-panel banner
+  above the device bar with Copy PID / Copy Command actions; the banner clears after a short delay
+  once a later adb call succeeds. The plugin only reports and never kills processes or restarts
+  the adb server.
+
+### Changed
+
+- ADB coordination is application-scoped: all IDE project windows now share one adb mutex and one
+  user-action slot instead of per-project coordination.
+
 ## [2.2026.1227] - 2026-12-27
 
 ### Added
@@ -42,7 +57,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Device Control tab: device switches for Wi-Fi, Mobile Data, Airplane Mode, Bluetooth, Private DNS
   (with a validated hostname row), Show Taps, Pointer Location, Force RTL and Stay Awake, read from
   the device and confirmed before applying; D-pad cluster; Reboot and Shut Down confirmations;
-  Running Devices link; debug tools for Temporary Root, Make Filesystem Writable, Host System Info
+  Running Devices link; debug tools for Temporary Root, Make Filesystem Writable, Device System Info
   (with per-item copy), Generate Bug Report (saved under the project's `bugreports/` directory),
   ART Compile State, Battery State and Activity Snapshot.
 - Custom Commands tab: multi-line command input with hint, optional remark, execution in a new IDE

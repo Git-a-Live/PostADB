@@ -131,7 +131,14 @@ class AdbService(private val project: Project) : AdbCommands {
                     timeoutSeconds
                 )
             }
-            result.toAdbOutput(timeoutSeconds)
+            val output = result.toAdbOutput(timeoutSeconds)
+            val monitor = AdbResourceConflictMonitor.getInstance(project)
+            if (output.startsWith("ERROR:")) {
+                monitor.requestProbe("$adbPath\n${result.output}")
+            } else if (monitor.current != null) {
+                monitor.requestProbe("")
+            }
+            output
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {

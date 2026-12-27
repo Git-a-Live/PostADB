@@ -37,8 +37,9 @@ class DeviceManager(private val project: Project) : Disposable, DeviceRegistry {
 
     private val listeners = CopyOnWriteArrayList<(List<DeviceInfo>) -> Unit>()
     private val selectionListeners = CopyOnWriteArrayList<(DeviceInfo?) -> Unit>()
-    /** Project-scoped critical section shared with all other adb callers (AdbService, presenters). */
+    /** Application-level critical section shared with all other adb callers (AdbService, presenters). */
     private val adbSection: AdbCriticalSection = AdbCriticalSection.getInstance(project)
+    private val conflictMonitor: AdbResourceConflictMonitor = AdbResourceConflictMonitor.getInstance(project)
     @Volatile
     private var currentDevice: DeviceInfo? = null
     @Volatile
@@ -162,7 +163,15 @@ class DeviceManager(private val project: Project) : Disposable, DeviceRegistry {
         val result = adbSection.withAdb {
             AdbProcessRunner.run(listOf(adbPath, "devices", "-l"), timeoutSeconds)
         }
-        if (result.timedOut) throw IOException("adb devices -l timed out after ${timeoutSeconds}s")
+        if (result.timedOut) {
+            conflictMonitor.requestProbe(result.output)
+            throw IOException("adb devices -l timed out after ${timeoutSeconds}s")
+        }
+        if (result.exitCode != null && result.exitCode != 0) {
+            conflictMonitor.requestProbe(result.output)
+        } else if (conflictMonitor.current != null) {
+            conflictMonitor.requestProbe("")
+        }
         return result.output.lineSequence()
             .filter { it.isNotBlank() && !it.startsWith(DEVICES_HEADER) && !it.startsWith(DAEMON_PREFIX) }
             .mapNotNull { line ->
@@ -182,7 +191,13 @@ class DeviceManager(private val project: Project) : Disposable, DeviceRegistry {
             val result = adbSection.withAdb {
                 AdbProcessRunner.run(listOf(adbPath) + args.toList(), timeoutSeconds)
             }
-            result.toAdbOutput(timeoutSeconds)
+            val output = result.toAdbOutput(timeoutSeconds)
+            if (output.startsWith("ERROR:")) {
+                conflictMonitor.requestProbe(result.output)
+            } else if (conflictMonitor.current != null) {
+                conflictMonitor.requestProbe("")
+            }
+            output
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {

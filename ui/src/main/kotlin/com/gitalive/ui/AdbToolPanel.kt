@@ -3,7 +3,9 @@ package com.gitalive.ui
 import com.gitalive.MyMessageBundle
 import com.gitalive.PLUGIN_NAME
 import com.gitalive.model.DeviceInfo
+import com.gitalive.services.AdbConflictDetector
 import com.gitalive.services.AdbCriticalSection
+import com.gitalive.services.AdbResourceConflictMonitor
 import com.gitalive.services.AdbService
 import com.gitalive.services.DeviceManager
 import com.gitalive.services.IdeTerminalLauncher
@@ -20,12 +22,19 @@ import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.EDT
 import com.intellij.openapi.components.service
 import com.intellij.openapi.diagnostic.logger
+import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.ComboBox
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBPanel
 import com.intellij.ui.components.JBTabbedPane
+import com.intellij.ui.components.JBTextArea
+import com.intellij.util.Alarm
 import com.intellij.util.ui.JBUI
+import com.intellij.util.ui.UIUtil
+import java.awt.FlowLayout
+import java.awt.datatransfer.StringSelection
+import javax.swing.JButton
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -54,6 +63,7 @@ class AdbToolPanel(private val project: Project) :
         private const val PREFERRED_WIDTH = 480
         private const val PREFERRED_HEIGHT = 600
         private const val DEVICE_BAR_INSET = 2
+        private const val CONFLICT_BANNER_AUTO_HIDE_MS = 4000L
     }
 
     private val deviceManager: DeviceManager = project.getService(DeviceManager::class.java)
@@ -61,7 +71,17 @@ class AdbToolPanel(private val project: Project) :
     private val settings: AdbToolsSettings = AdbToolsSettings.getInstance()
     private val historyState: InputHistoryState = service()
     private val adbSection: AdbCriticalSection = AdbCriticalSection.getInstance(project)
+    private val conflictMonitor: AdbResourceConflictMonitor = AdbResourceConflictMonitor.getInstance(project)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.EDT)
+    private val conflictCloseAlarm = Alarm(Alarm.ThreadToUse.SWING_THREAD, this)
+    private var conflictCard: JComponent? = null
+    private var conflictPendingHide = false
+    private var disposed = false
+    private var conflictLabel: JBTextArea? = null
+    private var conflictActions: JBPanel<JBPanel<*>>? = null
+    private val conflictListener: (AdbConflictDetector.Evidence?) -> Unit = { evidence ->
+        UIUtil.invokeLaterIfNeeded { if (!disposed) renderConflict(evidence) }
+    }
     // adb is a critical resource: the presenters serialize every adb invocation with their own
     // mutex (Structured Commands queues in submission order, Device Control allows one action at a
     // time and rejects further clicks with a busy status). The dispatchers only move work off the EDT.
@@ -83,10 +103,20 @@ class AdbToolPanel(private val project: Project) :
 
     override var onDeviceSelected: ((DeviceInfo?) -> Unit)? = null
 
+    private val conflictBanner = JBPanel<JBPanel<*>>(BorderLayout()).apply { isVisible = false }
+
     init {
         preferredSize = Dimension(PREFERRED_WIDTH, PREFERRED_HEIGHT)
-        add(createDeviceBar(), BorderLayout.NORTH)
+        val top = JBPanel<JBPanel<*>>(BorderLayout()).apply {
+            add(conflictBanner, BorderLayout.NORTH)
+            add(createDeviceBar(), BorderLayout.CENTER)
+        }
+        add(top, BorderLayout.NORTH)
         add(createTabContent(), BorderLayout.CENTER)
+        conflictMonitor.addListener(conflictListener)
+        conflictMonitor.current?.let { evidence ->
+            UIUtil.invokeLaterIfNeeded { if (!disposed) renderConflict(evidence) }
+        }
         val toolPresenter = AdbToolPresenter(this, deviceManager, scope)
         presenters += toolPresenter
         toolPresenter.attach()
@@ -109,6 +139,9 @@ class AdbToolPanel(private val project: Project) :
     }
 
     override fun dispose() {
+        disposed = true
+        conflictMonitor.removeListener(conflictListener)
+        conflictCloseAlarm.cancelAllRequests()
         presenters.forEach { presenter ->
             try {
                 presenter.detach()
@@ -118,6 +151,114 @@ class AdbToolPanel(private val project: Project) :
         }
         presenters.clear()
         scope.cancel()
+    }
+
+    /**
+     * Shows or hides the conflict banner above the device bar. The banner reports evidence from
+     * [AdbResourceConflictMonitor] and never kills or restarts anything itself.
+     */
+    private fun renderConflict(evidence: AdbConflictDetector.Evidence?) {
+        if (evidence != null) {
+            conflictPendingHide = false
+            conflictCloseAlarm.cancelAllRequests()
+            if (conflictCard == null) {
+                conflictCard = createConflictCard().also { conflictBanner.add(it, BorderLayout.CENTER) }
+            }
+            updateConflictCard(evidence)
+            conflictBanner.isVisible = true
+            conflictBanner.revalidate()
+            revalidate()
+            repaint()
+            return
+        }
+        conflictCloseAlarm.cancelAllRequests()
+        conflictPendingHide = true
+        conflictCloseAlarm.addRequest({
+            if (conflictPendingHide && conflictMonitor.current == null) {
+                hideConflictCard()
+            }
+        }, CONFLICT_BANNER_AUTO_HIDE_MS)
+    }
+
+    private fun hideConflictCard() {
+        val stale = conflictCard ?: return
+        conflictBanner.remove(stale)
+        conflictCard = null
+        conflictLabel = null
+        conflictActions = null
+        conflictBanner.isVisible = false
+        conflictBanner.revalidate()
+        revalidate()
+        repaint()
+        conflictPendingHide = false
+    }
+
+    private fun createConflictCard(): JComponent {
+        val panel = JBPanel<JBPanel<*>>(BorderLayout(0, 2)).apply {
+            border = JBUI.Borders.compound(
+                JBUI.Borders.customLine(JBUI.CurrentTheme.Banner.ERROR_BORDER_COLOR, 1),
+                JBUI.Borders.empty(6)
+            )
+            background = JBUI.CurrentTheme.Banner.ERROR_BACKGROUND
+        }
+        val label = JBTextArea().apply {
+            isEditable = false
+            isOpaque = false
+            lineWrap = true
+            wrapStyleWord = true
+            font = JBUI.Fonts.label()
+            foreground = JBUI.CurrentTheme.Banner.FOREGROUND
+        }
+        val actions = JBPanel<JBPanel<*>>(FlowLayout(FlowLayout.RIGHT, 4, 0)).apply { isOpaque = false }
+        conflictLabel = label
+        conflictActions = actions
+        panel.add(label, BorderLayout.CENTER)
+        panel.add(actions, BorderLayout.SOUTH)
+        return panel
+    }
+
+    private fun updateConflictCard(evidence: AdbConflictDetector.Evidence) {
+        val label = conflictLabel ?: return
+        val actions = conflictActions ?: return
+        label.text = conflictMessage(evidence)
+        actions.removeAll()
+        when (evidence.kind) {
+            AdbConflictDetector.Kind.PORT_HIJACKED -> {
+                if (evidence.pid != null) {
+                    actions.add(JButton(MyMessageBundle.message("adb.conflict.action.copyPid")).apply {
+                        addActionListener {
+                            CopyPasteManager.getInstance().setContents(StringSelection((evidence.pid ?: 0).toString()))
+                            label.text = MyMessageBundle.message("adb.conflict.copied")
+                        }
+                    })
+                }
+            }
+            AdbConflictDetector.Kind.EXTERNAL_ADB_CLIENT -> {
+                actions.add(JButton(MyMessageBundle.message("adb.conflict.action.copyCommand")).apply {
+                    addActionListener {
+                        CopyPasteManager.getInstance().setContents(StringSelection(evidence.detail))
+                        label.text = MyMessageBundle.message("adb.conflict.copied")
+                    }
+                })
+            }
+            else -> Unit
+        }
+        actions.isVisible = actions.componentCount > 0
+    }
+
+    private fun conflictMessage(evidence: AdbConflictDetector.Evidence): String = when (evidence.kind) {
+        AdbConflictDetector.Kind.PORT_HIJACKED -> MyMessageBundle.message(
+            "adb.conflict.banner.portHijacked",
+            AdbConflictDetector.ADB_SERVER_PORT,
+            AdbConflictDetector.displayName(evidence.processName),
+            evidence.pid ?: 0
+        )
+        AdbConflictDetector.Kind.DAEMON_START_FAILED ->
+            MyMessageBundle.message("adb.conflict.banner.daemonStartFailed")
+        AdbConflictDetector.Kind.SERVER_VERSION_MISMATCH ->
+            MyMessageBundle.message("adb.conflict.banner.serverVersionMismatch")
+        AdbConflictDetector.Kind.EXTERNAL_ADB_CLIENT ->
+            MyMessageBundle.message("adb.conflict.banner.externalAdbClient", evidence.detail)
     }
 
     private fun createDeviceBar(): JComponent {
