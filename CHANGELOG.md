@@ -20,6 +20,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - ADB coordination is application-scoped: all IDE project windows now share one adb mutex and one
   user-action slot instead of per-project coordination.
+- AOSP permission presets now query only the global Android developer documentation outside
+  mainland China; in a confirmed mainland China environment the global site and the China mirror
+  are queried in parallel and the first successful response cancels the other request, with a
+  near-simultaneous tie preferring the global site.
 
 ## [2.2026.1227] - 2026-12-27
 

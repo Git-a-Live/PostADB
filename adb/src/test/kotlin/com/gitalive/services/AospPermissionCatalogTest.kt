@@ -17,20 +17,23 @@ class AospPermissionCatalogTest {
     val tempFolder = TemporaryFolder()
 
     @Test
-    fun preferredUrlsPutChinaMirrorFirstForMainlandSignals() {
-        val cnLocale = AospPermissionCatalog.preferredUrls("CN", "America/Los_Angeles")
-        assertTrue(cnLocale.first().contains("developer.android.google.cn"))
+    fun fetchUrlsIncludeChinaMirrorOnlyForMainlandSignals() {
+        val cnLocale = AospPermissionCatalog.fetchUrls("CN", "America/Los_Angeles")
+        assertTrue(cnLocale.first().contains("developer.android.com"))
         assertEquals(2, cnLocale.size)
+        assertTrue(cnLocale.last().contains("developer.android.google.cn"))
 
-        val cnZone = AospPermissionCatalog.preferredUrls("US", "Asia/Shanghai")
-        assertTrue(cnZone.first().contains("developer.android.google.cn"))
+        val cnZone = AospPermissionCatalog.fetchUrls("US", "Asia/Shanghai")
+        assertTrue(cnZone.first().contains("developer.android.com"))
+        assertEquals(2, cnZone.size)
+        assertTrue(cnZone.last().contains("developer.android.google.cn"))
     }
 
     @Test
-    fun preferredUrlsPutGlobalSiteFirstOutsideMainland() {
-        val urls = AospPermissionCatalog.preferredUrls("US", "America/Los_Angeles")
-        assertTrue(urls.first().contains("developer.android.com"))
-        assertEquals(2, urls.size)
+    fun fetchUrlsOutsideMainlandNeverUseChinaMirror() {
+        val urls = AospPermissionCatalog.fetchUrls("US", "America/Los_Angeles")
+        assertEquals(1, urls.size)
+        assertTrue(urls.single().contains("developer.android.com"))
     }
 
     @Test

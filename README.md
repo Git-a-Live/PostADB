@@ -19,8 +19,10 @@ leaving the IDE.
     Send, Copy and History actions.
   - **Permissions**: `pm grant` and `pm revoke` with package, permission and user fields, plus a
     filterable AOSP permission preset list loaded from the highest installed Android SDK, or from a
-    cache / the official Android developer documentation (the China mirror is preferred in
-    mainland China). Apply, Copy and History actions.
+    cache / the official Android developer documentation (outside mainland China only the global
+    site is queried; in a confirmed mainland China environment the global site and the China
+    mirror are queried in parallel and the first successful response wins, with a near-simultaneous
+    tie preferring the global site). Apply, Copy and History actions.
   - **Monkey**: a structured stress-test builder (package, event count, seed, throttle, verbosity
     level, ignore-crashes/ignore-timeouts flags and extra options) with Run, Stop, Copy and History
     actions.

@@ -9,7 +9,7 @@ PostADB 为 Android Studio 提供可视化的 ADB 控制面板。无需离开 ID
 - **设备选择栏**：列出当前可见的 ADB 设备，随设备轮询保持当前选择同步，并支持通过 **Connect by IP** 进行无线调试连接。
 - **结构化指令（Structured Commands）标签页**：
   - **Intent**：结构化发送器，支持 `am broadcast`、`am start`、`am startservice` 与 `am start-foreground-service`，可填写 Action、Data、MIME Type、Category、Component、Package、Flags、Options 与显示器 ID，并动态添加带类型的 extras（`--es`、`--esn`、`--ez`、`--ei`、`--el`、`--ef`、`--ed`、`--eu`、`--ecn`、`--eia`、`--ela`、`--efa`、`--esa`）。提供发送、复制与历史记录操作。
-  - **权限（Permissions）**：通过 `pm grant`、`pm revoke` 授权或撤销权限，可填写包名、权限与用户，并提供可过滤的 AOSP 权限预设列表（优先读取最高版本已安装 Android SDK，其次使用缓存或 Android 官方开发者文档，中国大陆环境优先使用官方中文镜像）。提供应用、复制与历史记录操作。
+  - **权限（Permissions）**：通过 `pm grant`、`pm revoke` 授权或撤销权限，可填写包名、权限与用户，并提供可过滤的 AOSP 权限预设列表（优先读取最高版本已安装 Android SDK，其次使用缓存或 Android 官方开发者文档；非中国大陆环境仅请求 Google 官方站点，确认是中国大陆环境时并行请求 Google 官方站点与官方中文镜像，采用先返回成功的结果并取消另一个请求，几乎同时返回时优先采用官方站点结果）。提供应用、复制与历史记录操作。
   - **Monkey**：结构化压测构建器（包名、事件数、随机种子、事件间隔、详细级别、忽略崩溃/忽略超时开关与附加选项），支持运行、停止、复制与历史记录。
   - **Deeplink**：结构化 Deeplink 构建器（Action、Scheme、Host、Path、Query、显示器 ID），支持启动、复制与历史记录。
   - **输入（Input）**：结构化输入手势构建器（点按、滑动、拖放、滚动、MotionEvent、按键事件、组合键、文本），可配置输入源、坐标、时长、按键、文本、附加选项与显示器 ID；按键事件支持基于已安装 Android SDK 的 `KEYCODE_*` 补全、`--longpress`/`--doubletap`/`--async` 选项、延迟与按住时长字段（附冲突提示）；以及文本输入。提供运行、复制与历史记录操作。
