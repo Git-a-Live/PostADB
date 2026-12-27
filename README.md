@@ -236,14 +236,22 @@ available in `.run/`.
 - The UI follows a passive MVP layout: panels implement view interfaces, presenters coordinate
   services and expose state through coroutines, and the domain layer holds pure command encoding,
   decoding, tokenization, parsing and escaping logic.
-- ADB is a critical resource coordinated by a project-scoped `AdbCriticalSection`: every adb
+- ADB is a critical resource coordinated by an application-scoped `AdbCriticalSection`: every adb
   invocation (user actions, device polling, switch refresh, directory listing and Connect by IP)
-  is serialized through one `withAdb` mutex, and nested `withAdb` calls re-enter through a
-  coroutine lock token instead of deadlocking. A single user-triggered action owns the user-action
-  slot: further clicks or key presses in any tab are rejected immediately with a busy dialog
-  instead of being queued, while background adb work never rejects a user action (a running bug
-  report shows an in-progress status). A new Structured Commands command cancels the previous one;
-  cancellation terminates the running process and suppresses its stale output.
+  is serialized through one `withAdb` mutex shared by all IDE project windows, and nested
+  `withAdb` calls re-enter through a coroutine lock token instead of deadlocking. A single
+  user-triggered action owns the user-action slot: further clicks or key presses in any tab are
+  rejected immediately with a busy dialog instead of being queued, while background adb work never
+  rejects a user action (a running bug report shows an in-progress status). A new Structured
+  Commands command cancels the previous one; cancellation terminates the running process and
+  suppresses its stale output.
+- Resources held outside the IDE are reported by the application-level
+  `AdbResourceConflictMonitor`: a failing or timed-out adb call triggers a debounced probe of port
+  5037 (`netstat`/`tasklist` on Windows) and of long-running external `adb` clients. A non-adb
+  listener on port 5037, a server version mismatch, a daemon start failure or a long-running
+  external adb client surfaces as a banner above the device bar with a copy action; the plugin
+  only reports and never kills processes or restarts the adb server. When a later adb call
+  succeeds, the banner clears after a short delay.
 - Device switch changes and device-change refreshes share a mutex, so rapid toggles cannot
   interleave apply/refresh sequences. Device switch, reboot and shut-down confirmations show the
   target device name, the selection is re-checked after confirmation, switches are marked busy

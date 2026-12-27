@@ -12,8 +12,10 @@ import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 
 /**
- * Project-scoped coordination for adb, which is a critical resource: the adb binary, the adb
- * server and the attached devices cannot be driven concurrently.
+ * Application-scoped coordination for adb, which is a critical resource shared by every open
+ * project: the adb binary, the adb server and the attached devices cannot be driven concurrently.
+ * Project windows and IDE instances on the same machine share one adb server, so the mutex and
+ * the user-action slot are held for the whole application.
  *
  * Two concerns are separated:
  * - [tryAcquireForUserAction] tracks the single user-triggered action. A click arriving while
@@ -26,7 +28,7 @@ import kotlin.coroutines.CoroutineContext
  * The coroutine that owns the mutex carries a [LockToken], so nested adb calls made by that
  * coroutine re-enter instead of deadlocking on the non-reentrant mutex.
  */
-@Service(Service.Level.PROJECT)
+@Service(Service.Level.APP)
 class AdbCriticalSection {
 
     /** Identifies the coroutine that currently owns the serialization mutex. */
@@ -101,7 +103,8 @@ class AdbCriticalSection {
     }
 
     companion object {
-        fun getInstance(project: Project): AdbCriticalSection =
-            project.service<AdbCriticalSection>()
+        /** Returns the application-level instance; [project] is kept for call-site compatibility. */
+        @Suppress("UNUSED_PARAMETER")
+        fun getInstance(project: Project): AdbCriticalSection = service()
     }
 }
