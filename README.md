@@ -54,7 +54,7 @@ leaving the IDE.
   - **Device Operations**: a D-pad cluster (up/left/OK/right/down), Reboot and Shut Down with
     confirmation dialogs, and a footer link that opens the Running Devices tool window.
   - **Device Debug**: Temporary Root (`adb root`, shown in a result dialog), Make Filesystem
-    Writable (`adb remount`), Host System Info dialog with per-item copy, Generate Bug Report
+    Writable (`adb remount`), Device System Info dialog with per-item copy, Generate Bug Report
     (saved under the project's `bugreports/` directory), ART Compile State for the foreground
     app, Battery State (`dumpsys battery` raw output) and Activity Snapshot (top activity, current
     focus, focused app and top package).

@@ -42,7 +42,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Device Control tab: device switches for Wi-Fi, Mobile Data, Airplane Mode, Bluetooth, Private DNS
   (with a validated hostname row), Show Taps, Pointer Location, Force RTL and Stay Awake, read from
   the device and confirmed before applying; D-pad cluster; Reboot and Shut Down confirmations;
-  Running Devices link; debug tools for Temporary Root, Make Filesystem Writable, Host System Info
+  Running Devices link; debug tools for Temporary Root, Make Filesystem Writable, Device System Info
   (with per-item copy), Generate Bug Report (saved under the project's `bugreports/` directory),
   ART Compile State, Battery State and Activity Snapshot.
 - Custom Commands tab: multi-line command input with hint, optional remark, execution in a new IDE
