@@ -192,7 +192,7 @@ class DevicePresenter(
         }
     }
 
-    /** Writes a bugreport zip under the project's build directory and reports the resulting path. */
+    /** Writes a bugreport zip under the project's `bugreports/` directory and reports the resulting path. */
     private fun generateBugReport() {
         val device = devices.getCurrentDevice() ?: run {
             reportMissingDevice(debug = true)

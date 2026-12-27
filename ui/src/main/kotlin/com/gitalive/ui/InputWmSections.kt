@@ -166,15 +166,8 @@ internal class WmSection(project: Project) : CommandSection(project) {
         DefaultComboBoxModel(arrayOf(MyMessageBundle.message("adb.wm.unitPx"), MyMessageBundle.message("adb.wm.unitDp")))
     ).applyWrapContentWidth()
     private val densityField = HistoryFields.stored(HistoryFields.Keys.WM_DENSITY, "adb.wm.densityHint", 6)
-    private val leftField = HistoryFields.stored(HistoryFields.Keys.WM_OVERSCAN_LEFT, null, 4)
-    private val topField = HistoryFields.stored(HistoryFields.Keys.WM_OVERSCAN_TOP, null, 4)
-    private val rightField = HistoryFields.stored(HistoryFields.Keys.WM_OVERSCAN_RIGHT, null, 4)
-    private val bottomField = HistoryFields.stored(HistoryFields.Keys.WM_OVERSCAN_BOTTOM, null, 4)
     private val scalingCombo = ComboBox(
         DefaultComboBoxModel(WmCommandCodec.SCALING_MODES.map { scalingLabel(it) }.toTypedArray())
-    ).applyWrapContentWidth()
-    private val immersiveCombo = ComboBox(
-        DefaultComboBoxModel(WmCommandCodec.IMMERSIVE_POLICIES.map { immersiveLabel(it) }.toTypedArray())
     ).applyWrapContentWidth()
     private val displayField = HistoryFields.stored(HistoryFields.Keys.DISPLAY_ID, "adb.wm.displayHint", 6)
 
@@ -184,9 +177,7 @@ internal class WmSection(project: Project) : CommandSection(project) {
         private fun typeLabelKey(type: WmCommandType): String = when (type) {
             WmCommandType.SIZE -> "adb.wm.type.size"
             WmCommandType.DENSITY -> "adb.wm.type.density"
-            WmCommandType.OVERSCAN -> "adb.wm.type.overscan"
             WmCommandType.SCALING -> "adb.wm.type.scaling"
-            WmCommandType.IMMERSIVE -> "adb.wm.type.immersive"
             WmCommandType.DISMISS_KEYGUARD -> "adb.wm.type.dismissKeyguard"
         }
 
@@ -204,12 +195,7 @@ internal class WmSection(project: Project) : CommandSection(project) {
         addRow("adb.wm.densityLabel", densityField) {
             currentType() == WmCommandType.DENSITY && currentAction() == WmAction.SET
         }
-        addRow("adb.wm.overscanLeftLabel", leftField) { isOverscanSet() }
-        addRow("adb.wm.overscanTopLabel", topField) { isOverscanSet() }
-        addRow("adb.wm.overscanRightLabel", rightField) { isOverscanSet() }
-        addRow("adb.wm.overscanBottomLabel", bottomField) { isOverscanSet() }
         addRow("adb.wm.scalingLabel", scalingCombo) { currentType() == WmCommandType.SCALING }
-        addRow("adb.wm.immersiveLabel", immersiveCombo) { currentType() == WmCommandType.IMMERSIVE }
         addActions(
             "adb.wm.run", "adb.wm.copy", "adb.wm.history",
             onRun = { recordHistory(); onRun?.invoke(currentFields()) },
@@ -224,11 +210,6 @@ internal class WmSection(project: Project) : CommandSection(project) {
     private fun scalingLabel(mode: String): String {
         val key = WmCommandCodec.scalingLabelKey(mode) ?: return mode
         return "${MyMessageBundle.message(key)}：$mode"
-    }
-
-    private fun immersiveLabel(policy: String): String {
-        val key = WmCommandCodec.immersiveLabelKey(policy) ?: return policy
-        return "$policy：${MyMessageBundle.message(key)}"
     }
 
     private fun horizontalRow(vararg children: JComponent): JPanel =
@@ -253,14 +234,8 @@ internal class WmSection(project: Project) : CommandSection(project) {
             currentType() == WmCommandType.DENSITY ||
             currentType() == WmCommandType.SCALING
 
-    private fun isOverscanSet(): Boolean =
-        currentType() == WmCommandType.OVERSCAN && currentAction() == WmAction.SET
-
     private fun scalingMode(): String =
         WmCommandCodec.scalingFromLabel(scalingCombo.selectedItem?.toString().orEmpty())
-
-    private fun immersivePolicy(): String =
-        WmCommandCodec.immersiveFromLabel(immersiveCombo.selectedItem?.toString().orEmpty())
 
     fun currentFields(): WmFields = WmFields(
         type = currentType(),
@@ -269,12 +244,7 @@ internal class WmSection(project: Project) : CommandSection(project) {
         height = heightField.text.trim(),
         dp = unitCombo.selectedIndex == 1,
         density = densityField.text.trim(),
-        left = leftField.text.trim(),
-        top = topField.text.trim(),
-        right = rightField.text.trim(),
-        bottom = bottomField.text.trim(),
         scaling = scalingMode(),
-        immersive = immersivePolicy(),
         displayId = displayField.text.trim(),
     )
 
@@ -285,15 +255,8 @@ internal class WmSection(project: Project) : CommandSection(project) {
         heightField.text = fields.height
         unitCombo.selectedIndex = if (fields.dp) 1 else 0
         densityField.text = fields.density
-        leftField.text = fields.left
-        topField.text = fields.top
-        rightField.text = fields.right
-        bottomField.text = fields.bottom
         if (fields.scaling.isNotEmpty()) {
             scalingCombo.selectedIndex = WmCommandCodec.SCALING_MODES.indexOf(fields.scaling).coerceAtLeast(0)
-        }
-        if (fields.immersive.isNotEmpty()) {
-            immersiveCombo.selectedIndex = WmCommandCodec.IMMERSIVE_POLICIES.indexOf(fields.immersive).coerceAtLeast(0)
         }
         displayField.text = fields.displayId
         refreshVisibility()
@@ -304,7 +267,7 @@ internal class WmSection(project: Project) : CommandSection(project) {
     }
 
     fun recordHistory() {
-        listOf(widthField, heightField, densityField, leftField, topField, rightField, bottomField, displayField)
+        listOf(widthField, heightField, densityField, displayField)
             .forEach { HistoryFields.record(it) }
     }
 }

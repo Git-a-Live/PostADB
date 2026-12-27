@@ -282,16 +282,6 @@ class DomainCodecTest {
         assertEquals("wm size reset", WmCommandCodec.build(WmFields(type = WmCommandType.SIZE, action = WmAction.RESET)))
         assertEquals("wm size", WmCommandCodec.build(WmFields(type = WmCommandType.SIZE, action = WmAction.QUERY)))
         assertTrue(WmCommandCodec.isEmpty(WmFields(type = WmCommandType.SIZE, action = WmAction.SET)))
-    }
-
-    @Test
-    fun wmOverscanBuildAndParseRoundTrip() {
-        val fields = WmFields(
-            type = WmCommandType.OVERSCAN, action = WmAction.SET,
-            left = "0", top = "0", right = "0", bottom = "100"
-        )
-        assertEquals("wm overscan 0,0,0,100", WmCommandCodec.build(fields))
-        assertEquals(fields, WmCommandCodec.parse("wm overscan 0,0,0,100"))
         assertEquals("wm dismiss-keyguard",
             WmCommandCodec.build(WmFields(type = WmCommandType.DISMISS_KEYGUARD)))
     }
@@ -339,10 +329,6 @@ class DomainCodecTest {
         assertEquals(
             "wm scaling auto -d 5",
             WmCommandCodec.build(WmFields(type = WmCommandType.SCALING, action = WmAction.SET, scaling = "auto", displayId = "5"))
-        )
-        assertEquals(
-            "wm immersive 1",
-            WmCommandCodec.build(WmFields(type = WmCommandType.IMMERSIVE, action = WmAction.SET, immersive = "1", displayId = "5"))
         )
     }
 }

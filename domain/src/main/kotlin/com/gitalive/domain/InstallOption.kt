@@ -11,7 +11,6 @@ enum class InstallOption(val flag: String, val labelKey: String) {
     ALLOW_DOWNGRADE("-d", "adb.app.installOption.downgrade"),
     GRANT_PERMISSIONS("-g", "adb.app.installOption.grant"),
     TEST("-t", "adb.app.installOption.test"),
-    GRANT_ALL_RUNTIME_PERMISSIONS("--grant-all-runtime-permissions", "adb.app.installOption.grantAllRuntime"),
     INSTANT("--instant", "adb.app.installOption.instant"),
     FORCE_SDK("--force-sdk", "adb.app.installOption.forceSdk"),
     STREAMING("--streaming", "adb.app.installOption.streaming");

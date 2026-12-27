@@ -17,6 +17,11 @@
 - ADB 协调改为应用级：所有 IDE 项目窗口共享同一把 adb 互斥锁与同一个用户操作槽，不再按项目分别协调。
 - AOSP 权限预设改为非中国大陆环境仅请求 Google 官方开发者文档站点；确认是中国大陆环境时并行请求 Google 官方站点与官方中文镜像，采用先返回成功的结果并取消另一个请求，几乎同时返回时优先采用官方站点结果。
 
+### 修复
+
+- `.aab` 与 `.apks` 的 bundletool 提示改为带必填参数的完整命令：先执行 `bundletool build-apks --bundle=<app>.aab --output=<app>.apks`，再执行 `bundletool install-apks --apks=<app>.apks`。
+- 移除无效命令选项：`--grant-all-runtime-permissions` 安装开关（`-g` 已覆盖授予所有运行时权限）、`wm overscan`（Android 11 起已移除）与 `wm immersive`（AOSP `wm` 无此子命令）两种 Wm 指令类型。
+
 ## [2.2026.1227] - 2026-12-27
 
 ### 新增

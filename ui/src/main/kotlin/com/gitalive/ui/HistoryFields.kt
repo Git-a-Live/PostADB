@@ -49,10 +49,6 @@ object HistoryFields {
         const val WM_SIZE_WIDTH = "adbTools.history.wm.width"
         const val WM_SIZE_HEIGHT = "adbTools.history.wm.height"
         const val WM_DENSITY = "adbTools.history.wm.density"
-        const val WM_OVERSCAN_LEFT = "adbTools.history.wm.overscan.left"
-        const val WM_OVERSCAN_TOP = "adbTools.history.wm.overscan.top"
-        const val WM_OVERSCAN_RIGHT = "adbTools.history.wm.overscan.right"
-        const val WM_OVERSCAN_BOTTOM = "adbTools.history.wm.overscan.bottom"
         const val CONTENT_URI = "adbTools.history.content.uri"
         const val CONTENT_USER = "adbTools.history.content.user"
         const val CONTENT_PROJECTION = "adbTools.history.content.projection"
@@ -112,10 +108,6 @@ object HistoryFields {
         Keys.WM_SIZE_WIDTH,
         Keys.WM_SIZE_HEIGHT,
         Keys.WM_DENSITY,
-        Keys.WM_OVERSCAN_LEFT,
-        Keys.WM_OVERSCAN_TOP,
-        Keys.WM_OVERSCAN_RIGHT,
-        Keys.WM_OVERSCAN_BOTTOM,
         Keys.CONTENT_URI,
         Keys.CONTENT_USER,
         Keys.CONTENT_PROJECTION,

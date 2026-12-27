@@ -9,7 +9,7 @@ import java.util.zip.ZipFile
 object SplitApkExtractor {
 
     class BundleToolArchiveException :
-        IllegalArgumentException("bundletool APK set requires bundletool install-apks")
+        IllegalArgumentException("bundletool APK set requires bundletool install-apks --apks=<app>.apks")
 
     fun extractApks(archive: Path, targetDir: Path): List<Path> {
         ZipFile(archive.toFile()).use { zip ->

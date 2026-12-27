@@ -33,16 +33,18 @@ leaving the IDE.
     Display ID; key event sending with `KEYCODE_*` completion loaded from the installed Android
     SDK, `--longpress`/`--doubletap`/`--async` options, delay and hold-duration fields (with a
     conflict hint); and text input. Run, Copy and History actions.
-  - **Wm**: display size, density, overscan, scaling, immersive mode and dismiss keyguard commands
-    with Set/Reset actions, Display ID targeting for size, density and scaling, and history.
+  - **Wm**: display size, density, scaling and dismiss keyguard commands with Set/Reset actions,
+    Display ID targeting for size, density and scaling, and history.
   - **Content Provider**: `content` query, insert, update, delete and call commands with URI,
     user, projection, selection, sort, method, argument and typed bindings.
   - **Install**: install `.apk`, `.apkm` and `.apks` files through a file chooser or drag and drop.
     Single APKs use `adb install`; `.apkm`/`.apks` archives are unpacked to a temporary directory
     and installed with `adb install-multiple`, then cleaned up. Install option toggles (`-r`, `-d`,
-    `-g`, `-t`, `--grant-all-runtime-permissions`, `--instant`, `--force-sdk`, `--streaming`),
-    target user and ABI fields are available. bundletool APK sets (`toc.pb`) and `.aab` bundles
-    are detected and reported with actionable guidance.
+    `-g`, `-t`, `--instant`, `--force-sdk`, `--streaming`), target user and ABI fields are
+    available. bundletool APK sets (`toc.pb`) are reported with
+    `bundletool install-apks --apks=<app>.apks`, and `.aab` bundles are reported with
+    `bundletool build-apks --bundle=<app>.aab --output=<app>.apks` followed by
+    `bundletool install-apks --apks=<app>.apks`.
   - **Operations**: loads third-party packages (`pm list packages -3`) into a filterable popup and
     executes Start, Force Stop, Wipe Data, Uninstall, Disable or Enable for the selected package
     and target user.
@@ -131,8 +133,8 @@ The build distinguishes CI from local environments through the standard CI signa
 with `GITHUB_ACTIONS=true` also recognized for GitHub Actions):
 
 - **CI**: uses the official repositories and the pinned Gradle-managed Android Studio
-  `2026.2.3.7`; allows compatibility verification and signing (`verifyPlugin`, `signPlugin`,
-  `verifyPluginSignature`).
+  `2026.2.3.7`; allows compatibility verification, signing and Marketplace publishing
+  (`verifyPlugin`, `signPlugin`, `verifyPluginSignature`, `publishPlugin`).
 - **Local machine in mainland China** (CN locale or mainland China time zones): uses mainland
   mirrors for plugin and dependency resolution and requires an installed local Android Studio;
   local builds never download Android Studio and fail with configuration guidance when none is
@@ -141,8 +143,8 @@ with `GITHUB_ACTIONS=true` also recognized for GitHub Actions):
   local Android Studio requirement.
 
 In both local cases, compilation, tests, packaging (`buildPlugin`) and `runIde` are available,
-while compatibility verification and signing (`verifyPlugin`, `signPlugin`,
-`verifyPluginSignature`) are rejected.
+while CI-only tasks — compatibility verification, signing and Marketplace publishing
+(`verifyPlugin`, `signPlugin`, `verifyPluginSignature`, `publishPlugin`) — are rejected.
 
 Local Android Studio resolution order:
 
@@ -172,19 +174,20 @@ Local development and packaging (uses the installed local Android Studio):
 ./gradlew runIde                 # start a sandbox Android Studio with the plugin
 ```
 
-CI only (compatibility verification and signing fail when invoked locally):
+CI only (compatibility verification, signing and Marketplace publishing fail when invoked locally):
 
 ```bash
 ./gradlew verifyPlugin           # verify plugin compatibility against IDE builds
 ./gradlew signPlugin             # sign the plugin ZIP when signing keys are configured
 ./gradlew verifyPluginSignature  # validate the signed plugin ZIP
+./gradlew publishPlugin          # publish the signed plugin to JetBrains Marketplace (needs PUBLISH_TOKEN)
 ```
 
-Compatibility verification and signing (`verifyPlugin`, `signPlugin`, `verifyPluginSignature`)
-are restricted to CI environments (`CI=true` or `GITHUB_ACTIONS=true`) and run in CI workflows
-(for example, `.github/workflows`). If you really need to run them locally, configure the required
-environment and adjust `build.gradle.kts` yourself. Predefined run configurations are also
-available in `.run/`.
+Compatibility verification, signing and Marketplace publishing (`verifyPlugin`, `signPlugin`,
+`verifyPluginSignature`, `publishPlugin`) are restricted to CI environments (`CI=true` or
+`GITHUB_ACTIONS=true`) and run in CI workflows (for example, `.github/workflows`). If you really
+need to run them locally, configure the required environment and adjust `build.gradle.kts`
+yourself. Predefined run configurations are also available in `.run/`.
 
 ## Project layout
 
@@ -203,7 +206,8 @@ available in `.run/`.
 │       └── com/gitalive/domain/
 ├── adb/                          ADB service and process runner, device manager, SDK locator,
 │   └── src/main/kotlin           key/KEYCODE and AOSP permission catalogs, history state,
-│       └── com/gitalive/services/ terminal launchers, AdbCriticalSection
+│       └── com/gitalive/services/ terminal launchers, AdbCriticalSection, AdbConflictDetector,
+│                                 AdbResourceConflictMonitor
 ├── ui/                           Swing views, section builders, dialogs and presenters (MVP)
 │   └── src/main/kotlin/com/gitalive/ui/
 │       ├── view/                 Passive view interfaces
@@ -244,26 +248,28 @@ available in `.run/`.
   `withAdb` calls re-enter through a coroutine lock token instead of deadlocking. A single
   user-triggered action owns the user-action slot: further clicks or key presses in any tab are
   rejected immediately with a busy dialog instead of being queued, while background adb work never
-  rejects a user action (a running bug report shows an in-progress status). A new Structured
-  Commands command cancels the previous one; cancellation terminates the running process and
-  suppresses its stale output.
-- Resources held outside the IDE are reported by the application-level
-  `AdbResourceConflictMonitor`: a failing or timed-out adb call triggers a debounced probe of port
-  5037 (`netstat`/`tasklist` on Windows) and of long-running external `adb` clients. A non-adb
-  listener on port 5037, a server version mismatch, a daemon start failure or a long-running
-  external adb client surfaces as a banner above the device bar with a copy action; the plugin
-  only reports and never kills processes or restarts the adb server. When a later adb call
-  succeeds, the banner clears after a short delay.
+  rejects a user action (a running bug report shows an in-progress status). Monkey Stop cancels the
+  running Monkey command before issuing `killall monkey`; cancelling pending work (for example,
+  closing the tool window) terminates its running adb process and suppresses stale output.
+- Resources held outside the IDE are detected by the application-level, project-shared
+  `AdbResourceConflictMonitor`: a failing or timed-out adb call triggers a debounced probe of
+  processes listening on port 5037 (`netstat`/`tasklist` on Windows) and of long-running external
+  `adb` clients (PowerShell CIM on Windows, `ps` on other hosts). A non-adb listener on port 5037,
+  a server version mismatch, a daemon start failure or a long-running external adb client is
+  reported as a banner above the device bar; port hijacking and external clients also offer Copy
+  PID / Copy command actions (when a PID is known). The plugin only reports and never kills
+  processes or restarts the adb server. When a later adb call succeeds, the banner clears after a
+  short delay.
 - Device switch changes and device-change refreshes share a mutex, so rapid toggles cannot
   interleave apply/refresh sequences. Device switch, reboot and shut-down confirmations show the
   target device name, the selection is re-checked after confirmation, switches are marked busy
   immediately, and every toggle is followed by a full state refresh from the device.
 - Presenter state and UI updates run on the IDE event dispatch thread; background work resumes back
   to that thread before touching views or persisted settings.
-- External ADB processes run in coroutines with output draining, a 1 MiB output cap and enforced
-  timeouts; failures are surfaced in the UI instead of blocking the IDE. The adb executable path is
-  resolved once per project (local.properties, ANDROID_HOME / ANDROID_SDK_ROOT, then PATH) and
-  shared by the ADB service, device manager and custom command terminals.
+- External ADB processes run in coroutines with output draining, a 1,048,576-character output cap
+  and enforced timeouts; failures are surfaced in the UI instead of blocking the IDE. The adb
+  executable path is resolved once per project (local.properties, ANDROID_HOME / ANDROID_SDK_ROOT,
+  then PATH) and shared by the ADB service, device manager and custom command terminals.
 - Custom commands execute through the IDE terminal; configuration backup produces a versioned zip
   containing settings, histories and imported language packs, and validates it before restoring.
 - UI text goes through a plugin-managed `ResourceBundle` that overlays imported language packs on
