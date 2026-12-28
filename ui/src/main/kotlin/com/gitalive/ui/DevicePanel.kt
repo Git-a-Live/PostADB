@@ -1,12 +1,14 @@
 package com.gitalive.ui
 
 import com.gitalive.MyMessageBundle
+import com.gitalive.domain.NightMode
 import com.gitalive.domain.SystemInfoItem
 import com.gitalive.model.KeyCodes
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.Messages
 import com.gitalive.ui.view.DeviceSwitch
 import com.gitalive.ui.view.DeviceView
+import com.intellij.ui.components.JBCheckBox
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBPanel
 import com.intellij.ui.components.JBTextField
@@ -53,12 +55,17 @@ class DevicePanel(private val project: Project?) : JBPanel<JBPanel<*>>(BorderLay
     override var onShutdown: (() -> Unit)? = null
     override var onSwitchChanged: ((DeviceSwitch, Boolean) -> Unit)? = null
     override var onPrivateDnsHostnameChanged: ((String) -> Unit)? = null
+    override var onNightModeChanged: ((NightMode) -> Unit)? = null
     override var onOpenRunningDevices: (() -> Unit)? = null
+    override var onOpenLogcat: (() -> Unit)? = null
+    override var onOpenProfiler: (() -> Unit)? = null
     override var onShowDeviceInfo: (() -> Unit)? = null
     override var onGenerateBugReport: (() -> Unit)? = null
     override var onArtCompileState: (() -> Unit)? = null
     override var onSimulateDeviceState: (() -> Unit)? = null
     override var onShowActivitySnapshot: (() -> Unit)? = null
+    override var onShowConnectivityDiagnostics: (() -> Unit)? = null
+    override var onShowNetworkStats: (() -> Unit)? = null
     override var onKeyPressed: ((Int) -> Unit)? = null
 
     companion object {
@@ -68,6 +75,7 @@ class DevicePanel(private val project: Project?) : JBPanel<JBPanel<*>>(BorderLay
 
     private val sectionsPanel = ScrollableContentPanel()
     private val switches = mutableMapOf<DeviceSwitch, OnOffButton>()
+    private val nightModeBoxes = mutableMapOf<NightMode, JBCheckBox>()
     private val privateDnsRow = JPanel()
     private val privateDnsField = JBTextField()
     private val statusLabel = JBLabel().apply {
@@ -80,7 +88,17 @@ class DevicePanel(private val project: Project?) : JBPanel<JBPanel<*>>(BorderLay
         add(createVerticalScroll(sectionsPanel), BorderLayout.CENTER)
         add(createStatusBar(), BorderLayout.SOUTH)
         addSwitchSection(MyMessageBundle.message("adb.dev.section.switches"), row = 0)
-        addQuickSection(MyMessageBundle.message("adb.dev.section.quick"), row = 1, footer = createFooterHint())
+        addQuickSection(
+            MyMessageBundle.message("adb.dev.section.quick"),
+            row = 1,
+            footer = createFooterHint(
+                "adb.dev.footerHintPrefix",
+                listOf(
+                    "adb.dev.footerHintLink" to { onOpenRunningDevices?.invoke() },
+                    "adb.dev.footerHintLogcat" to { onOpenLogcat?.invoke() },
+                )
+            )
+        )
         addDebugSection(MyMessageBundle.message("adb.dev.section.debug"), row = 2, entries = listOf(
             DebugEntry(
                 MyMessageBundle.message("adb.dev.tempRoot"),
@@ -109,7 +127,18 @@ class DevicePanel(private val project: Project?) : JBPanel<JBPanel<*>>(BorderLay
             DebugEntry(
                 MyMessageBundle.message("adb.dev.activitySnapshot"),
                 MyMessageBundle.message("adb.dev.activitySnapshot.desc")
-            ) { onShowActivitySnapshot?.invoke() }
+            ) { onShowActivitySnapshot?.invoke() },
+            DebugEntry(
+                MyMessageBundle.message("adb.dev.connectivityDiag"),
+                MyMessageBundle.message("adb.dev.connectivityDiag.desc")
+            ) { onShowConnectivityDiagnostics?.invoke() },
+            DebugEntry(
+                MyMessageBundle.message("adb.dev.networkStats"),
+                MyMessageBundle.message("adb.dev.networkStats.desc")
+            ) { onShowNetworkStats?.invoke() }
+        ), footer = createFooterHint(
+            "adb.dev.debugFooterHintPrefix",
+            listOf("adb.dev.footerHintProfiler" to { onOpenProfiler?.invoke() })
         ))
     }
 
@@ -117,23 +146,28 @@ class DevicePanel(private val project: Project?) : JBPanel<JBPanel<*>>(BorderLay
     private class DebugEntry(val label: String, val description: String, val action: () -> Unit)
 
     /**
-     * Hint row shown at the bottom-right of the quick commands section: "More controls: Running
-     * Devices" where Running Devices is a clickable link that opens the Running Devices tool window.
+     * Right-aligned footer hint shown at the bottom-right of a section: a short description
+     * followed by clickable tool window links separated by "/".
      */
-    private fun createFooterHint(): JPanel {
-        val hintLabel = JBLabel(MyMessageBundle.message("adb.dev.footerHintPrefix").trim()).apply {
+    private fun createFooterHint(prefixKey: String, links: List<Pair<String, () -> Unit>>): JPanel {
+        val hintLabel = JBLabel(MyMessageBundle.message(prefixKey).trim()).apply {
             font = JBUI.Fonts.smallFont()
             foreground = JBUI.CurrentTheme.ContextHelp.FOREGROUND
-        }
-        val link = LinkLabel.create(MyMessageBundle.message("adb.dev.footerHintLink")) {
-            onOpenRunningDevices?.invoke()
-        }.apply {
-            font = JBUI.Fonts.smallFont()
         }
         return JPanel(FlowLayout(FlowLayout.RIGHT, JBUI.scale(PanelStyle.CONTROL_GAP), 0)).apply {
             isOpaque = false
             add(hintLabel)
-            add(link)
+            links.forEachIndexed { index, (labelKey, action) ->
+                if (index > 0) {
+                    add(JBLabel(MyMessageBundle.message("adb.dev.footerHintSeparator")).apply {
+                        font = JBUI.Fonts.smallFont()
+                        foreground = JBUI.CurrentTheme.ContextHelp.FOREGROUND
+                    })
+                }
+                add(LinkLabel.create(MyMessageBundle.message(labelKey)) { action() }.apply {
+                    font = JBUI.Fonts.smallFont()
+                })
+            }
         }
     }
 
@@ -180,6 +214,18 @@ class DevicePanel(private val project: Project?) : JBPanel<JBPanel<*>>(BorderLay
         privateDnsRow.repaint()
     }
 
+    override fun setNightMode(mode: NightMode) {
+        for ((option, box) in nightModeBoxes) {
+            box.isSelected = option == mode
+        }
+    }
+
+    override fun setNightModeBusy(busy: Boolean) {
+        for (box in nightModeBoxes.values) {
+            box.isEnabled = !busy
+        }
+    }
+
     override fun showDeviceInfoDialog(items: List<SystemInfoItem>) {
         SystemInfoDialog(items).show()
     }
@@ -211,6 +257,8 @@ class DevicePanel(private val project: Project?) : JBPanel<JBPanel<*>>(BorderLay
             DeviceSwitch.POINTER_LOCATION to MyMessageBundle.message("adb.dev.switch.pointerLocation"),
             DeviceSwitch.FORCE_RTL to MyMessageBundle.message("adb.dev.switch.forceRtl"),
             DeviceSwitch.STAY_AWAKE to MyMessageBundle.message("adb.dev.switch.stayAwake"),
+            DeviceSwitch.DONT_KEEP_ACTIVITIES to MyMessageBundle.message("adb.dev.switch.dontKeepActivities"),
+            DeviceSwitch.DISABLE_ANIMATIONS to MyMessageBundle.message("adb.dev.switch.disableAnimations"),
         )
         var gridRow = 0
         for ((switch, labelText) in rows) {
@@ -232,6 +280,7 @@ class DevicePanel(private val project: Project?) : JBPanel<JBPanel<*>>(BorderLay
                 gridRow++
             }
         }
+        content.add(buildNightModeRow(), rowConstraints(gridRow, weightx = 1.0, gridx = 0, gridWidth = 2, insetsRight = 0))
         section.add(content, GridBagConstraints().apply {
             gridx = 0
             gridy = 0
@@ -276,6 +325,34 @@ class DevicePanel(private val project: Project?) : JBPanel<JBPanel<*>>(BorderLay
             weighty = 0.0
         })
         sectionsPanel.add(section, sectionConstraints(row))
+    }
+
+    /**
+     * Day/night mode row placed after the switches: the three options are mutually exclusive
+     * checkboxes whose state only changes through [setNightMode] after the device is re-read.
+     */
+    private fun buildNightModeRow(): JPanel {
+        val row = JPanel(BorderLayout(0, 0)).apply { isOpaque = false }
+        row.add(JBLabel(MyMessageBundle.message("adb.dev.night.label")), BorderLayout.WEST)
+        val options = JPanel(FlowLayout(FlowLayout.RIGHT, PanelStyle.BUTTON_GAP, 0)).apply { isOpaque = false }
+        val entries = listOf(
+            NightMode.DAY to "adb.dev.night.day",
+            NightMode.NIGHT to "adb.dev.night.night",
+            NightMode.AUTO to "adb.dev.night.auto",
+        )
+        for ((mode, key) in entries) {
+            val box = JBCheckBox(MyMessageBundle.message(key)).apply {
+                model = ConfirmOnOffModel()
+                isOpaque = false
+                addActionListener {
+                    if (!isSelected) onNightModeChanged?.invoke(mode)
+                }
+            }
+            nightModeBoxes[mode] = box
+            options.add(box)
+        }
+        row.add(options, BorderLayout.CENTER)
+        return row
     }
 
     private fun buildPrivateDnsRow(labelText: String) {
@@ -365,9 +442,10 @@ class DevicePanel(private val project: Project?) : JBPanel<JBPanel<*>>(BorderLay
 
     /**
      * Debug section: one action per row, each row holding a fixed-width button on the left
-     * and a wrapped, HTML-rendered description on the right; the status label stays at the bottom.
+     * and a wrapped, HTML-rendered description on the right, with an optional footer hint
+     * at the bottom-right; the status label stays at the bottom.
      */
-    private fun addDebugSection(title: String, row: Int, entries: List<DebugEntry>) {
+    private fun addDebugSection(title: String, row: Int, entries: List<DebugEntry>, footer: JPanel? = null) {
         val section = JBPanel<JBPanel<*>>(GridBagLayout())
         section.border = PanelStyle.sectionBorder(title)
         val buttonWidth = quickButtonWidth(entries.map { it.label to {} })
@@ -411,6 +489,21 @@ class DevicePanel(private val project: Project?) : JBPanel<JBPanel<*>>(BorderLay
                 PanelStyle.SECTION_PADDING
             )
         })
+        if (footer != null) {
+            section.add(footer, GridBagConstraints().apply {
+                gridx = 0
+                gridy = 1
+                fill = GridBagConstraints.HORIZONTAL
+                weightx = 1.0
+                anchor = GridBagConstraints.EAST
+                insets = JBUI.insets(
+                    PanelStyle.ROW_GAP,
+                    PanelStyle.SECTION_PADDING,
+                    PanelStyle.SECTION_PADDING,
+                    PanelStyle.SECTION_PADDING
+                )
+            })
+        }
         sectionsPanel.add(section, sectionConstraints(row))
     }
 

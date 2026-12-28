@@ -156,18 +156,25 @@ class ConcurrencyTest {
         override var onShutdown: (() -> Unit)? = null
         override var onSwitchChanged: ((com.gitalive.ui.view.DeviceSwitch, Boolean) -> Unit)? = null
         override var onPrivateDnsHostnameChanged: ((String) -> Unit)? = null
+        override var onNightModeChanged: ((com.gitalive.domain.NightMode) -> Unit)? = null
         override var onOpenRunningDevices: (() -> Unit)? = null
+        override var onOpenLogcat: (() -> Unit)? = null
+        override var onOpenProfiler: (() -> Unit)? = null
         override var onShowDeviceInfo: (() -> Unit)? = null
         override var onKeyPressed: ((Int) -> Unit)? = null
         override var onGenerateBugReport: (() -> Unit)? = null
         override var onArtCompileState: (() -> Unit)? = null
         override var onSimulateDeviceState: (() -> Unit)? = null
         override var onShowActivitySnapshot: (() -> Unit)? = null
+        override var onShowConnectivityDiagnostics: (() -> Unit)? = null
+        override var onShowNetworkStats: (() -> Unit)? = null
 
         override fun setQuickCommandStatus(message: String, tooltip: String?, isError: Boolean) = Unit
         override fun setSwitchState(switch: com.gitalive.ui.view.DeviceSwitch, enabled: Boolean) = Unit
         override fun setSwitchBusy(switch: com.gitalive.ui.view.DeviceSwitch, busy: Boolean) = Unit
         override fun setPrivateDnsHostnameVisible(visible: Boolean, hostname: String) = Unit
+        override fun setNightMode(mode: com.gitalive.domain.NightMode) = Unit
+        override fun setNightModeBusy(busy: Boolean) = Unit
         override fun showDeviceInfoDialog(items: List<com.gitalive.domain.SystemInfoItem>) = Unit
         override fun showTextResultDialog(title: String, summary: String, output: String, isError: Boolean) = Unit
         override fun setDebugStatus(message: String, tooltip: String?, isError: Boolean) = Unit

@@ -25,8 +25,11 @@ object AdbShellCommands {
     const val WAKE = "input keyevent 224"
     const val ROTATE_CW = "settings put system accelerometer_rotation 0; settings put system user_rotation 1"
     const val ROTATE_CCW = "settings put system accelerometer_rotation 0; settings put system user_rotation 3"
+    /** Reads the configured night mode; returns `Night mode: yes|no|auto|custom*`. */
+    const val READ_NIGHT_MODE = "cmd uimode night"
     const val DAY_MODE = "cmd uimode night no"
     const val NIGHT_MODE = "cmd uimode night yes"
+    const val AUTO_MODE = "cmd uimode night auto"
     const val WIFI_ON = "svc wifi enable"
     const val WIFI_OFF = "svc wifi disable"
     const val DATA_ON = "svc data enable"
@@ -103,4 +106,30 @@ object AdbShellCommands {
     const val READ_STAY_AWAKE = "settings get global $STAY_AWAKE_GLOBAL_KEY"
     fun setStayAwake(enabled: Boolean): String =
         "settings put global $STAY_AWAKE_GLOBAL_KEY ${if (enabled) STAY_AWAKE_ALL else 0}"
+
+    /** Settings.Global "Don't keep activities" developer option (Settings.Global.ALWAYS_FINISH_ACTIVITIES). */
+    const val ALWAYS_FINISH_ACTIVITIES_GLOBAL_KEY = "always_finish_activities"
+    const val READ_ALWAYS_FINISH_ACTIVITIES = "settings get global $ALWAYS_FINISH_ACTIVITIES_GLOBAL_KEY"
+    fun setAlwaysFinishActivities(enabled: Boolean): String =
+        "settings put global $ALWAYS_FINISH_ACTIVITIES_GLOBAL_KEY ${if (enabled) "1" else "0"}"
+
+    /**
+     * Animation scale settings read together in one shell call (window, transition, animator);
+     * the output holds one value per line in that order.
+     */
+    const val WINDOW_ANIMATION_SCALE_KEY = "window_animation_scale"
+    const val TRANSITION_ANIMATION_SCALE_KEY = "transition_animation_scale"
+    const val ANIMATOR_DURATION_SCALE_KEY = "animator_duration_scale"
+    val READ_ANIMATION_SCALES =
+        "settings get global $WINDOW_ANIMATION_SCALE_KEY; " +
+            "settings get global $TRANSITION_ANIMATION_SCALE_KEY; " +
+            "settings get global $ANIMATOR_DURATION_SCALE_KEY"
+
+    /** Sets all three animation scales to 0 when disabling animations, or 1x when restoring defaults. */
+    fun setAnimationsDisabled(disabled: Boolean): String {
+        val value = if (disabled) "0" else "1"
+        return "settings put global $WINDOW_ANIMATION_SCALE_KEY $value; " +
+            "settings put global $TRANSITION_ANIMATION_SCALE_KEY $value; " +
+            "settings put global $ANIMATOR_DURATION_SCALE_KEY $value"
+    }
 }

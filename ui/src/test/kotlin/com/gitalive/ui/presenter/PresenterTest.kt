@@ -1282,13 +1282,18 @@ class PresenterTest {
         override var onShutdown: (() -> Unit)? = null
         override var onSwitchChanged: ((com.gitalive.ui.view.DeviceSwitch, Boolean) -> Unit)? = null
         override var onPrivateDnsHostnameChanged: ((String) -> Unit)? = null
+        override var onNightModeChanged: ((com.gitalive.domain.NightMode) -> Unit)? = null
         override var onOpenRunningDevices: (() -> Unit)? = null
+        override var onOpenLogcat: (() -> Unit)? = null
+        override var onOpenProfiler: (() -> Unit)? = null
         override var onShowDeviceInfo: (() -> Unit)? = null
         override var onKeyPressed: ((Int) -> Unit)? = null
         override var onGenerateBugReport: (() -> Unit)? = null
         override var onArtCompileState: (() -> Unit)? = null
         override var onSimulateDeviceState: (() -> Unit)? = null
         override var onShowActivitySnapshot: (() -> Unit)? = null
+        override var onShowConnectivityDiagnostics: (() -> Unit)? = null
+        override var onShowNetworkStats: (() -> Unit)? = null
         var lastQuickStatus = ""
         var lastQuickTooltip: String? = null
         val switchStates = mutableMapOf<com.gitalive.ui.view.DeviceSwitch, Boolean>()
@@ -1312,6 +1317,12 @@ class PresenterTest {
         override fun setPrivateDnsHostnameVisible(visible: Boolean, hostname: String) {
             privateDnsVisible = visible
             privateDnsHostname = hostname
+        }
+
+        override fun setNightMode(mode: com.gitalive.domain.NightMode) {
+        }
+
+        override fun setNightModeBusy(busy: Boolean) {
         }
 
         override fun showDeviceInfoDialog(items: List<com.gitalive.domain.SystemInfoItem>) {

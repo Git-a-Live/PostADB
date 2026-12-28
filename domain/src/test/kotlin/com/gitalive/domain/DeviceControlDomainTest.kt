@@ -51,6 +51,58 @@ class DeviceControlDomainTest {
     }
 
     @Test
+    fun nightModeParsingAndCommands() {
+        assertEquals(NightMode.NIGHT, DeviceSwitchCodec.parseNightMode("Night mode: yes"))
+        assertEquals(NightMode.DAY, DeviceSwitchCodec.parseNightMode("Night mode: no\n"))
+        assertEquals(NightMode.AUTO, DeviceSwitchCodec.parseNightMode("Night mode: auto"))
+        assertEquals(NightMode.AUTO, DeviceSwitchCodec.parseNightMode("Night mode: custom_schedule"))
+        assertEquals(NightMode.AUTO, DeviceSwitchCodec.parseNightMode("Night mode: custom_bedtime"))
+        assertEquals(NightMode.AUTO, DeviceSwitchCodec.parseNightMode("Night mode: unknown"))
+        assertEquals("cmd uimode night", AdbShellCommands.READ_NIGHT_MODE)
+        assertEquals("cmd uimode night no", AdbShellCommands.DAY_MODE)
+        assertEquals("cmd uimode night yes", AdbShellCommands.NIGHT_MODE)
+        assertEquals("cmd uimode night auto", AdbShellCommands.AUTO_MODE)
+    }
+
+    @Test
+    fun networkDiagnosticCommands() {
+        assertEquals("dumpsys connectivity", DeviceDebugCodec.CONNECTIVITY_DIAGNOSTIC_COMMAND)
+        assertEquals("dumpsys netstats detail", DeviceDebugCodec.NETWORK_STATS_COMMAND)
+    }
+
+    @Test
+    fun activityAndAnimationTogglesParseAndBuildCommands() {
+        assertEquals("settings get global always_finish_activities", AdbShellCommands.READ_ALWAYS_FINISH_ACTIVITIES)
+        assertEquals("settings put global always_finish_activities 1", AdbShellCommands.setAlwaysFinishActivities(true))
+        assertEquals("settings put global always_finish_activities 0", AdbShellCommands.setAlwaysFinishActivities(false))
+
+        assertEquals(
+            "settings get global window_animation_scale; " +
+                "settings get global transition_animation_scale; " +
+                "settings get global animator_duration_scale",
+            AdbShellCommands.READ_ANIMATION_SCALES
+        )
+        assertEquals(
+            "settings put global window_animation_scale 0; " +
+                "settings put global transition_animation_scale 0; " +
+                "settings put global animator_duration_scale 0",
+            AdbShellCommands.setAnimationsDisabled(true)
+        )
+        assertEquals(
+            "settings put global window_animation_scale 1; " +
+                "settings put global transition_animation_scale 1; " +
+                "settings put global animator_duration_scale 1",
+            AdbShellCommands.setAnimationsDisabled(false)
+        )
+
+        assertTrue(DeviceSwitchCodec.parseAnimationsDisabled("0\n0.0\n0\n"))
+        assertFalse(DeviceSwitchCodec.parseAnimationsDisabled("0\n1.0\n0"))
+        assertFalse(DeviceSwitchCodec.parseAnimationsDisabled("0.5\n0.5\n0.5"))
+        assertFalse(DeviceSwitchCodec.parseAnimationsDisabled("0\n0"))
+        assertFalse(DeviceSwitchCodec.parseAnimationsDisabled("0\nnull\n0"))
+    }
+
+    @Test
     fun developerOptionCommandsUseSettingsAndProperty() {
         assertEquals("settings put system show_touches 1", AdbShellCommands.setShowTouches(true))
         assertEquals("settings put system show_touches 0", AdbShellCommands.setShowTouches(false))

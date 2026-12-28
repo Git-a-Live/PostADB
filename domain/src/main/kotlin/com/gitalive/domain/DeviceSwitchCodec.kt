@@ -1,5 +1,14 @@
 package com.gitalive.domain
 
+/** Three-state system night mode as configured through `cmd uimode night`. */
+enum class NightMode {
+    DAY,
+    NIGHT,
+
+    /** Follows the system schedule; covers AOSP `auto`, `custom*` and unrecognized values. */
+    AUTO,
+}
+
 /**
  * Parses device switch state from shell output and validates inputs for switch-backed settings.
  * State is always re-read after a change so the control reflects the device, not the click.
@@ -55,6 +64,36 @@ object DeviceSwitchCodec {
 
     /** System property `debug.force_rtl` read as a boolean. */
     fun parseForceRtlProperty(output: String): Boolean = parseSystemPropertyFlag(output)
+
+    /**
+     * Parses `cmd uimode night` output of the form `Night mode: <value>`.
+     * `yes` maps to [NightMode.NIGHT], `no` to [NightMode.DAY]; `auto`, `custom*` and any
+     * unrecognized value fall back to [NightMode.AUTO].
+     */
+    fun parseNightMode(output: String): NightMode {
+        val value = output.lineSequence()
+            .map { it.trim().lowercase() }
+            .firstOrNull { it.startsWith(NIGHT_MODE_PREFIX) }
+            ?.substringAfter(NIGHT_MODE_PREFIX)
+            ?.trim()
+        return when (value) {
+            "no" -> NightMode.DAY
+            "yes" -> NightMode.NIGHT
+            else -> NightMode.AUTO
+        }
+    }
+
+    private const val NIGHT_MODE_PREFIX = "night mode:"
+
+    /**
+     * Interprets the three animation scale values (window, transition, animator) as one switch:
+     * disabled only when all three parse as zero. Missing, unset ("null") or non-numeric values
+     * count as enabled (the AOSP defaults are 1x).
+     */
+    fun parseAnimationsDisabled(output: String): Boolean {
+        val values = output.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        return values.size >= 3 && values.take(3).all { it.toFloatOrNull() == 0f }
+    }
 
     /**
      * Settings.Global `stay_on_while_plugged_in` is a bit mask; any non-zero value means the

@@ -347,6 +347,8 @@ class AdbToolPanel(private val project: Project) :
                 scope = scope,
                 ioDispatcher = deviceDispatcher,
                 openRunningDevices = { RunningDevicesLauncher.open(project) },
+                openLogcat = { LogcatLauncher.open(project) },
+                openProfiler = { ProfilerLauncher.open(project) },
                 projectBasePath = project.basePath,
                 adbSection = adbSection
             )

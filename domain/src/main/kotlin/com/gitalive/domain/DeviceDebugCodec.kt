@@ -63,6 +63,11 @@ object DeviceDebugCodec {
     fun parseBatteryStatus(output: String): String? =
         Regex("""status:\s*(\d+)""").find(output)?.groupValues?.get(1)?.trim()
 
+    // ---- Network diagnostics (raw dumps; output format varies by Android version and vendor) ----
+
+    const val CONNECTIVITY_DIAGNOSTIC_COMMAND = "dumpsys connectivity"
+    const val NETWORK_STATS_COMMAND = "dumpsys netstats detail"
+
     // ---- Activity / focus snapshot ----
 
     const val ACTIVITY_SNAPSHOT_COMMAND =
