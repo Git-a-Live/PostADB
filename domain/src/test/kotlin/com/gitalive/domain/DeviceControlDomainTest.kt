@@ -55,13 +55,72 @@ class DeviceControlDomainTest {
         assertEquals(NightMode.NIGHT, DeviceSwitchCodec.parseNightMode("Night mode: yes"))
         assertEquals(NightMode.DAY, DeviceSwitchCodec.parseNightMode("Night mode: no\n"))
         assertEquals(NightMode.AUTO, DeviceSwitchCodec.parseNightMode("Night mode: auto"))
-        assertEquals(NightMode.AUTO, DeviceSwitchCodec.parseNightMode("Night mode: custom_schedule"))
-        assertEquals(NightMode.AUTO, DeviceSwitchCodec.parseNightMode("Night mode: custom_bedtime"))
-        assertEquals(NightMode.AUTO, DeviceSwitchCodec.parseNightMode("Night mode: unknown"))
+        assertEquals(NightMode.CUSTOM, DeviceSwitchCodec.parseNightMode("Night mode: custom_schedule"))
+        assertEquals(NightMode.CUSTOM, DeviceSwitchCodec.parseNightMode("Night mode: custom_bedtime"))
+        assertEquals(NightMode.UNKNOWN, DeviceSwitchCodec.parseNightMode("Night mode: unknown"))
+        assertEquals(NightMode.UNKNOWN, DeviceSwitchCodec.parseNightMode("ERROR: adb exited with code 1"))
+        assertEquals(NightMode.UNKNOWN, DeviceSwitchCodec.parseNightMode(""))
         assertEquals("cmd uimode night", AdbShellCommands.READ_NIGHT_MODE)
         assertEquals("cmd uimode night no", AdbShellCommands.DAY_MODE)
         assertEquals("cmd uimode night yes", AdbShellCommands.NIGHT_MODE)
         assertEquals("cmd uimode night auto", AdbShellCommands.AUTO_MODE)
+    }
+
+    @Test
+    fun switchSnapshotCommandAndParserReadAllFieldsInOneCall() {
+        val marker = AdbShellCommands.SnapshotMarker
+        val command = AdbShellCommands.READ_SWITCH_SNAPSHOT
+        assertEquals(14, marker.ALL.size)
+        marker.ALL.forEach { assertTrue("missing marker $it", command.contains("echo $it")) }
+        assertTrue(command.startsWith("echo ${marker.WIFI}; settings get global wifi_on"))
+        assertTrue(command.endsWith("echo ${marker.ANIMATION_SCALES}; ${AdbShellCommands.READ_ANIMATION_SCALES}"))
+
+        val output = listOf(
+            marker.WIFI to "1",
+            marker.MOBILE_DATA to "0",
+            marker.AIRPLANE_MODE to "Airplane mode is ON",
+            marker.BLUETOOTH to "1",
+            marker.PRIVATE_DNS_MODE to "hostname",
+            marker.PRIVATE_DNS_SPECIFIER to "dns.example.com",
+            marker.SHOW_TOUCHES to "1",
+            marker.POINTER_LOCATION to "0",
+            marker.FORCE_RTL_GLOBAL to "null",
+            marker.FORCE_RTL_PROPERTY to "true",
+            marker.STAY_AWAKE to "15",
+            marker.NIGHT_MODE to "Night mode: custom_schedule",
+            marker.ALWAYS_FINISH_ACTIVITIES to "1",
+            marker.ANIMATION_SCALES to "0\n0.0\n0",
+        ).joinToString("\n") { (key, value) -> "$key\n$value" }
+
+        assertEquals(
+            DeviceSwitchSnapshot(
+                wifi = true,
+                mobileData = false,
+                airplaneMode = true,
+                bluetooth = true,
+                privateDnsMode = "hostname",
+                privateDnsSpecifier = "dns.example.com",
+                showTouches = true,
+                pointerLocation = false,
+                forceRtl = true,
+                stayAwake = true,
+                nightMode = NightMode.CUSTOM,
+                dontKeepActivities = true,
+                animationsDisabled = true,
+            ),
+            DeviceSwitchCodec.parseSwitchSnapshot(output)
+        )
+
+        assertEquals(null, DeviceSwitchCodec.parseSwitchSnapshot(""))
+        assertEquals(null, DeviceSwitchCodec.parseSwitchSnapshot("ERROR: adb exited with code 1"))
+        assertEquals(
+            null,
+            DeviceSwitchCodec.parseSwitchSnapshot("${marker.WIFI}\n1")
+        )
+        assertEquals(
+            null,
+            DeviceSwitchCodec.parseSwitchSnapshot("$output\n${marker.WIFI}\n1")
+        )
     }
 
     @Test

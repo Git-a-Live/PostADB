@@ -5,6 +5,7 @@ import com.gitalive.domain.AdbCommandLine
 import com.gitalive.domain.AdbShellCommands
 import com.gitalive.domain.DeviceDebugCodec
 import com.gitalive.domain.DeviceSwitchCodec
+import com.gitalive.domain.DeviceSwitchSnapshot
 import com.gitalive.domain.NightMode
 import com.gitalive.domain.SystemInfoItem
 import com.gitalive.services.AdbCommands
@@ -49,23 +50,6 @@ class DevicePresenter(
     private val switchMutex = Mutex()
     private var switchRefreshJob: Job? = null
     private val deviceSelectionListener: (com.gitalive.model.DeviceInfo?) -> Unit = { readAllSwitches() }
-
-    private data class SwitchSnapshot(
-        val wifi: Boolean,
-        val mobileData: Boolean,
-        val airplaneMode: Boolean,
-        val bluetooth: Boolean,
-        val privateDnsEnabled: Boolean,
-        val privateDnsVisible: Boolean,
-        val privateDnsHostname: String,
-        val showTouches: Boolean,
-        val pointerLocation: Boolean,
-        val forceRtl: Boolean,
-        val stayAwake: Boolean,
-        val nightMode: NightMode,
-        val dontKeepActivities: Boolean,
-        val animationsDisabled: Boolean,
-    )
 
     fun attach() {
         if (attached) return
@@ -438,68 +422,39 @@ class DevicePresenter(
     }
 
     private suspend fun refreshSwitches(device: com.gitalive.model.DeviceInfo) {
-        val snapshot = readSwitchSnapshot(device)
+        val snapshot = readSwitchSnapshot(device) ?: return
         applySwitchSnapshot(device, snapshot)
     }
 
     /** Re-reads switches after a toggle; the caller holds [switchMutex]. */
     private suspend fun refreshSwitchesUnchecked(device: com.gitalive.model.DeviceInfo) {
-        val snapshot = readSwitchSnapshot(device)
+        val snapshot = readSwitchSnapshot(device) ?: return
         applySwitchSnapshot(device, snapshot)
     }
 
-    /** Reads all switch states on the IO dispatcher; callers apply the result on the EDT scope. */
-    private suspend fun readSwitchSnapshot(device: com.gitalive.model.DeviceInfo): SwitchSnapshot =
+    /**
+     * Reads all switch states in one adb shell call on the IO dispatcher; callers apply the result
+     * on the EDT scope. Returns null on an adb failure or malformed output, leaving the previous
+     * UI state untouched.
+     */
+    private suspend fun readSwitchSnapshot(device: com.gitalive.model.DeviceInfo): DeviceSwitchSnapshot? =
         withContext(ioDispatcher) {
-            val wifi = adb.executeShell(device, AdbShellCommands.READ_WIFI)
-            val data = adb.executeShell(device, AdbShellCommands.READ_MOBILE_DATA)
-            val airplane = adb.executeShell(device, AdbShellCommands.READ_AIRPLANE_MODE)
-            val bluetooth = adb.executeShell(device, AdbShellCommands.READ_BLUETOOTH)
-            val dnsMode = adb.executeShell(device, AdbShellCommands.READ_PRIVATE_DNS_MODE)
-            val mode = DeviceSwitchCodec.parsePrivateDnsMode(dnsMode)
-            val specifier = adb.executeShell(device, AdbShellCommands.READ_PRIVATE_DNS_SPECIFIER)
-            val touches = adb.executeShell(device, AdbShellCommands.READ_SHOW_TOUCHES)
-            val pointer = adb.executeShell(device, AdbShellCommands.READ_POINTER_LOCATION)
-            val rtlGlobal = adb.executeShell(device, AdbShellCommands.READ_FORCE_RTL)
-            val rtl = DeviceSwitchCodec.parseForceRtlGlobal(rtlGlobal) ?: DeviceSwitchCodec.parseForceRtlProperty(
-                adb.executeShell(device, "getprop ${AdbShellCommands.FORCE_RTL_PROPERTY}")
-            )
-            val stayAwake = adb.executeShell(device, AdbShellCommands.READ_STAY_AWAKE)
-            val nightMode = DeviceSwitchCodec.parseNightMode(
-                adb.executeShell(device, AdbShellCommands.READ_NIGHT_MODE)
-            )
-            val dontKeepActivities = DeviceSwitchCodec.parseSettingsFlag(
-                adb.executeShell(device, AdbShellCommands.READ_ALWAYS_FINISH_ACTIVITIES)
-            )
-            val animationsDisabled = DeviceSwitchCodec.parseAnimationsDisabled(
-                adb.executeShell(device, AdbShellCommands.READ_ANIMATION_SCALES)
-            )
-            SwitchSnapshot(
-                wifi = DeviceSwitchCodec.parseSettingsFlag(wifi),
-                mobileData = DeviceSwitchCodec.parseSettingsFlag(data),
-                airplaneMode = DeviceSwitchCodec.parseAirplaneMode(airplane),
-                bluetooth = DeviceSwitchCodec.parseSettingsFlag(bluetooth),
-                privateDnsEnabled = mode != AdbShellCommands.PRIVATE_DNS_OFF,
-                privateDnsVisible = mode == AdbShellCommands.PRIVATE_DNS_HOSTNAME,
-                privateDnsHostname = DeviceSwitchCodec.parsePrivateDnsSpecifier(specifier),
-                showTouches = DeviceSwitchCodec.parseSystemFlag(touches),
-                pointerLocation = DeviceSwitchCodec.parseSystemFlag(pointer),
-                forceRtl = rtl,
-                stayAwake = DeviceSwitchCodec.parseStayAwake(stayAwake),
-                nightMode = nightMode,
-                dontKeepActivities = dontKeepActivities,
-                animationsDisabled = animationsDisabled,
-            )
+            val output = adb.executeShell(device, AdbShellCommands.READ_SWITCH_SNAPSHOT)
+            if (output.startsWith(ADB_ERROR_PREFIX)) return@withContext null
+            DeviceSwitchCodec.parseSwitchSnapshot(output)
         }
 
-    private fun applySwitchSnapshot(device: com.gitalive.model.DeviceInfo, snapshot: SwitchSnapshot) {
+    private fun applySwitchSnapshot(device: com.gitalive.model.DeviceInfo, snapshot: DeviceSwitchSnapshot) {
         if (devices.getCurrentDevice() != device) return
         view.setSwitchState(DeviceSwitch.WIFI, snapshot.wifi)
         view.setSwitchState(DeviceSwitch.MOBILE_DATA, snapshot.mobileData)
         view.setSwitchState(DeviceSwitch.AIRPLANE_MODE, snapshot.airplaneMode)
         view.setSwitchState(DeviceSwitch.BLUETOOTH, snapshot.bluetooth)
-        view.setSwitchState(DeviceSwitch.PRIVATE_DNS, snapshot.privateDnsEnabled)
-        view.setPrivateDnsHostnameVisible(snapshot.privateDnsVisible, snapshot.privateDnsHostname)
+        view.setSwitchState(DeviceSwitch.PRIVATE_DNS, snapshot.privateDnsMode != AdbShellCommands.PRIVATE_DNS_OFF)
+        view.setPrivateDnsHostnameVisible(
+            snapshot.privateDnsMode == AdbShellCommands.PRIVATE_DNS_HOSTNAME,
+            snapshot.privateDnsSpecifier
+        )
         view.setSwitchState(DeviceSwitch.SHOW_TOUCHES, snapshot.showTouches)
         view.setSwitchState(DeviceSwitch.POINTER_LOCATION, snapshot.pointerLocation)
         view.setSwitchState(DeviceSwitch.FORCE_RTL, snapshot.forceRtl)
@@ -613,16 +568,21 @@ class DevicePresenter(
         }
     }
 
+    /** Only the three clickable options are accepted; [NightMode.CUSTOM]/[NightMode.UNKNOWN] are read-only states. */
     private fun nightModeCommand(mode: NightMode): String = when (mode) {
         NightMode.DAY -> AdbShellCommands.DAY_MODE
         NightMode.NIGHT -> AdbShellCommands.NIGHT_MODE
         NightMode.AUTO -> AdbShellCommands.AUTO_MODE
+        NightMode.CUSTOM, NightMode.UNKNOWN ->
+            throw IllegalArgumentException("night mode $mode is not selectable")
     }
 
     private fun NightMode.labelKey(): String = when (this) {
         NightMode.DAY -> "adb.dev.night.day"
         NightMode.NIGHT -> "adb.dev.night.night"
         NightMode.AUTO -> "adb.dev.night.auto"
+        NightMode.CUSTOM -> "adb.dev.night.custom"
+        NightMode.UNKNOWN -> "adb.dev.night.unknown"
     }
 
     private fun setPrivateDnsHostname(hostname: String) {

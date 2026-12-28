@@ -305,6 +305,29 @@ class CommandsPresenter(
             line.startsWith("Exception", ignoreCase = true) ||
             line.contains("Exception occurred while executing", ignoreCase = true)
 
+    /**
+     * Error lines printed by the device `settings` command. Only matched against the fixed
+     * diagnostic prefixes so ordinary values and `key=value` list lines (for example keys starting
+     * with `failure_` or `exception_`) are never classified as failures.
+     */
+    private fun hasSettingsErrorOutput(output: String): Boolean =
+        output.lineSequence().map { it.trim() }.any(::isSettingsErrorLine)
+
+    private fun isSettingsErrorLine(line: String): Boolean =
+        line.startsWith("usage: settings", ignoreCase = true) ||
+            line.startsWith("Invalid command", ignoreCase = true) ||
+            line.startsWith("Invalid namespace", ignoreCase = true) ||
+            line.startsWith("Invalid table", ignoreCase = true) ||
+            line.startsWith("Error:", ignoreCase = true) ||
+            line.startsWith("Error while accessing settings provider", ignoreCase = true) ||
+            line.startsWith("Unable to run settings command", ignoreCase = true) ||
+            line.startsWith("Can't read key", ignoreCase = true) ||
+            line.startsWith("Can't set key", ignoreCase = true) ||
+            line.startsWith("Can't clear key", ignoreCase = true)
+
+    private fun firstNonEmptyLine(output: String): String =
+        output.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+
     private fun copyIntent(fields: IntentFields) {
         val title = MyMessageBundle.message("adb.intent.title")
         if (IntentCommandCodec.isEmpty(fields)) {
@@ -706,6 +729,10 @@ class CommandsPresenter(
             showResult(title, MyMessageBundle.message("adb.setting.nothingToRun"), isError = true)
             return
         }
+        if (!SettingsCommandCodec.isValidUser(fields.user)) {
+            showResult(title, MyMessageBundle.message("adb.setting.invalidUser"), isError = true)
+            return
+        }
         val command = SettingsCommandCodec.build(fields)
         val device = devices.getCurrentDevice() ?: run {
             showResult(title, MyMessageBundle.message("adb.status.noDevice"), isError = true)
@@ -717,7 +744,7 @@ class CommandsPresenter(
                     "adb.setting.confirm.put",
                     fields.namespace.value,
                     fields.key.trim(),
-                    fields.value.trim(),
+                    fields.value.trim().ifEmpty { "\"\"" },
                     device.displayName
                 )
             } else {
@@ -756,8 +783,12 @@ class CommandsPresenter(
                     )
                     return@launchSafely
                 }
-                val summary = if (output.isBlank()) MyMessageBundle.message("adb.result.shellDone") else lastNonEmptyLine(output)
-                val failed = hasErrorOutput(output)
+                val failed = hasSettingsErrorOutput(output)
+                val summary = when {
+                    output.isBlank() -> MyMessageBundle.message("adb.result.shellDone")
+                    failed -> firstNonEmptyLine(output)
+                    else -> lastNonEmptyLine(output)
+                }
                 showResult(title, if (failed) MyMessageBundle.message("adb.status.failed", summary) else summary, prompt + output, isError = failed)
             } finally {
                 releaseAction(acquisition)
@@ -771,6 +802,10 @@ class CommandsPresenter(
             showResult(title, MyMessageBundle.message("adb.status.nothingToCopy"), isError = true)
             return
         }
+        if (!SettingsCommandCodec.isValidUser(fields.user)) {
+            showResult(title, MyMessageBundle.message("adb.setting.invalidUser"), isError = true)
+            return
+        }
         val command = SettingsCommandCodec.build(fields)
         view.copyToClipboard(command)
         showResult(title, MyMessageBundle.message("adb.status.copied"), command)
@@ -778,13 +813,18 @@ class CommandsPresenter(
 
     private fun loadSettingsEntries(namespace: SettingsNamespace, rawUser: String) {
         val title = MyMessageBundle.message("adb.setting.title")
+        val user = rawUser.trim()
+        if (!SettingsCommandCodec.isValidUser(user)) {
+            showResult(title, MyMessageBundle.message("adb.setting.invalidUser"), isError = true)
+            return
+        }
         val device = devices.getCurrentDevice() ?: run {
             showResult(title, MyMessageBundle.message("adb.status.noDevice"), isError = true)
             return
         }
         val acquisition = admitUserAction(title) ?: return
         val command = SettingsCommandCodec.build(
-            SettingsFields(action = SettingsAction.LIST, namespace = namespace, user = rawUser.trim())
+            SettingsFields(action = SettingsAction.LIST, namespace = namespace, user = user)
         )
         settingsEntriesJob?.cancel()
         view.setSettingsEntriesBusy(true)
@@ -803,6 +843,15 @@ class CommandsPresenter(
                         title,
                         MyMessageBundle.message("adb.status.failed", output.removePrefix(ADB_ERROR_PREFIX).trim()),
                         command,
+                        isError = true
+                    )
+                    return@launchSafely
+                }
+                if (hasSettingsErrorOutput(output)) {
+                    showResult(
+                        title,
+                        MyMessageBundle.message("adb.status.failed", firstNonEmptyLine(output)),
+                        command + "\n" + output,
                         isError = true
                     )
                     return@launchSafely

@@ -28,7 +28,9 @@ internal class SettingsSection(project: Project) : CommandSection(project) {
     ).applyWrapContentWidth()
     private val keyField = HistoryFields.stored(HistoryFields.Keys.SETTING_KEY, "adb.setting.keyHint")
     private val valueField = HistoryFields.stored(HistoryFields.Keys.SETTING_VALUE, "adb.setting.valueHint")
-    private val userField = HistoryFields.stored(HistoryFields.Keys.SETTING_USER, "adb.setting.userHint", 6)
+    private val userField = HistoryFields.stored(HistoryFields.Keys.SETTING_USER, "adb.setting.userHint", 10).apply {
+        toolTipText = MyMessageBundle.message("adb.setting.userHint")
+    }
     private val loadEntriesButton = AccentButton(MyMessageBundle.message("adb.setting.deviceEntries")).apply {
         applyWrapContentSize(accentControlHeight())
         toolTipText = MyMessageBundle.message("adb.setting.deviceEntries.tooltip")

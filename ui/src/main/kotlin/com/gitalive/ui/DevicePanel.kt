@@ -76,6 +76,11 @@ class DevicePanel(private val project: Project?) : JBPanel<JBPanel<*>>(BorderLay
     private val sectionsPanel = ScrollableContentPanel()
     private val switches = mutableMapOf<DeviceSwitch, OnOffButton>()
     private val nightModeBoxes = mutableMapOf<NightMode, JBCheckBox>()
+    private val nightModeStateLabel = JBLabel().apply {
+        font = JBUI.Fonts.smallFont()
+        foreground = JBUI.CurrentTheme.ContextHelp.FOREGROUND
+        isVisible = false
+    }
     private val privateDnsRow = JPanel()
     private val privateDnsField = JBTextField()
     private val statusLabel = JBLabel().apply {
@@ -218,6 +223,17 @@ class DevicePanel(private val project: Project?) : JBPanel<JBPanel<*>>(BorderLay
         for ((option, box) in nightModeBoxes) {
             box.isSelected = option == mode
         }
+        val stateKey = when (mode) {
+            NightMode.CUSTOM -> "adb.dev.night.custom"
+            NightMode.UNKNOWN -> "adb.dev.night.unknown"
+            else -> null
+        }
+        nightModeStateLabel.text = stateKey?.let {
+            MyMessageBundle.message("adb.dev.night.state", MyMessageBundle.message(it))
+        }.orEmpty()
+        nightModeStateLabel.isVisible = stateKey != null
+        nightModeStateLabel.parent?.revalidate()
+        nightModeStateLabel.parent?.repaint()
     }
 
     override fun setNightModeBusy(busy: Boolean) {
@@ -328,8 +344,10 @@ class DevicePanel(private val project: Project?) : JBPanel<JBPanel<*>>(BorderLay
     }
 
     /**
-     * Day/night mode row placed after the switches: the three options are mutually exclusive
-     * checkboxes whose state only changes through [setNightMode] after the device is re-read.
+     * Day/night mode row placed after the switches: the three selectable options are mutually
+     * exclusive checkboxes whose state only changes through [setNightMode] after the device is
+     * re-read. [NightMode.CUSTOM] and [NightMode.UNKNOWN] uncheck all options and show a state
+     * label instead, so selecting Auto still works when the device uses a custom schedule.
      */
     private fun buildNightModeRow(): JPanel {
         val row = JPanel(BorderLayout(0, 0)).apply { isOpaque = false }
@@ -351,7 +369,8 @@ class DevicePanel(private val project: Project?) : JBPanel<JBPanel<*>>(BorderLay
             nightModeBoxes[mode] = box
             options.add(box)
         }
-        row.add(options, BorderLayout.CENTER)
+        row.add(nightModeStateLabel, BorderLayout.CENTER)
+        row.add(options, BorderLayout.EAST)
         return row
     }
 

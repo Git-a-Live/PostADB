@@ -30,9 +30,13 @@ data class SettingsEntry(
 /**
  * Converts between the Settings form fields and `settings [--user <id>] <action> <namespace> ...`
  * shell commands. `--user` is emitted before the action so the form works on both legacy and
- * current settings shell parsers.
+ * current settings shell parsers. Omitting `--user` targets the system user (user 0), matching the
+ * device shell; `current` and `cur` select the current foreground user.
  */
 object SettingsCommandCodec {
+
+    private val SAFE_TOKEN = Regex("[A-Za-z0-9_.,:=+/@%-]+")
+    private val USER_ID = Regex("[0-9]+")
 
     fun actionLabelKey(action: SettingsAction): String = when (action) {
         SettingsAction.GET -> "adb.setting.action.get"
@@ -41,10 +45,16 @@ object SettingsCommandCodec {
         SettingsAction.LIST -> "adb.setting.action.list"
     }
 
+    /** Accepts a blank user, `current`, `cur` or a numeric user id; anything else is rejected. */
+    fun isValidUser(raw: String): Boolean {
+        val user = raw.trim()
+        return user.isEmpty() || user == "current" || user == "cur" || USER_ID.matches(user)
+    }
+
     fun isEmpty(fields: SettingsFields): Boolean = when (fields.action) {
         SettingsAction.LIST -> false
         SettingsAction.GET, SettingsAction.DELETE -> fields.key.trim().isEmpty()
-        SettingsAction.PUT -> fields.key.trim().isEmpty() || fields.value.trim().isEmpty()
+        SettingsAction.PUT -> fields.key.trim().isEmpty()
     }
 
     fun build(fields: SettingsFields): String {
@@ -63,9 +73,8 @@ object SettingsCommandCodec {
             }
             SettingsAction.PUT -> {
                 val key = fields.key.trim()
-                val value = fields.value.trim()
                 if (key.isNotEmpty()) parts += quoteIfNeeded(key)
-                if (value.isNotEmpty()) parts += quoteIfNeeded(value)
+                parts += quoteIfNeeded(fields.value.trim())
             }
             SettingsAction.LIST -> Unit
         }
@@ -134,11 +143,19 @@ object SettingsCommandCodec {
             .sortedBy { it.key }
             .toList()
 
-    private fun quoteIfNeeded(value: String): String =
-        if (value.any { it.isWhitespace() || it == '"' || it == '\'' || it == '$' || it == '\\' ||
-                it == ';' || it == '&' || it == '|' || it == '*' || it == '?' }) {
-            "\"${value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\$", "\\" + "\$")}\""
-        } else {
-            value
-        }
+    /**
+     * Leaves plain identifier-like tokens unquoted for readability; every other value is wrapped in
+     * double quotes with shell-significant characters escaped. Inside double quotes only `\`, `"`,
+     * `$` and backticks are interpreted, so quoting also neutralizes `<`, `>`, `(`, `)`, `~`, `#`,
+     * glob characters and blank values.
+     */
+    private fun quoteIfNeeded(value: String): String {
+        if (SAFE_TOKEN.matches(value)) return value
+        val escaped = value
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+            .replace("\$", "\\\$")
+            .replace("`", "\\`")
+        return "\"$escaped\""
+    }
 }

@@ -67,6 +67,7 @@ class DeviceControlPresenterTest {
         val p = presenter(view, adb)
         p.attach()
 
+        assertEquals(listOf(AdbShellCommands.READ_SWITCH_SNAPSHOT), adb.calls)
         assertEquals(true, view.switchStates[DeviceSwitch.WIFI])
         assertEquals(false, view.switchStates[DeviceSwitch.MOBILE_DATA])
         assertEquals(true, view.switchStates[DeviceSwitch.AIRPLANE_MODE])
@@ -81,6 +82,53 @@ class DeviceControlPresenterTest {
         assertEquals(NightMode.NIGHT, view.lastNightMode)
         assertEquals(true, view.switchStates[DeviceSwitch.DONT_KEEP_ACTIVITIES])
         assertEquals(true, view.switchStates[DeviceSwitch.DISABLE_ANIMATIONS])
+        p.detach()
+    }
+
+    @Test
+    fun failedOrMalformedSnapshotRefreshKeepsPreviousSwitchStates() {
+        val view = RecordingDeviceView()
+        val adb = ScriptedAdb()
+        adb.responses["settings get global wifi_on"] = "1"
+        adb.showTouches = true
+        adb.nightMode = "yes"
+        val p = presenter(view, adb)
+        p.attach()
+        assertEquals(listOf(AdbShellCommands.READ_SWITCH_SNAPSHOT), adb.calls)
+        assertEquals(true, view.switchStates[DeviceSwitch.WIFI])
+        assertEquals(true, view.switchStates[DeviceSwitch.SHOW_TOUCHES])
+        assertEquals(NightMode.NIGHT, view.lastNightMode)
+        adb.calls.clear()
+
+        adb.responses[AdbShellCommands.READ_SWITCH_SNAPSHOT] = "ERROR: adb exited with code 1"
+        view.onSwitchChanged?.invoke(DeviceSwitch.WIFI, false)
+        assertTrue(adb.calls.contains("svc wifi disable"))
+        assertEquals(true, view.switchStates[DeviceSwitch.WIFI])
+        assertEquals(true, view.switchStates[DeviceSwitch.SHOW_TOUCHES])
+        assertEquals(NightMode.NIGHT, view.lastNightMode)
+
+        adb.calls.clear()
+        adb.responses[AdbShellCommands.READ_SWITCH_SNAPSHOT] =
+            "${AdbShellCommands.SnapshotMarker.WIFI}\n0"
+        view.onSwitchChanged?.invoke(DeviceSwitch.SHOW_TOUCHES, false)
+        assertTrue(adb.calls.contains("settings put system show_touches 0"))
+        assertEquals(true, view.switchStates[DeviceSwitch.WIFI])
+        assertEquals(true, view.switchStates[DeviceSwitch.SHOW_TOUCHES])
+        assertEquals(NightMode.NIGHT, view.lastNightMode)
+        p.detach()
+    }
+
+    @Test
+    fun failedInitialSnapshotLeavesControlsUntouched() {
+        val view = RecordingDeviceView()
+        val adb = ScriptedAdb()
+        adb.responses[AdbShellCommands.READ_SWITCH_SNAPSHOT] = "ERROR: device offline"
+        val p = presenter(view, adb)
+        p.attach()
+
+        assertTrue(view.switchStates.isEmpty())
+        assertEquals(null, view.lastNightMode)
+        assertFalse(view.privateDnsVisible)
         p.detach()
     }
 
@@ -176,6 +224,32 @@ class DeviceControlPresenterTest {
         view.onNightModeChanged?.invoke(NightMode.DAY)
         assertTrue(adb.calls.contains("cmd uimode night no"))
         assertEquals(NightMode.DAY, view.lastNightMode)
+        p.detach()
+    }
+
+    @Test
+    fun customScheduleNightModeIsReportedSeparatelyAndCanSwitchToAuto() {
+        val view = RecordingDeviceView()
+        val adb = ScriptedAdb().apply { nightMode = "custom_schedule" }
+        val p = presenter(view, adb)
+        p.attach()
+        assertEquals(NightMode.CUSTOM, view.lastNightMode)
+        adb.calls.clear()
+
+        view.onNightModeChanged?.invoke(NightMode.AUTO)
+        assertTrue(adb.calls.contains("cmd uimode night auto"))
+        assertEquals(NightMode.AUTO, view.lastNightMode)
+        assertFalse(view.nightModeBusyState)
+        p.detach()
+    }
+
+    @Test
+    fun unreadableNightModeIsReportedAsUnknown() {
+        val view = RecordingDeviceView()
+        val adb = ScriptedAdb().apply { nightMode = "not-readable" }
+        val p = presenter(view, adb)
+        p.attach()
+        assertEquals(NightMode.UNKNOWN, view.lastNightMode)
         p.detach()
     }
 
@@ -719,6 +793,31 @@ class DeviceControlPresenterTest {
 
         override suspend fun executeShell(device: DeviceInfo, command: String): String {
             calls += command
+            if (command == AdbShellCommands.READ_SWITCH_SNAPSHOT) {
+                responses[command]?.let { return it }
+                return snapshotOutput()
+            }
+            return commandOutput(command)
+        }
+
+        private fun snapshotOutput(): String = listOf(
+            AdbShellCommands.SnapshotMarker.WIFI to "settings get global wifi_on",
+            AdbShellCommands.SnapshotMarker.MOBILE_DATA to "settings get global mobile_data",
+            AdbShellCommands.SnapshotMarker.AIRPLANE_MODE to "cmd connectivity airplane-mode",
+            AdbShellCommands.SnapshotMarker.BLUETOOTH to "settings get global bluetooth_on",
+            AdbShellCommands.SnapshotMarker.PRIVATE_DNS_MODE to "settings get global private_dns_mode",
+            AdbShellCommands.SnapshotMarker.PRIVATE_DNS_SPECIFIER to "settings get global private_dns_specifier",
+            AdbShellCommands.SnapshotMarker.SHOW_TOUCHES to "settings get system show_touches",
+            AdbShellCommands.SnapshotMarker.POINTER_LOCATION to "settings get system pointer_location",
+            AdbShellCommands.SnapshotMarker.FORCE_RTL_GLOBAL to "settings get global debug.force_rtl",
+            AdbShellCommands.SnapshotMarker.FORCE_RTL_PROPERTY to AdbShellCommands.READ_FORCE_RTL_PROPERTY,
+            AdbShellCommands.SnapshotMarker.STAY_AWAKE to "settings get global stay_on_while_plugged_in",
+            AdbShellCommands.SnapshotMarker.NIGHT_MODE to "cmd uimode night",
+            AdbShellCommands.SnapshotMarker.ALWAYS_FINISH_ACTIVITIES to "settings get global always_finish_activities",
+            AdbShellCommands.SnapshotMarker.ANIMATION_SCALES to AdbShellCommands.READ_ANIMATION_SCALES,
+        ).joinToString("\n") { (marker, command) -> "$marker\n${commandOutput(command)}" }
+
+        private fun commandOutput(command: String): String {
             if (command == "getprop debug.layout") return debugLayout.toString()
             if (command.startsWith("setprop debug.layout ")) {
                 debugLayout = command.endsWith("true")
@@ -738,6 +837,7 @@ class DeviceControlPresenterTest {
                 return ""
             }
             if (command == "settings get global debug.force_rtl") return if (forceRtl) "1" else "0"
+            if (command == AdbShellCommands.READ_FORCE_RTL_PROPERTY) return if (forceRtl) "true" else "false"
             if (command.startsWith("settings put global stay_on_while_plugged_in ")) {
                 stayAwakeMask = command.substringAfterLast(' ').toIntOrNull() ?: 0
                 return ""

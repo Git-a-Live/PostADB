@@ -76,17 +76,64 @@ class SettingsCommandCodecTest {
     }
 
     @Test
+    fun quotesShellMetacharactersAndEmptyValues() {
+        fun put(value: String) = SettingsCommandCodec.build(
+            SettingsFields(
+                action = SettingsAction.PUT,
+                namespace = SettingsNamespace.GLOBAL,
+                key = "my_key",
+                value = value
+            )
+        )
+
+        assertEquals("settings put global my_key \"a\\`b\\`c\"", put("a`b`c"))
+        assertEquals("settings put global my_key \"a>b\"", put("a>b"))
+        assertEquals("settings put global my_key \"(x)\"", put("(x)"))
+        assertEquals("settings put global my_key \"~root\"", put("~root"))
+        assertEquals("settings put global my_key \"\"", put(""))
+        assertEquals("settings put global my_key \"a\\\\b\"", put("a\\b"))
+        assertEquals("settings put global my_key \"a\\\$b\"", put("a\$b"))
+
+        val emptyValue = SettingsFields(
+            action = SettingsAction.PUT,
+            namespace = SettingsNamespace.GLOBAL,
+            key = "my_key",
+            value = ""
+        )
+        assertEquals(emptyValue, SettingsCommandCodec.parse(SettingsCommandCodec.build(emptyValue)))
+
+        val special = emptyValue.copy(value = "a`b \$c")
+        assertEquals(special, SettingsCommandCodec.parse(SettingsCommandCodec.build(special)))
+    }
+
+    @Test
+    fun validatesUserField() {
+        assertTrue(SettingsCommandCodec.isValidUser(""))
+        assertTrue(SettingsCommandCodec.isValidUser(" 0 "))
+        assertTrue(SettingsCommandCodec.isValidUser("10"))
+        assertTrue(SettingsCommandCodec.isValidUser("current"))
+        assertTrue(SettingsCommandCodec.isValidUser("cur"))
+        assertFalse(SettingsCommandCodec.isValidUser("user"))
+        assertFalse(SettingsCommandCodec.isValidUser("-1"))
+        assertFalse(SettingsCommandCodec.isValidUser("0 1"))
+        assertFalse(SettingsCommandCodec.isValidUser("CURRENT"))
+    }
+
+    @Test
     fun validatesRequiredFields() {
         assertTrue(SettingsCommandCodec.isEmpty(SettingsFields(action = SettingsAction.GET, key = "")))
         assertTrue(SettingsCommandCodec.isEmpty(SettingsFields(action = SettingsAction.DELETE, key = " ")))
         assertTrue(
             SettingsCommandCodec.isEmpty(
-                SettingsFields(action = SettingsAction.PUT, key = "k", value = " ")
+                SettingsFields(action = SettingsAction.PUT, key = "", value = "0")
             )
         )
         assertFalse(SettingsCommandCodec.isEmpty(SettingsFields(action = SettingsAction.GET, key = "k")))
         assertFalse(
             SettingsCommandCodec.isEmpty(SettingsFields(action = SettingsAction.PUT, key = "k", value = "0"))
+        )
+        assertFalse(
+            SettingsCommandCodec.isEmpty(SettingsFields(action = SettingsAction.PUT, key = "k", value = " "))
         )
         assertFalse(SettingsCommandCodec.isEmpty(SettingsFields(action = SettingsAction.LIST)))
     }

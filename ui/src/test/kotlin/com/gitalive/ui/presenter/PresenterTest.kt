@@ -1054,6 +1054,71 @@ class PresenterTest {
         view.onSettingsLoadEntries?.invoke(SettingsNamespace.SYSTEM, "")
         assertTrue(view.lastResult?.summary.orEmpty().contains("Permission denied"))
         assertFalse(view.lastSettingsEntriesBusy)
+
+        adb.calls.clear()
+        adb.shellOutput = "usage: settings [--user <USER_ID> | current] list namespace"
+        view.onSettingsLoadEntries?.invoke(SettingsNamespace.SYSTEM, "")
+        assertTrue(view.lastResult?.isError == true)
+        assertTrue(view.lastResult?.summary.orEmpty().contains("usage: settings"))
+        assertFalse(view.lastSettingsEntriesBusy)
+        presenter.detach()
+    }
+
+    @Test
+    fun settingsPresenterAcceptsListKeysStartingWithFailureOrException() {
+        val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
+        val adb = FakeAdb().apply {
+            shellOutput = "failure_count=0\nexception_flag=1\nnormal=ok"
+        }
+        val settings = AdbToolsSettings()
+        val view = FakeCommandsView()
+        val presenter = CommandsPresenter(
+            view, devices, adb, settings, testScope(), Dispatchers.Unconfined, FakeTerminalLauncher()
+        )
+        presenter.attach()
+
+        view.onSettingsRun?.invoke(SettingsFields(action = SettingsAction.LIST, namespace = SettingsNamespace.GLOBAL))
+        assertTrue(view.lastResult?.isError == false)
+        assertEquals("normal=ok", view.lastResult?.summary)
+
+        adb.shellOutput = "usage: settings [--user <USER_ID> | current] get namespace key"
+        view.onSettingsRun?.invoke(SettingsFields(action = SettingsAction.GET, key = "k"))
+        assertTrue(view.lastResult?.isError == true)
+        assertTrue(view.lastResult?.summary.orEmpty().contains("usage: settings"))
+        presenter.detach()
+    }
+
+    @Test
+    fun settingsPresenterValidatesUserAndAllowsEmptyPutValue() {
+        val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
+        val adb = FakeAdb()
+        val settings = AdbToolsSettings()
+        val view = FakeCommandsView()
+        val presenter = CommandsPresenter(
+            view, devices, adb, settings, testScope(), Dispatchers.Unconfined, FakeTerminalLauncher()
+        )
+        presenter.attach()
+
+        view.onSettingsRun?.invoke(SettingsFields(key = "k", user = "user"))
+        assertTrue(view.lastResult?.isError == true)
+        view.onSettingsCopy?.invoke(SettingsFields(key = "k", user = "0 1"))
+        assertTrue(view.lastResult?.isError == true)
+        view.onSettingsLoadEntries?.invoke(SettingsNamespace.GLOBAL, "-1")
+        assertTrue(view.lastResult?.isError == true)
+        assertTrue(adb.calls.isEmpty())
+
+        adb.shellOutput = ""
+        view.onSettingsRun?.invoke(
+            SettingsFields(
+                action = SettingsAction.PUT,
+                namespace = SettingsNamespace.GLOBAL,
+                key = "my_key",
+                value = ""
+            )
+        )
+        assertEquals(1, view.confirmations.size)
+        assertEquals(listOf("shell:serial-1:settings put global my_key \"\""), adb.calls)
+        assertEquals("settings put global my_key \"\"", settings.getSettingsHistory().first())
         presenter.detach()
     }
 
@@ -1081,7 +1146,12 @@ class PresenterTest {
         presenter.detach()
     }
 
-    private data class ResultDialog(val title: String, val summary: String, val output: String)
+    private data class ResultDialog(
+        val title: String,
+        val summary: String,
+        val output: String,
+        val isError: Boolean,
+    )
 
     private class FakeTerminalLauncher : TerminalLauncher {
         var lastTitle: String? = null
@@ -1232,7 +1302,7 @@ class PresenterTest {
         }
 
         override fun showResultDialog(title: String, summary: String, output: String, isError: Boolean) {
-            lastResult = ResultDialog(title, summary, output)
+            lastResult = ResultDialog(title, summary, output, isError)
         }
 
         override fun setInstallStatus(message: String, tooltip: String?, isError: Boolean) {

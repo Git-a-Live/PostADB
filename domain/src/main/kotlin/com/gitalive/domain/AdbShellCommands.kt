@@ -7,6 +7,41 @@ object AdbShellCommands {
     const val PACKAGE_PREFIX = "package:"
     const val LIST_THIRD_PARTY_PACKAGES = "pm list packages -3"
 
+    /** Line markers emitted between sections of [READ_SWITCH_SNAPSHOT] so stderr text cannot shift parsing. */
+    object SnapshotMarker {
+        const val WIFI = "___ADBTOOLS_WIFI___"
+        const val MOBILE_DATA = "___ADBTOOLS_MOBILE_DATA___"
+        const val AIRPLANE_MODE = "___ADBTOOLS_AIRPLANE_MODE___"
+        const val BLUETOOTH = "___ADBTOOLS_BLUETOOTH___"
+        const val PRIVATE_DNS_MODE = "___ADBTOOLS_PRIVATE_DNS_MODE___"
+        const val PRIVATE_DNS_SPECIFIER = "___ADBTOOLS_PRIVATE_DNS_SPECIFIER___"
+        const val SHOW_TOUCHES = "___ADBTOOLS_SHOW_TOUCHES___"
+        const val POINTER_LOCATION = "___ADBTOOLS_POINTER_LOCATION___"
+        const val FORCE_RTL_GLOBAL = "___ADBTOOLS_FORCE_RTL_GLOBAL___"
+        const val FORCE_RTL_PROPERTY = "___ADBTOOLS_FORCE_RTL_PROPERTY___"
+        const val STAY_AWAKE = "___ADBTOOLS_STAY_AWAKE___"
+        const val NIGHT_MODE = "___ADBTOOLS_NIGHT_MODE___"
+        const val ALWAYS_FINISH_ACTIVITIES = "___ADBTOOLS_ALWAYS_FINISH_ACTIVITIES___"
+        const val ANIMATION_SCALES = "___ADBTOOLS_ANIMATION_SCALES___"
+
+        val ALL: List<String> = listOf(
+            WIFI,
+            MOBILE_DATA,
+            AIRPLANE_MODE,
+            BLUETOOTH,
+            PRIVATE_DNS_MODE,
+            PRIVATE_DNS_SPECIFIER,
+            SHOW_TOUCHES,
+            POINTER_LOCATION,
+            FORCE_RTL_GLOBAL,
+            FORCE_RTL_PROPERTY,
+            STAY_AWAKE,
+            NIGHT_MODE,
+            ALWAYS_FINISH_ACTIVITIES,
+            ANIMATION_SCALES,
+        )
+    }
+
     fun launchApp(packageName: String): String =
         "monkey -p $packageName -c android.intent.category.LAUNCHER 1"
 
@@ -91,6 +126,7 @@ object AdbShellCommands {
     const val FORCE_RTL_GLOBAL_KEY = "debug.force_rtl"
     const val FORCE_RTL_PROPERTY = "debug.force_rtl"
     const val READ_FORCE_RTL = "settings get global $FORCE_RTL_GLOBAL_KEY"
+    val READ_FORCE_RTL_PROPERTY = "getprop $FORCE_RTL_PROPERTY"
     fun setForceRtl(enabled: Boolean): String =
         "settings put global $FORCE_RTL_GLOBAL_KEY ${if (enabled) "1" else "0"}; " +
             "setprop $FORCE_RTL_PROPERTY ${if (enabled) "true" else "false"}; " +
@@ -132,4 +168,25 @@ object AdbShellCommands {
             "settings put global $TRANSITION_ANIMATION_SCALE_KEY $value; " +
             "settings put global $ANIMATOR_DURATION_SCALE_KEY $value"
     }
+
+    /**
+     * Reads every device switch state in a single shell invocation. Each section is preceded by an
+     * [SnapshotMarker] echo so one command's error text cannot shift the following sections.
+     */
+    val READ_SWITCH_SNAPSHOT: String = listOf(
+        SnapshotMarker.WIFI to READ_WIFI,
+        SnapshotMarker.MOBILE_DATA to READ_MOBILE_DATA,
+        SnapshotMarker.AIRPLANE_MODE to READ_AIRPLANE_MODE,
+        SnapshotMarker.BLUETOOTH to READ_BLUETOOTH,
+        SnapshotMarker.PRIVATE_DNS_MODE to READ_PRIVATE_DNS_MODE,
+        SnapshotMarker.PRIVATE_DNS_SPECIFIER to READ_PRIVATE_DNS_SPECIFIER,
+        SnapshotMarker.SHOW_TOUCHES to READ_SHOW_TOUCHES,
+        SnapshotMarker.POINTER_LOCATION to READ_POINTER_LOCATION,
+        SnapshotMarker.FORCE_RTL_GLOBAL to READ_FORCE_RTL,
+        SnapshotMarker.FORCE_RTL_PROPERTY to READ_FORCE_RTL_PROPERTY,
+        SnapshotMarker.STAY_AWAKE to READ_STAY_AWAKE,
+        SnapshotMarker.NIGHT_MODE to READ_NIGHT_MODE,
+        SnapshotMarker.ALWAYS_FINISH_ACTIVITIES to READ_ALWAYS_FINISH_ACTIVITIES,
+        SnapshotMarker.ANIMATION_SCALES to READ_ANIMATION_SCALES,
+    ).joinToString("; ") { (marker, command) -> "echo $marker; $command" }
 }
