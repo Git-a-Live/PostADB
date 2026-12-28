@@ -14,6 +14,10 @@ import com.gitalive.domain.MonkeyCommandCodec
 import com.gitalive.domain.MonkeyFields
 import com.gitalive.domain.PermissionCommandCodec
 import com.gitalive.domain.PermissionFields
+import com.gitalive.domain.SettingsAction
+import com.gitalive.domain.SettingsCommandCodec
+import com.gitalive.domain.SettingsFields
+import com.gitalive.domain.SettingsNamespace
 import com.gitalive.domain.WmCommandCodec
 import com.gitalive.domain.WmFields
 import com.gitalive.services.AdbCommands
@@ -97,6 +101,8 @@ class CommandsPresenter(
     private var inputJob: Job? = null
     private var wmJob: Job? = null
     private var wmCommandJob: Job? = null
+    private var settingsJob: Job? = null
+    private var settingsEntriesJob: Job? = null
     private var keyEvents: List<KeyEventItem> = emptyList()
     private var installJob: Job? = null
     private var loadPackagesJob: Job? = null
@@ -129,6 +135,10 @@ class CommandsPresenter(
         view.onWmRun = { fields -> runWm(fields) }
         view.onWmCopy = { fields -> copyWm(fields) }
         view.onWmHistory = { showWmHistory() }
+        view.onSettingsRun = { fields -> runSettings(fields) }
+        view.onSettingsCopy = { fields -> copySettings(fields) }
+        view.onSettingsHistory = { showSettingsHistory() }
+        view.onSettingsLoadEntries = { namespace, user -> loadSettingsEntries(namespace, user) }
         view.setMonkeyDefaultFlags(settings.monkeyDefaultIgnoreCrashes, settings.monkeyDefaultIgnoreTimeouts)
         view.onInstall = { path, flags, options -> installApk(path, flags, options) }
         view.onLoadPackages = { loadPackages() }
@@ -184,6 +194,10 @@ class CommandsPresenter(
         view.onWmRun = null
         view.onWmCopy = null
         view.onWmHistory = null
+        view.onSettingsRun = null
+        view.onSettingsCopy = null
+        view.onSettingsHistory = null
+        view.onSettingsLoadEntries = null
         view.onInstall = null
         view.onLoadPackages = null
         view.onPackageAction = null
@@ -683,6 +697,132 @@ class CommandsPresenter(
     private fun showWmHistory() {
         view.showWmHistory(settings.getWmHistory()) { command ->
             view.setWmFields(WmCommandCodec.parse(command))
+        }
+    }
+
+    private fun runSettings(fields: SettingsFields) {
+        val title = MyMessageBundle.message("adb.setting.title")
+        if (SettingsCommandCodec.isEmpty(fields)) {
+            showResult(title, MyMessageBundle.message("adb.setting.nothingToRun"), isError = true)
+            return
+        }
+        val command = SettingsCommandCodec.build(fields)
+        val device = devices.getCurrentDevice() ?: run {
+            showResult(title, MyMessageBundle.message("adb.status.noDevice"), isError = true)
+            return
+        }
+        if (fields.action == SettingsAction.PUT || fields.action == SettingsAction.DELETE) {
+            val message = if (fields.action == SettingsAction.PUT) {
+                MyMessageBundle.message(
+                    "adb.setting.confirm.put",
+                    fields.namespace.value,
+                    fields.key.trim(),
+                    fields.value.trim(),
+                    device.displayName
+                )
+            } else {
+                MyMessageBundle.message(
+                    "adb.setting.confirm.delete",
+                    fields.namespace.value,
+                    fields.key.trim(),
+                    device.displayName
+                )
+            }
+            if (!view.confirm(title, message)) return
+            if (devices.getCurrentDevice()?.serial != device.serial) {
+                showResult(title, MyMessageBundle.message("adb.dev.confirm.deviceChanged"))
+                return
+            }
+        }
+        val acquisition = admitUserAction(title) ?: return
+        val prompt = "$ $command\n"
+        settings.addSettingsHistory(command)
+        settingsJob?.cancel()
+        settingsJob = launchSafely(
+            "run settings command",
+            onError = { err ->
+                releaseAction(acquisition)
+                showResult(title, MyMessageBundle.message("adb.status.failed", err.message.orEmpty()), prompt, isError = true)
+            },
+        ) {
+            try {
+                val output = adbCall { adb.executeShell(device, command) }
+                if (isAdbFailure(output)) {
+                    showResult(
+                        title,
+                        MyMessageBundle.message("adb.status.failed", output.removePrefix(ADB_ERROR_PREFIX).trim()),
+                        prompt + output,
+                        isError = true
+                    )
+                    return@launchSafely
+                }
+                val summary = if (output.isBlank()) MyMessageBundle.message("adb.result.shellDone") else lastNonEmptyLine(output)
+                val failed = hasErrorOutput(output)
+                showResult(title, if (failed) MyMessageBundle.message("adb.status.failed", summary) else summary, prompt + output, isError = failed)
+            } finally {
+                releaseAction(acquisition)
+            }
+        }
+    }
+
+    private fun copySettings(fields: SettingsFields) {
+        val title = MyMessageBundle.message("adb.setting.title")
+        if (SettingsCommandCodec.isEmpty(fields)) {
+            showResult(title, MyMessageBundle.message("adb.status.nothingToCopy"), isError = true)
+            return
+        }
+        val command = SettingsCommandCodec.build(fields)
+        view.copyToClipboard(command)
+        showResult(title, MyMessageBundle.message("adb.status.copied"), command)
+    }
+
+    private fun loadSettingsEntries(namespace: SettingsNamespace, rawUser: String) {
+        val title = MyMessageBundle.message("adb.setting.title")
+        val device = devices.getCurrentDevice() ?: run {
+            showResult(title, MyMessageBundle.message("adb.status.noDevice"), isError = true)
+            return
+        }
+        val acquisition = admitUserAction(title) ?: return
+        val command = SettingsCommandCodec.build(
+            SettingsFields(action = SettingsAction.LIST, namespace = namespace, user = rawUser.trim())
+        )
+        settingsEntriesJob?.cancel()
+        view.setSettingsEntriesBusy(true)
+        settingsEntriesJob = launchSafely(
+            "load settings entries",
+            onError = { err ->
+                view.setSettingsEntriesBusy(false)
+                releaseAction(acquisition)
+                showResult(title, MyMessageBundle.message("adb.status.failed", err.message.orEmpty()), command, isError = true)
+            },
+        ) {
+            try {
+                val output = adbCall { adb.executeShell(device, command) }
+                if (isAdbFailure(output)) {
+                    showResult(
+                        title,
+                        MyMessageBundle.message("adb.status.failed", output.removePrefix(ADB_ERROR_PREFIX).trim()),
+                        command,
+                        isError = true
+                    )
+                    return@launchSafely
+                }
+                val entries = SettingsCommandCodec.parseList(output)
+                if (entries.isEmpty()) {
+                    showResult(title, MyMessageBundle.message("adb.setting.deviceEntries.empty"), command, isError = true)
+                    return@launchSafely
+                }
+                view.showSettingsEntries(namespace.value, entries)
+            } finally {
+                view.setSettingsEntriesBusy(false)
+                releaseAction(acquisition)
+            }
+        }
+    }
+
+    private fun showSettingsHistory() {
+        view.showSettingsHistory(settings.getSettingsHistory()) { command ->
+            view.setSettingsFields(SettingsCommandCodec.parse(command))
         }
     }
 

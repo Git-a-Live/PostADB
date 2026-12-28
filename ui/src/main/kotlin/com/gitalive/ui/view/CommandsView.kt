@@ -8,6 +8,9 @@ import com.gitalive.domain.InputFields
 import com.gitalive.domain.IntentFields
 import com.gitalive.domain.MonkeyFields
 import com.gitalive.domain.PermissionFields
+import com.gitalive.domain.SettingsEntry
+import com.gitalive.domain.SettingsFields
+import com.gitalive.domain.SettingsNamespace
 import com.gitalive.domain.WmFields
 
 interface CommandsView {
@@ -33,6 +36,10 @@ interface CommandsView {
     var onWmRun: ((WmFields) -> Unit)?
     var onWmCopy: ((WmFields) -> Unit)?
     var onWmHistory: (() -> Unit)?
+    var onSettingsRun: ((SettingsFields) -> Unit)?
+    var onSettingsCopy: ((SettingsFields) -> Unit)?
+    var onSettingsHistory: (() -> Unit)?
+    var onSettingsLoadEntries: ((SettingsNamespace, String) -> Unit)?
     var onInstall: ((String, String, String) -> Unit)?
     var onLoadPackages: (() -> Unit)?
     var onPackageAction: ((PackageAction, String, String) -> Unit)?
@@ -56,11 +63,18 @@ interface CommandsView {
     fun showInputHistory(history: List<String>, onPick: (String) -> Unit)
     fun setWmFields(fields: WmFields)
     fun showWmHistory(history: List<String>, onPick: (String) -> Unit)
+    fun setSettingsFields(fields: SettingsFields)
+    fun showSettingsHistory(history: List<String>, onPick: (String) -> Unit)
+    fun setSettingsEntriesBusy(busy: Boolean)
+    fun showSettingsEntries(namespace: String, entries: List<SettingsEntry>)
     fun copyToClipboard(text: String)
     fun showHistoryDialog(history: List<String>, onPick: (String) -> Unit)
     fun showMonkeyHistory(history: List<String>, onPick: (String) -> Unit)
     /** Shows a command result dialog; [isError] renders the summary in the error color. */
     fun showResultDialog(title: String, summary: String, output: String, isError: Boolean = false)
+
+    /** Asks the user to confirm a persistent settings change; returns true only on explicit confirm. */
+    fun confirm(title: String, message: String): Boolean
 
     /** Shows install status text; [isError] renders it in the error color. */
     fun setInstallStatus(message: String, tooltip: String?, isError: Boolean = false)

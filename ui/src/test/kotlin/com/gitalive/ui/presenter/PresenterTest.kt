@@ -23,6 +23,9 @@ import com.gitalive.domain.WmAction
 import com.gitalive.domain.WmCommandType
 import com.gitalive.domain.WmFields
 import com.gitalive.domain.PermissionFields
+import com.gitalive.domain.SettingsAction
+import com.gitalive.domain.SettingsFields
+import com.gitalive.domain.SettingsNamespace
 import com.gitalive.model.DeviceInfo
 import com.gitalive.model.KeyEventItem
 import com.gitalive.services.AdbCommands
@@ -958,6 +961,103 @@ class PresenterTest {
     }
 
     @Test
+    fun remotePresenterExecutesSettingsCommand() {
+        val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
+        val adb = FakeAdb()
+        val settings = AdbToolsSettings()
+        val view = FakeCommandsView()
+        val presenter = CommandsPresenter(
+            view, devices, adb, settings, testScope(), Dispatchers.Unconfined, FakeTerminalLauncher()
+        )
+
+        presenter.attach()
+        adb.shellOutput = "0.5"
+        val get = SettingsFields(
+            action = SettingsAction.GET,
+            namespace = SettingsNamespace.GLOBAL,
+            key = "animator_duration_scale"
+        )
+        view.onSettingsRun?.invoke(get)
+        assertEquals(listOf("shell:serial-1:settings get global animator_duration_scale"), adb.calls)
+        assertEquals("settings get global animator_duration_scale", settings.getSettingsHistory().first())
+        assertEquals("0.5", view.lastResult?.summary)
+
+        adb.calls.clear()
+        adb.shellOutput = ""
+        val put = SettingsFields(
+            action = SettingsAction.PUT,
+            namespace = SettingsNamespace.SYSTEM,
+            key = "screen_brightness",
+            value = "150"
+        )
+        view.onSettingsRun?.invoke(put)
+        assertEquals(1, view.confirmations.size)
+        assertTrue(view.confirmations.single().second.contains("screen_brightness"))
+        assertTrue(view.confirmations.single().second.contains(device.displayName))
+        assertEquals(listOf("shell:serial-1:settings put system screen_brightness 150"), adb.calls)
+        assertEquals("settings put system screen_brightness 150", settings.getSettingsHistory().first())
+
+        adb.calls.clear()
+        view.confirmResult = false
+        val delete = SettingsFields(
+            action = SettingsAction.DELETE,
+            namespace = SettingsNamespace.SECURE,
+            key = "mock_location"
+        )
+        view.onSettingsRun?.invoke(delete)
+        assertEquals(2, view.confirmations.size)
+        assertTrue(adb.calls.isEmpty())
+        assertFalse(settings.getSettingsHistory().contains("settings delete secure mock_location"))
+
+        view.onSettingsCopy?.invoke(get)
+        assertEquals("settings get global animator_duration_scale", view.copiedText)
+        view.onSettingsHistory?.invoke()
+        view.lastSettingsPick?.invoke("settings get global animator_duration_scale")
+        assertEquals(get, view.appliedSettingsFields)
+        presenter.detach()
+    }
+
+    @Test
+    fun remotePresenterLoadsSettingsEntriesFromDevice() {
+        val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
+        val adb = FakeAdb()
+        val settings = AdbToolsSettings()
+        val view = FakeCommandsView()
+        val presenter = CommandsPresenter(
+            view, devices, adb, settings, testScope(), Dispatchers.Unconfined, FakeTerminalLauncher()
+        )
+
+        presenter.attach()
+        adb.shellOutput = "beta=2\r\nalpha=1\njson={\"a\":\"b=c\"}\n\n"
+        view.onSettingsLoadEntries?.invoke(SettingsNamespace.GLOBAL, "")
+        assertEquals(listOf("shell:serial-1:settings list global"), adb.calls)
+        assertEquals("global", view.lastSettingsEntriesNamespace)
+        assertEquals(
+            listOf(
+                com.gitalive.domain.SettingsEntry("alpha", "1"),
+                com.gitalive.domain.SettingsEntry("beta", "2"),
+                com.gitalive.domain.SettingsEntry("json", "{\"a\":\"b=c\"}")
+            ),
+            view.lastSettingsEntries
+        )
+        assertFalse(view.lastSettingsEntriesBusy)
+
+        adb.calls.clear()
+        adb.shellOutput = "mock_location=0\n"
+        view.onSettingsLoadEntries?.invoke(SettingsNamespace.SECURE, "10")
+        assertEquals(listOf("shell:serial-1:settings --user 10 list secure"), adb.calls)
+        assertEquals("secure", view.lastSettingsEntriesNamespace)
+        assertEquals(listOf(com.gitalive.domain.SettingsEntry("mock_location", "0")), view.lastSettingsEntries)
+
+        adb.calls.clear()
+        adb.shellOutput = "ERROR: Permission denied"
+        view.onSettingsLoadEntries?.invoke(SettingsNamespace.SYSTEM, "")
+        assertTrue(view.lastResult?.summary.orEmpty().contains("Permission denied"))
+        assertFalse(view.lastSettingsEntriesBusy)
+        presenter.detach()
+    }
+
+    @Test
     fun remotePresenterExecutesWmCommand() {
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb()
@@ -1039,10 +1139,18 @@ class PresenterTest {
         var lastContentPick: ((String) -> Unit)? = null
         var appliedInputFields = InputFields()
         var appliedWmFields = WmFields()
+        var appliedSettingsFields = SettingsFields()
+        var lastSettingsEntriesNamespace = ""
+        var lastSettingsEntries: List<com.gitalive.domain.SettingsEntry> = emptyList()
+        var lastSettingsEntriesBusy = false
         var lastInputHistory: List<String> = emptyList()
         var lastWmHistory: List<String> = emptyList()
+        var lastSettingsHistory: List<String> = emptyList()
         var lastInputPick: ((String) -> Unit)? = null
         var lastWmPick: ((String) -> Unit)? = null
+        var lastSettingsPick: ((String) -> Unit)? = null
+        var confirmResult = true
+        val confirmations = mutableListOf<Pair<String, String>>()
         var lastPermissionPick: ((String) -> Unit)? = null
 
         override fun setIntentFields(fields: IntentFields) = Unit
@@ -1098,6 +1206,29 @@ class PresenterTest {
         override fun showWmHistory(history: List<String>, onPick: (String) -> Unit) {
             lastWmHistory = history
             lastWmPick = onPick
+        }
+
+        override fun setSettingsFields(fields: SettingsFields) {
+            appliedSettingsFields = fields
+        }
+
+        override fun showSettingsHistory(history: List<String>, onPick: (String) -> Unit) {
+            lastSettingsHistory = history
+            lastSettingsPick = onPick
+        }
+
+        override fun setSettingsEntriesBusy(busy: Boolean) {
+            lastSettingsEntriesBusy = busy
+        }
+
+        override fun showSettingsEntries(namespace: String, entries: List<com.gitalive.domain.SettingsEntry>) {
+            lastSettingsEntriesNamespace = namespace
+            lastSettingsEntries = entries
+        }
+
+        override fun confirm(title: String, message: String): Boolean {
+            confirmations += title to message
+            return confirmResult
         }
 
         override fun showResultDialog(title: String, summary: String, output: String, isError: Boolean) {
