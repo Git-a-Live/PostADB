@@ -13,7 +13,7 @@
 - 外部 ADB 冲突提示：5037 端口被非 adb 进程监听、adb 服务端版本不匹配、守护进程启动失败或存在长驻外部 `adb` 客户端时，设备栏上方显示面板内提示横幅并提供“复制 PID / 复制命令”操作；之后 adb 调用成功时横幅在短暂延迟后自动消失。插件只做提示，不会结束进程或重启 adb 服务端。
 - Settings 读写标签页：对 `system`、`secure`、`global` 命名空间提供结构化 `settings get`/`put`/`delete`/`list` 命令，支持可选的用户字段（留空指向 system 用户 0，支持数字 ID、`current` 与 `cur`），写入与删除前确认，带可配置上限的持久化历史，以及通过 `settings list <namespace>` 读取键值、可筛选并将选中项回填表单的**设备键值**弹窗。
 - 设备控制新增：日间/夜间/跟随系统的昼夜模式选择（自定义定时与未知状态以当前状态文字显示）、不保留活动与关闭动画开发者开关、网络连接诊断（`dumpsys connectivity`）与网络流量统计（`dumpsys netstats detail`）调试操作，以及 Logcat 与 Profiler 跳转链接；不锁定屏幕开关更名为充电时不休眠。
-- 发布流程：新增 `updateChangelog` 与 `updatePluginXmlChangeNotes` Gradle 任务及 Prepare Release 工作流（提升 `[Unreleased]` 条目、更新 `plugin.xml` change-notes、校验构建、提交到 `develop` 并合并到 `master`）；Release 工作流从标签解析版本并在构建前校验已准备好的发布元数据。
+- 发布流程：新增 `updateChangelog`、`updatePluginXmlChangeNotes` 与 `updatePluginXmlDescription` Gradle 任务及 Prepare Release 工作流（提升 `[Unreleased]` 条目、从 README.md 更新 `plugin.xml` change-notes 与 description、校验构建、提交到 `develop` 并合并到 `master`）；Release 工作流从标签解析版本并在构建前校验已准备好的发布元数据。
 
 ### 变更
 

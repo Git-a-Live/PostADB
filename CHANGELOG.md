@@ -26,8 +26,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   developer switches, Connectivity Diagnostics (`dumpsys connectivity`) and Network Stats
   (`dumpsys netstats detail`) debug actions, and Logcat and Profiler jump links. The Stay Awake
   switch is labelled Stay Awake While Charging.
-- Release tooling: `updateChangelog` and `updatePluginXmlChangeNotes` Gradle tasks and a Prepare
-  Release workflow that promotes `[Unreleased]` entries, updates `plugin.xml` change notes,
+- Release tooling: `updateChangelog`, `updatePluginXmlChangeNotes` and
+  `updatePluginXmlDescription` Gradle tasks and a Prepare Release workflow that promotes
+  `[Unreleased]` entries, updates `plugin.xml` change notes and the description from README.md,
   verifies the build, commits to `develop` and merges to `master`; the Release workflow derives
   the version from the tag and verifies prepared release metadata before building.
 

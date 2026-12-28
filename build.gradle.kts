@@ -33,81 +33,112 @@ val isCi: Boolean =
     providers.environmentVariable("CI").orNull.equals("true", ignoreCase = true) ||
         providers.environmentVariable("GITHUB_ACTIONS").orNull.equals("true", ignoreCase = true)
 
-// Render the matching CHANGELOG.md section as the plugin <change-notes> HTML.
-fun renderChangeNotes(changelogFile: java.io.File, versionTag: String): String {
-    if (!changelogFile.isFile) return ""
-    val text = changelogFile.readText(Charsets.UTF_8)
-    val heading = Regex("""^## \[${Regex.escape(versionTag)}][^\n]*$""", RegexOption.MULTILINE)
-    val match = heading.find(text) ?: return ""
-    val start = match.range.first + match.value.length
-    val nextHeading = Regex("""^## \[|^\[[^\]]+]: """, RegexOption.MULTILINE).find(text, start)
-    val section = text.substring(start, nextHeading?.range?.first ?: text.length).trim()
-    if (section.isEmpty()) return ""
-    fun escapeHtml(raw: String): String = raw
-        .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
-    fun inlineMarkdown(raw: String): String = escapeHtml(raw)
-        .replace(Regex("\\*\\*(.+?)\\*\\*"), "<b>$1</b>")
-        .replace(Regex("`([^`]+)`"), "<code>$1</code>")
-    return buildString {
-        var inList = false
-        var openItem = false
-        var pending = ""
-        fun flushPending() {
-            if (pending.isNotBlank()) {
-                append("<p>").append(inlineMarkdown(pending.trim())).append("</p>")
-                pending = ""
-            }
-        }
-        fun closeItem() {
-            if (openItem) {
-                append("</li>")
-                openItem = false
-            }
-        }
-        fun closeList() {
-            closeItem()
-            if (inList) {
-                append("</ul>")
-                inList = false
-            }
-        }
-        fun item(content: String) {
-            if (!inList) {
-                append("<ul>")
-                inList = true
-            }
-            closeItem()
-            append("<li>").append(inlineMarkdown(content))
-            openItem = true
-        }
-        for (line in section.lines()) {
-            val trimmed = line.trim()
-            when {
-                trimmed.startsWith("### ") -> {
-                    closeList(); flushPending()
-                    append("<h3>").append(escapeHtml(trimmed.removePrefix("### ").trim())).append("</h3>")
+// Render Markdown fragments and plugin documentation blocks into plugin.xml HTML.
+object PluginDocs {
+    fun renderMarkdownHtml(section: String): String {
+        fun escapeHtml(raw: String): String = raw
+            .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+        fun inlineMarkdown(raw: String): String = escapeHtml(raw)
+            .replace(Regex("\\*\\*(.+?)\\*\\*"), "<b>$1</b>")
+            .replace(Regex("`([^`]+)`"), "<code>$1</code>")
+        return buildString {
+            var inList = false
+            var openItem = false
+            var pending = ""
+            fun flushPending() {
+                if (pending.isNotBlank()) {
+                    append("<p>").append(inlineMarkdown(pending.trim())).append("</p>")
+                    pending = ""
                 }
-                trimmed.startsWith("- ") -> {
-                    flushPending()
-                    item(trimmed.removePrefix("- ").trim())
-                }
-                openItem && trimmed.isNotEmpty() && (line.firstOrNull()?.isWhitespace() == true) -> {
-                    // Continuation line of the previous list item: append to it while still open.
-                    append(' ').append(inlineMarkdown(trimmed))
-                }
-                trimmed.isEmpty() -> {
-                    flushPending(); closeList()
-                }
-                else -> pending += " $trimmed"
             }
+            fun closeItem() {
+                if (openItem) {
+                    append("</li>")
+                    openItem = false
+                }
+            }
+            fun closeList() {
+                closeItem()
+                if (inList) {
+                    append("</ul>")
+                    inList = false
+                }
+            }
+            fun item(content: String) {
+                if (!inList) {
+                    append("<ul>")
+                    inList = true
+                }
+                closeItem()
+                append("<li>").append(inlineMarkdown(content))
+                openItem = true
+            }
+            for (line in section.lines()) {
+                val trimmed = line.trim()
+                when {
+                    trimmed.startsWith("### ") -> {
+                        closeList(); flushPending()
+                        append("<h3>").append(escapeHtml(trimmed.removePrefix("### ").trim())).append("</h3>")
+                    }
+                    trimmed.startsWith("- ") -> {
+                        flushPending()
+                        item(trimmed.removePrefix("- ").trim())
+                    }
+                    openItem && trimmed.isNotEmpty() && (line.firstOrNull()?.isWhitespace() == true) -> {
+                        // Continuation line of the previous list item: append to it while still open.
+                        append(' ').append(inlineMarkdown(trimmed))
+                    }
+                    trimmed.isEmpty() -> {
+                        flushPending(); closeList()
+                    }
+                    else -> pending += " $trimmed"
+                }
+            }
+            closeList(); flushPending()
         }
-        closeList(); flushPending()
+    }
+
+    // Render the marked plugin-description block in README.md as the plugin <description> HTML.
+    fun renderPluginDescription(readmeFile: java.io.File): String {
+        if (!readmeFile.isFile) return ""
+        val text = readmeFile.readText(Charsets.UTF_8)
+        val startMarker = "<!-- plugin-description:start -->"
+        val endMarker = "<!-- plugin-description:end -->"
+        val start = text.indexOf(startMarker)
+        if (start < 0) return ""
+        val bodyStart = start + startMarker.length
+        val end = text.indexOf(endMarker, bodyStart)
+        if (end < 0) return ""
+        val block = text.substring(bodyStart, end).trim()
+        if (block.isEmpty()) return ""
+        return renderMarkdownHtml(block)
+    }
+
+    // Render the matching CHANGELOG.md section as the plugin <change-notes> HTML.
+    fun renderChangeNotes(changelogFile: java.io.File, versionTag: String): String {
+        if (!changelogFile.isFile) return ""
+        val text = changelogFile.readText(Charsets.UTF_8)
+        val heading = Regex("""^## \[${Regex.escape(versionTag)}][^\n]*$""", RegexOption.MULTILINE)
+        val match = heading.find(text) ?: return ""
+        val start = match.range.first + match.value.length
+        val nextHeading = Regex("""^## \[|^\[[^\]]+]: """, RegexOption.MULTILINE).find(text, start)
+        val section = text.substring(start, nextHeading?.range?.first ?: text.length).trim()
+        if (section.isEmpty()) return ""
+        return renderMarkdownHtml(section)
     }
 }
 
 // Pull the matching CHANGELOG section so the packaged <change-notes> stay in sync with the release.
+val changeNotesChangelogFile = rootProject.file("CHANGELOG.md")
+val changeNotesVersion = version.toString().substringBefore('+')
 val changeNotesProvider: Provider<String> = providers.provider {
-    renderChangeNotes(rootProject.file("CHANGELOG.md"), version.toString().substringBefore('+'))
+    PluginDocs.renderChangeNotes(changeNotesChangelogFile, changeNotesVersion)
+}
+
+// Render the README plugin-description block so the packaged <description> stays in sync.
+val descriptionReadmeFile = rootProject.file("README.md")
+val descriptionProvider: Provider<String> = providers.provider {
+    PluginDocs.renderPluginDescription(descriptionReadmeFile)
 }
 
 changelog {
@@ -188,7 +219,7 @@ val updatePluginXmlChangeNotes = tasks.register("updatePluginXmlChangeNotes") {
         if (!pluginXmlFile.isFile) {
             throw GradleException("Plugin descriptor does not exist: ${pluginXmlFile.path}")
         }
-        val html = renderChangeNotes(changelogFile, releaseVersion)
+        val html = PluginDocs.renderChangeNotes(changelogFile, releaseVersion)
         if (html.isEmpty()) {
             throw GradleException("CHANGELOG.md has no [$releaseVersion] section with entries")
         }
@@ -209,6 +240,41 @@ val updatePluginXmlChangeNotes = tasks.register("updatePluginXmlChangeNotes") {
             logger.lifecycle("plugin.xml: updated <change-notes> from CHANGELOG.md [$releaseVersion]")
         } else {
             logger.lifecycle("plugin.xml: <change-notes> already up to date for [$releaseVersion]")
+        }
+    }
+}
+
+// Write the README plugin-description block into the source plugin.xml <description> so the
+// source tree and the packaged plugin.xml share one description.
+val updatePluginXmlDescription = tasks.register("updatePluginXmlDescription") {
+    group = "publishing"
+    description = "Writes the README plugin-description block into plugin.xml as <description>"
+
+    val readmeFile = layout.projectDirectory.file("README.md").asFile
+    val pluginXmlFile = layout.projectDirectory.file("src/main/resources/META-INF/plugin.xml").asFile
+
+    doLast {
+        if (!readmeFile.isFile) {
+            throw GradleException("README.md does not exist: ${readmeFile.path}")
+        }
+        if (!pluginXmlFile.isFile) {
+            throw GradleException("Plugin descriptor does not exist: ${pluginXmlFile.path}")
+        }
+        val html = PluginDocs.renderPluginDescription(readmeFile)
+        if (html.isEmpty()) {
+            throw GradleException("README.md has no plugin-description block with content")
+        }
+        val original = pluginXmlFile.readText(Charsets.UTF_8)
+        val eol = if (original.contains("\r\n")) "\r\n" else "\n"
+        val block = "<description><![CDATA[$eol$html$eol    ]]></description>"
+        val existing = Regex("""(?s)<description>.*?</description>""").find(original)
+            ?: throw GradleException("plugin.xml has no <description> block")
+        val updated = original.substring(0, existing.range.first) + block + original.substring(existing.range.last + 1)
+        if (updated != original) {
+            pluginXmlFile.writeText(updated, Charsets.UTF_8)
+            logger.lifecycle("plugin.xml: updated <description> from README.md")
+        } else {
+            logger.lifecycle("plugin.xml: <description> already up to date with README.md")
         }
     }
 }
@@ -355,6 +421,7 @@ dependencies {
 // Sync <change-notes> in the patched plugin.xml with the changelog section for the built version.
 tasks.named<org.jetbrains.intellij.platform.gradle.tasks.PatchPluginXmlTask>("patchPluginXml") {
     changeNotes.set(changeNotesProvider.filter { it.isNotEmpty() })
+    pluginDescription.set(descriptionProvider.filter { it.isNotEmpty() })
 }
 
 intellijPlatform {
