@@ -14,22 +14,23 @@ PostADB 为 Android Studio 提供可视化的 ADB 控制面板。无需离开 ID
   - **Deeplink**：结构化 Deeplink 构建器（Action、Scheme、Host、Path、Query、显示器 ID），支持启动、复制与历史记录。
   - **输入（Input）**：结构化输入手势构建器（点按、滑动、拖放、滚动、MotionEvent、按键事件、组合键、文本），可配置输入源、坐标、时长、按键、文本、附加选项与显示器 ID；按键事件支持基于已安装 Android SDK 的 `KEYCODE_*` 补全、`--longpress`/`--doubletap`/`--async` 选项、延迟与按住时长字段（附冲突提示）；以及文本输入。提供运行、复制与历史记录操作。
   - **Wm 指令**：屏幕尺寸、屏幕密度、缩放模式与关闭锁屏等命令，支持设置/重置、针对尺寸/密度/缩放的显示器 ID 目标与历史记录。
+  - **Settings 读写**：对 `system`、`secure`、`global` 命名空间执行 `settings get`、`put`、`delete` 与 `list` 命令，用户字段可选（留空指向 system 用户 0，支持数字 ID、`current` 与 `cur`），写入与删除需确认。**设备键值**按钮通过 `settings list <namespace>` 读取所选命名空间的全部键值，在可筛选的键值表格中展示并将选中项填入表单。提供执行、复制与历史记录操作。
   - **Content Provider**：`content` 的 query、insert、update、delete、call 命令，可填写 URI、用户、投影、查询条件、排序、方法、参数与带类型的绑定值。
   - **安装（Install）**：通过文件选择器或拖放安装 `.apk`、`.apkm` 与 `.apks` 文件。单个 APK 使用 `adb install`；`.apkm`/`.apks` 归档先解压到临时目录，再通过 `adb install-multiple` 安装并自动清理。提供安装选项（`-r`、`-d`、`-g`、`-t`、`--instant`、`--force-sdk`、`--streaming`）、目标用户与 ABI 字段。可识别 bundletool APK 集（含 `toc.pb`）并提示使用 `bundletool install-apks --apks=<app>.apks` 安装；可识别 `.aab` 文件并明确提示无法直接安装，需先通过 `bundletool build-apks --bundle=<app>.aab --output=<app>.apks` 生成 APK 集，再使用 `bundletool install-apks --apks=<app>.apks` 安装。
   - **操作（Operations）**：加载第三方包列表（`pm list packages -3`）并以可过滤弹窗展示，可针对选中包与目标用户执行启动、强行停止、清除数据、卸载、停用或启用。
   - **文件传输（File Transfer）**：通过文件选择器或拖放将本地文件推送到设备路径，提供常用路径与设备目录树选择器；并提供打开 Device Explorer 的入口，便于从设备拉取文件。
 - **设备控制（Device Control）标签页**：
-  - **设备开关**：Wi-Fi、移动数据、飞行模式、蓝牙、私网 DNS（含带校验的主机名输入行）、显示点按操作反馈、指针位置、强制 RTL 布局与不锁定屏幕。开关状态从设备读取，切换前需确认，切换后重新读取设备状态。
-  - **设备操作**：方向键区（上/左/确定/右/下）、带确认对话框的重启与关机，以及打开 Running Devices 工具窗口的底部链接。
-  - **设备调试**：获取临时 Root（`adb root`，结果对话框）、设置文件系统可写（`adb remount`）、设备系统信息对话框（支持逐项复制）、生成 Bug 报告（保存到项目的 `bugreports/` 目录）、前台应用的 ART 编译状态、电池状态（`dumpsys battery` 原始输出）与 Activity 快照（顶层 Activity、当前焦点、焦点应用与顶层包名）。
+  - **设备开关**：Wi-Fi、移动数据、飞行模式、蓝牙、私网 DNS（含带校验的主机名输入行）、显示点按操作反馈、指针位置、强制 RTL 布局、充电时不休眠、不保留活动与关闭动画，另有日间/夜间/跟随系统三选一的昼夜模式选择（自定义定时与未知状态以当前状态文字显示）。状态从设备读取，切换前需确认，切换后重新读取设备状态。
+  - **设备操作**：方向键区（上/左/确定/右/下）、带确认对话框的重启与关机，以及打开 Running Devices 与 Logcat 工具窗口的底部链接。
+  - **设备调试**：获取临时 Root（`adb root`，结果对话框）、设置文件系统可写（`adb remount`）、设备系统信息对话框（支持逐项复制）、生成 Bug 报告（保存到项目的 `bugreports/` 目录）、前台应用的 ART 编译状态、电池状态（`dumpsys battery` 原始输出）、Activity 快照（顶层 Activity、当前焦点、焦点应用与顶层包名）、网络连接诊断（`dumpsys connectivity` 原始输出）与网络流量统计（`dumpsys netstats detail` 原始输出），以及打开 Profiler 工具窗口的底部链接。
 - **自定义指令（Custom Commands）标签页**：多行指令输入框，支持 `adb ...` 命令与 ADB Shell 命令，附带可选备注与输入提示。执行会在新的 IDE 终端标签页中运行；保存后持久化到指令列表（上限 100 条，拒绝重复指令），支持逐条执行/删除以及带确认对话框的批量删除。
 - **国际化**：
   - 内置英文、简体中文、法语与俄语界面资源。
   - 启动时自动检测系统语言（`zh*`、`fr*`、`ru*` 对应匹配的内置语言，其余语言一律回退英文），也可在设置中手动切换。
   - 支持导入外部语言包：UTF-8 编码的 `.properties` 文件保存在 IDE 配置目录下的 `postADB/languages/<id>.properties`，作为叠加层覆盖内置资源（未翻译的键自动回退英文），无需重新打包插件即可出现在语言选择器中。设置页还可导出当前系统语言（或英文）的模板文件作为翻译起点。
-- **输入体验**：输入框占位提示；手动编辑字段的持久化下拉历史（APK 路径、Intent 字段与 extras、包名、Deeplink 字段、连接 IP）；各构建器的命令历史；按钮文案因宽度被截断时，悬停显示完整文案；标签页或设置页初始化失败时提供降级界面。
+- **输入体验**：输入框占位提示；手动编辑字段的持久化下拉历史（APK 路径、Intent 字段与 extras、包名、Deeplink 字段、连接 IP、Settings 键/值）；各构建器的命令历史；按钮文案因宽度被截断时，悬停显示完整文案；标签页或设置页初始化失败时提供降级界面。
 - **设置**（**Settings/Preferences | Other Settings | PostADB**）：
-  - Intent、Deeplink、Monkey、Content、Permission、Input 与 Wm 各模块历史最大条数（1–30，默认 10）；
+  - Intent、Deeplink、Monkey、Content、Permission、Input、Wm 与 Settings 各模块历史最大条数（1–30，默认 10）；
   - Monkey 默认调试开关（忽略崩溃 / 忽略超时）；
   - 界面语言选择（自动 / English / 简体中文 / Français / Русский / 已导入语言）；
   - 导入语言资源与导出模板操作；
@@ -54,8 +55,8 @@ PostADB 为 Android Studio 提供可视化的 ADB 控制面板。无需离开 ID
 1. 在 Android Studio 右侧打开 **PostADB** 工具窗口。
 2. 在顶部选择设备，或点击 **Connect by IP** 输入形如 `192.168.1.100:5555` 的地址。
 3. 选择标签页：
-   - **结构化指令**：使用 Intent、权限、Monkey、Deeplink、输入、Wm 指令、Content Provider、安装、操作与文件传输二级标签页。使用**历史**可回填之前的命令，使用**复制**可将其放入剪贴板。
-   - **设备控制**：切换设备开关、使用方向键、重启或关机，以及运行调试工具；更多操作可通过底部的 **Running Devices** 链接进入。
+   - **结构化指令**：使用 Intent、权限、Monkey、Deeplink、输入、Wm 指令、Settings 读写、Content Provider、安装、操作与文件传输二级标签页。使用**历史**可回填之前的命令，使用**复制**可将其放入剪贴板。
+   - **设备控制**：切换设备开关、选择昼夜模式、使用方向键、重启或关机、运行调试与网络诊断工具，并可通过底部链接打开 Running Devices、Logcat 或 Profiler。
    - **自定义指令**：在 IDE 终端中执行临时命令，保存常用命令以便复用或批量清理。
 4. 手动输入的值保存在各字段的下拉历史中，并按各自上限截断。
 
@@ -79,14 +80,23 @@ PostADB 为 Android Studio 提供可视化的 ADB 控制面板。无需离开 ID
 4. JetBrains Toolbox 的 `state.json`；
 5. 平台默认安装目录。
 
-插件签名是可选的，通过 `local.properties`（已被 Git 忽略）配置：
+插件签名仅用于 CI 限定的签名与验签任务；本地开发与 `buildPlugin` 不需要任何签名配置，产物为未签名 ZIP。
 
-```properties
-signing.privateKeyFile=<private.pem 的绝对路径>
-signing.certificateChainFile=<chain.crt 的绝对路径>
-```
+CI 上由 **Release** 工作流从仓库 secrets `PRIVATE_KEY` 与 `CERTIFICATE_CHAIN` 注入私钥和证书链（PEM 内容通过环境变量传给 Gradle）；`local.properties` 已被 Git 忽略，CI 不会读取。
 
-两者均配置后，`signPlugin` 会为构建产物签名，`verifyPluginSignature` 可验证签名；这两个任务仅限 CI 环境执行。
+如果确实需要在本地执行 `signPlugin` 或 `verifyPluginSignature`，必须先解除 CI 限制：使用 `CI=true`（或 `GITHUB_ACTIONS=true`）运行——这会同时切换到 CI 构建路径（官方仓库，并使用按需联网下载的 Gradle 托管 Android Studio `2026.2.3.7`，而非本地已安装的 IDE）——或者自行修改 `build.gradle.kts` 移除 `ciOnlyTaskNames` 限制。然后按以下优先级（从高到低）提供密钥路径：
+
+1. `local.properties`（已被 Git 忽略）：
+
+   ```properties
+   signing.privateKeyFile=<private.pem 的绝对路径>
+   signing.certificateChainFile=<chain.crt 的绝对路径>
+   ```
+
+2. Gradle 属性 `-Psigning.privateKeyFile=<path>` 与 `-Psigning.certificateChainFile=<path>`；
+3. 环境变量 `SIGNING_PRIVATE_KEY_FILE` 与 `SIGNING_CERTIFICATE_CHAIN_FILE`。
+
+两项均解析到后，`signPlugin` 会为构建产物生成带 `-signed.zip` 后缀的签名包，`verifyPluginSignature` 用于验证该签名。`build.gradle.kts` 已声明 `zipSigner("0.1.45")` 依赖，无需再配置 `signing.cliPath`。
 
 本地开发与打包（使用已安装的本地 Android Studio）：
 
@@ -108,6 +118,14 @@ signing.certificateChainFile=<chain.crt 的绝对路径>
 ```
 
 兼容性验证、签名与 Marketplace 发布（`verifyPlugin`、`signPlugin`、`verifyPluginSignature`、`publishPlugin`）仅限 CI 环境（`CI=true` 或 `GITHUB_ACTIONS=true`），由 CI 工作流（如 `.github/workflows`）执行；如果确实需要在本地执行，请自行配置好所需环境并修改 `build.gradle.kts`。`.run/` 中同样提供了预置运行配置。
+
+打标签发布前需先从 `[Unreleased]` 变更日志生成发布元数据：
+
+```bash
+./gradlew updateChangelog updatePluginXmlChangeNotes -PpluginVersion=<version>
+```
+
+`updateChangelog` 将 `CHANGELOG.md` 与 `CHANGELOG.zh-CN.md` 中的 `[Unreleased]` 提升为 `## [<version>] - <date>` 并在顶部补入新的空 `[Unreleased]` 段落；`updatePluginXmlChangeNotes` 将对应的英文变更日志写入 `src/main/resources/META-INF/plugin.xml` 的 `<change-notes>`。**Prepare Release** 工作流会执行这两个任务，并运行编译、测试、`verifyPlugin` 与 `buildPlugin` 验证，随后把元数据提交到 `develop` 并自动合并 `develop` → `master` 的 PR。**Release** 工作流由 `v*` 标签或手动输入的版本触发，解析发布版本号并校验两份变更日志都包含该版本段落且 `plugin.xml` 含 `<change-notes>`，之后构建、签名、发布 GitHub Release 并上传至 JetBrains Marketplace。
 
 ## 项目结构
 
@@ -149,7 +167,7 @@ signing.certificateChainFile=<chain.crt 的绝对路径>
 ├── gradle/libs.versions.toml     版本目录
 ├── gradle.properties             Gradle 属性
 ├── settings.gradle.kts           仓库、插件管理与模块包含配置
-└── .github/workflows/            CI 工作流：build（校验、测试、打包）与 release（签名、发布）
+└── .github/workflows/            CI 工作流：build（校验、测试、打包）、prepare-release（提升变更日志与 plugin.xml change-notes 并合并到 master）与 release（签名、发布）
 ```
 
 模块依赖为单向分层：`:core` ← `:domain` ← `:adb` ← `:ui` ← 根插件模块（根模块通过 `pluginComposedModule` 把子模块类合并进主插件 JAR）。
@@ -160,7 +178,8 @@ signing.certificateChainFile=<chain.crt 的绝对路径>
 - 界面采用被动 MVP 结构：面板实现视图接口，Presenter 协调服务并通过协程更新状态，领域层存放纯命令编码、解码、分词、解析与转义逻辑。
 - ADB 属于临界资源，由应用级共享的 `AdbCriticalSection` 统一协调：所有 adb 调用（用户操作、设备轮询、开关刷新、目录列表与 IP 连接）通过同一个 `withAdb` 互斥锁串行执行，多个 IDE 项目窗口共享该锁，嵌套 `withAdb` 调用通过协程锁令牌重入而不会死锁。同一时间只允许一个用户触发的操作占用用户操作槽：任何标签页中再次点击按钮或按键会立即以忙碌弹窗拒绝，不再排队；后台 adb 任务不会拒绝用户操作（生成 Bug 报告期间显示进行中状态）。停止 Monkey 会先取消正在运行的 Monkey 命令再执行 `killall monkey`；取消待处理任务（例如关闭工具窗口）会终止其正在运行的 adb 进程并抑制过期输出。
 - 插件之外的资源占用由应用级 `AdbResourceConflictMonitor` 统一检测（在 IDE 内所有已打开项目间共享）：adb 调用失败或超时后，经防抖探测 5037 端口的监听进程（Windows 下使用 `netstat`/`tasklist`）以及长驻的外部 adb 客户端（Windows 下使用 PowerShell CIM，其他系统使用 `ps`）。5037 端口被非 adb 进程监听、服务端版本不匹配、守护进程启动失败或存在长驻外部 adb 客户端时，设备栏上方会显示提示横幅；端口被占用与外部客户端两种情况另提供“复制 PID / 复制命令”操作（已知 PID 时）。插件只做提示，不主动结束进程或重启 adb 服务端。之后若 adb 调用成功，横幅会在短暂延迟后自动消失。
-- 设备开关切换与设备变更刷新共享同一互斥锁，避免快速切换交错执行应用/刷新流程；开关、重启与关机确认框显示目标设备名，确认后会重新校验选中设备，开关在确认后立即置忙，每次切换后都会重新读取完整设备状态。
+- 设备开关、昼夜模式切换与设备变更刷新共享同一互斥锁，避免快速切换交错执行应用/刷新流程；开关、昼夜模式、重启与关机确认框显示目标设备名，确认后会重新校验选中设备，开关在确认后立即置忙，每次切换后都会重新读取完整设备状态（全部开关通过一条带分段标记的 adb shell 命令读取，组合读取失败时保留上一次快照）。
+- Settings 标签页在调用 adb 前校验用户字段（数字 ID、`current` 或 `cur`），对含 shell 特殊字符的值加引号转义，写入与删除前确认，并将 `settings list` 的键值结果展示在可筛选表格中，选中后可回填表单。
 - Presenter 状态与界面更新运行在 IDE 事件分发线程（EDT）上；后台任务完成后回到该线程再更新视图或持久化设置。
 - 外部 ADB 进程在协程中运行，具备输出并发排空、1,048,576 字符输出上限与强制超时，失败信息展示在界面中而不会阻塞 IDE。adb 可执行文件路径按项目解析一次（local.properties、ANDROID_HOME / ANDROID_SDK_ROOT、PATH）后缓存，由 ADB 服务、设备管理与自定义指令终端共用。
 - 自定义指令通过 IDE 终端执行；配置备份生成带版本标记的 zip 包（含设置、历史与导入语言包），恢复前会校验格式。

@@ -15,6 +15,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   above the device bar with Copy PID / Copy Command actions; the banner clears after a short delay
   once a later adb call succeeds. The plugin only reports and never kills processes or restarts
   the adb server.
+- Settings read/write tab: structured `settings get`/`put`/`delete`/`list` commands for the
+  `system`, `secure` and `global` namespaces with an optional user field (blank targets system user
+  0; numeric IDs, `current` and `cur` are accepted), confirmation before `put`/`delete`, persisted
+  history with a configurable limit, and a **Device keys** dialog that reads
+  `settings list <namespace>` into a filterable key/value table and fills the selected entry into
+  the form.
+- Device Control additions: a Day/Night/Auto day/night mode selector (custom schedules and unknown
+  states are shown as a current-state label), Don't Keep Activities and Disable Animations
+  developer switches, Connectivity Diagnostics (`dumpsys connectivity`) and Network Stats
+  (`dumpsys netstats detail`) debug actions, and Logcat and Profiler jump links. The Stay Awake
+  switch is labelled Stay Awake While Charging.
+- Release tooling: `updateChangelog` and `updatePluginXmlChangeNotes` Gradle tasks and a Prepare
+  Release workflow that promotes `[Unreleased]` entries, updates `plugin.xml` change notes,
+  verifies the build, commits to `develop` and merges to `master`; the Release workflow derives
+  the version from the tag and verifies prepared release metadata before building.
 
 ### Changed
 
@@ -33,6 +48,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Removed invalid command options: the `--grant-all-runtime-permissions` install toggle (`-g`
   already grants all runtime permissions), the `wm overscan` Wm type (removed from Android 11) and
   the `wm immersive` Wm type (not an AOSP `wm` subcommand).
+- Settings values are quoted with a safe-token allowlist that also escapes backticks, empty `put`
+  values are accepted, invalid user IDs are rejected before any adb call, and `settings` error
+  output is classified separately so list keys such as `failure_*` are not treated as errors.
+- Day/night mode distinguishes custom schedules and unknown states from Auto and allows selecting
+  Auto from a custom schedule.
+- Device switches and day/night mode are read in one marked adb shell command; when the combined
+  read fails the previous snapshot is kept.
 
 ## [2.2026.1227] - 2026-12-27
 
