@@ -40,10 +40,10 @@ jobs:
             caches/transforms-*
             caches/build-cache-1
 
-      - name: Promote changelog and plugin.xml change-notes
+      - name: Promote changelog and plugin.xml metadata
         env:
           RELEASE_VERSION: ${{ github.event.inputs.version }}
-        run: ./gradlew updateChangelog updatePluginXmlChangeNotes -PpluginVersion="$RELEASE_VERSION" --console=plain --no-configuration-cache
+        run: ./gradlew updateChangelog updatePluginXmlChangeNotes updatePluginXmlDescription -PpluginVersion="$RELEASE_VERSION" --console=plain --no-configuration-cache
 
       - name: Verify release metadata
         env:
@@ -84,7 +84,7 @@ jobs:
           if [ -z "$PR_NUMBER" ]; then
             gh pr create --base master --head develop \
               --title "docs(changelog): release ${RELEASE_VERSION}" \
-              --body "Automated release metadata for ${RELEASE_VERSION}: promotes the [Unreleased] changelog entries and updates plugin.xml change-notes."
+              --body "Automated release metadata for ${RELEASE_VERSION}: promotes the [Unreleased] changelog entries and updates the plugin.xml change-notes and description."
             PR_NUMBER=$(gh pr list --base master --head develop --state open --limit 1 --json number --jq '.[0].number // empty')
           fi
           if [ -z "$PR_NUMBER" ]; then

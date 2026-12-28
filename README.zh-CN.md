@@ -119,13 +119,13 @@ CI 上由 **Release** 工作流从仓库 secrets `PRIVATE_KEY` 与 `CERTIFICATE_
 
 兼容性验证、签名与 Marketplace 发布（`verifyPlugin`、`signPlugin`、`verifyPluginSignature`、`publishPlugin`）仅限 CI 环境（`CI=true` 或 `GITHUB_ACTIONS=true`），由 CI 工作流（如 `.github/workflows`）执行；如果确实需要在本地执行，请自行配置好所需环境并修改 `build.gradle.kts`。`.run/` 中同样提供了预置运行配置。
 
-打标签发布前需先从 `[Unreleased]` 变更日志生成发布元数据：
+打标签发布前需先从 `[Unreleased]` 变更日志与 `README.md` 中带标记的 `plugin-description` 段落生成发布元数据：
 
 ```bash
-./gradlew updateChangelog updatePluginXmlChangeNotes -PpluginVersion=<version>
+./gradlew updateChangelog updatePluginXmlChangeNotes updatePluginXmlDescription -PpluginVersion=<version>
 ```
 
-`updateChangelog` 将 `CHANGELOG.md` 与 `CHANGELOG.zh-CN.md` 中的 `[Unreleased]` 提升为 `## [<version>] - <date>` 并在顶部补入新的空 `[Unreleased]` 段落；`updatePluginXmlChangeNotes` 将对应的英文变更日志写入 `src/main/resources/META-INF/plugin.xml` 的 `<change-notes>`。**Prepare Release** 工作流会执行这两个任务，并运行编译、测试、`verifyPlugin` 与 `buildPlugin` 验证，随后把元数据提交到 `develop` 并自动合并 `develop` → `master` 的 PR。**Release** 工作流由 `v*` 标签或手动输入的版本触发，解析发布版本号并校验两份变更日志都包含该版本段落且 `plugin.xml` 含 `<change-notes>`，之后构建、签名、发布 GitHub Release 并上传至 JetBrains Marketplace。
+`updateChangelog` 将 `CHANGELOG.md` 与 `CHANGELOG.zh-CN.md` 中的 `[Unreleased]` 提升为 `## [<version>] - <date>` 并在顶部补入新的空 `[Unreleased]` 段落；`updatePluginXmlChangeNotes` 将对应的英文变更日志写入 `src/main/resources/META-INF/plugin.xml` 的 `<change-notes>`；`updatePluginXmlDescription` 将 `README.md` 的 `plugin-description` 段落渲染为 `plugin.xml` 的 `<description>`。`patchPluginXml` 会把同一份描述与当前发布版本的变更日志应用到打包产物中的 `plugin.xml`。**Prepare Release** 工作流会执行这三个任务，并运行编译、测试、`verifyPlugin` 与 `buildPlugin` 验证，随后把元数据提交到 `develop` 并自动合并 `develop` → `master` 的 PR。**Release** 工作流由 `v*` 标签或手动输入的版本触发，解析发布版本号并校验两份变更日志都包含该版本段落且 `plugin.xml` 含 `<change-notes>`，之后构建、签名、发布 GitHub Release 并上传至 JetBrains Marketplace。
 
 ## 项目结构
 

@@ -7,6 +7,20 @@ devices and emulators, toggle device settings, run debug actions, build and laun
 ADB commands, manage installed applications and files, and keep reusable custom commands without
 leaving the IDE.
 
+<!-- plugin-description:start -->
+**PostADB** adds a visual ADB control panel to Android Studio so you can operate connected devices and emulators without typing adb commands in a terminal.
+
+- **Structured Commands**: Intent sender with typed extras; Permission grant/revoke with a filterable AOSP permission presets list; Monkey stress-test builder; deeplink builder; Input gesture, key event and text builders; Wm commands; Settings read/write (settings get/put/delete/list, confirmation before writes and deletes, and a filterable Device keys picker); Content Provider operations with typed bindings; APK/APKM/APKS installation with install options, target user and ABI, with bundletool guidance for .apks sets and .aab bundles; third-party package operations; and file push with a device directory tree picker.
+- **Device Control**: switches for Wi-Fi, Mobile Data, Airplane Mode, Bluetooth, Private DNS, Show Taps, Pointer Location, Force RTL, Stay Awake While Charging, Don't Keep Activities and Disable Animations, plus a day/night mode selector (state read from the device and changes confirmed); D-pad, Reboot and Shut Down with confirmations; debug tools for Temporary Root, Make Filesystem Writable, Device System Info, Bug Report, ART Compile State, Battery State, Activity Snapshot, Connectivity Diagnostics and Network Stats; and links to Running Devices, Logcat and Profiler.
+- **Custom Commands**: multi-line command input for adb and shell commands, optional remark, execution in the IDE terminal, and a persisted command list with per-item and batch deletion.
+- **History and convenience**: persistent dropdown history for manual inputs, per-builder command history with configurable limits for Intent, Deeplink, Monkey, Content, Permission, Input, Wm and Settings, input hints, clipped-label hover tooltips, and unified result dialogs with copyable output.
+- **Configuration and languages**: settings for history limits, default Monkey debug flags and configuration backup/restore; built-in English, Simplified Chinese, French and Russian UI with automatic language detection, manual switching and import/export of external language packs.
+
+ADB commands target the device selected in the tool window. Wireless devices can be attached with Connect by IP.
+
+**Requirements:** Android Studio with the Android plugin and the bundled Terminal plugin, and Android SDK platform tools (adb) available on the machine.
+<!-- plugin-description:end -->
+
 ## Features
 
 - **Device selection bar**: lists visible ADB devices, keeps the current selection in sync with
@@ -220,21 +234,25 @@ Compatibility verification, signing and Marketplace publishing (`verifyPlugin`, 
 need to run them locally, configure the required environment and adjust `build.gradle.kts`
 yourself. Predefined run configurations are also available in `.run/`.
 
-Release metadata is prepared from the `[Unreleased]` changelog section before tagging:
+Release metadata is prepared from the `[Unreleased]` changelog section and the marked
+`plugin-description` block in `README.md` before tagging:
 
 ```bash
-./gradlew updateChangelog updatePluginXmlChangeNotes -PpluginVersion=<version>
+./gradlew updateChangelog updatePluginXmlChangeNotes updatePluginXmlDescription -PpluginVersion=<version>
 ```
 
 `updateChangelog` promotes `[Unreleased]` in `CHANGELOG.md` and `CHANGELOG.zh-CN.md` to
 `## [<version>] - <date>` and prepends a new empty `[Unreleased]` section;
 `updatePluginXmlChangeNotes` writes the matching English changelog section into
-`src/main/resources/META-INF/plugin.xml` as `<change-notes>`. The **Prepare Release** workflow
-runs both tasks, verifies compilation, tests, `verifyPlugin` and `buildPlugin`, commits the
-metadata to `develop` and merges the `develop` → `master` pull request. The **Release** workflow
-is triggered by a `v*` tag or a manual version input, derives the release version, verifies that
-both changelogs contain the version section and that `plugin.xml` has `<change-notes>`, then
-builds, signs, publishes the GitHub release and uploads the plugin to JetBrains Marketplace.
+`src/main/resources/META-INF/plugin.xml` as `<change-notes>`; `updatePluginXmlDescription`
+renders the `plugin-description` block in `README.md` into plugin.xml as `<description>`.
+`patchPluginXml` applies the same description and the current release changelog section to the
+packaged `plugin.xml`. The **Prepare Release** workflow runs all three tasks, verifies
+compilation, tests, `verifyPlugin` and `buildPlugin`, commits the metadata to `develop` and
+merges the `develop` → `master` pull request. The **Release** workflow is triggered by a `v*` tag
+or a manual version input, derives the release version, verifies that both changelogs contain the
+version section and that `plugin.xml` has `<change-notes>`, then builds, signs, publishes the
+GitHub release and uploads the plugin to JetBrains Marketplace.
 
 ## Project layout
 
