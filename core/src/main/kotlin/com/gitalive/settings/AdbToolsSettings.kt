@@ -73,10 +73,12 @@ class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
         var permissionHistory: MutableList<String> = mutableListOf()
         var inputHistory: MutableList<String> = mutableListOf()
         var wmHistory: MutableList<String> = mutableListOf()
+        var settingsHistory: MutableList<String> = mutableListOf()
         var maxContentHistory: Int = DEFAULT_MAX_HISTORY
         var maxPermissionHistory: Int = DEFAULT_MAX_HISTORY
         var maxInputHistory: Int = DEFAULT_MAX_HISTORY
         var maxWmHistory: Int = DEFAULT_MAX_HISTORY
+        var maxSettingsHistory: Int = DEFAULT_MAX_HISTORY
         var customCommands: MutableList<CustomCommandEntry> = mutableListOf()
         var language: String = LANGUAGE_AUTO
     }
@@ -124,6 +126,8 @@ class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
             inputHistory = sanitizeCommands(loaded.inputHistory.orEmpty(), maxInputHistory)
             maxWmHistory = loaded.maxWmHistory.coerceIn(MIN_HISTORY, MAX_HISTORY)
             wmHistory = sanitizeCommands(loaded.wmHistory.orEmpty(), maxWmHistory)
+            maxSettingsHistory = loaded.maxSettingsHistory.coerceIn(MIN_HISTORY, MAX_HISTORY)
+            settingsHistory = sanitizeCommands(loaded.settingsHistory.orEmpty(), maxSettingsHistory)
             customCommands = sanitizeCustomCommands(loaded.customCommands.orEmpty())
             language = normalizeStoredLanguage(loaded.language)
         }
@@ -278,6 +282,18 @@ class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
 
     fun addWmHistory(command: String) = addModuleHistory(state.wmHistory, command, maxWmHistory)
 
+    val maxSettingsHistory: Int
+        get() = state.maxSettingsHistory.coerceIn(MIN_HISTORY, MAX_HISTORY)
+
+    fun setMaxSettingsHistory(max: Int) {
+        state.maxSettingsHistory = max.coerceIn(MIN_HISTORY, MAX_HISTORY)
+        trimHistory()
+    }
+
+    fun getSettingsHistory(): List<String> = state.settingsHistory.toList()
+
+    fun addSettingsHistory(command: String) = addModuleHistory(state.settingsHistory, command, maxSettingsHistory)
+
     fun getCustomCommands(): List<CustomCommand> =
         state.customCommands.map { CustomCommand(remark = it.remark, command = it.command) }
 
@@ -326,6 +342,7 @@ class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
         trimToSize(state.permissionHistory, maxPermissionHistory)
         trimToSize(state.inputHistory, maxInputHistory)
         trimToSize(state.wmHistory, maxWmHistory)
+        trimToSize(state.settingsHistory, maxSettingsHistory)
     }
 
     private fun trimToSize(history: MutableList<String>, max: Int) {

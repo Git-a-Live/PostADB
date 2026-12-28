@@ -35,6 +35,12 @@ leaving the IDE.
     conflict hint); and text input. Run, Copy and History actions.
   - **Wm**: display size, density, scaling and dismiss keyguard commands with Set/Reset actions,
     Display ID targeting for size, density and scaling, and history.
+  - **Settings**: `settings get`, `put`, `delete` and `list` commands for the `system`, `secure`
+    and `global` namespaces, with an optional user field (blank targets system user 0; numeric
+    IDs, `current` and `cur` are accepted) and confirmed `put`/`delete` changes. A **Device keys**
+    button reads all entries of the selected namespace with `settings list <namespace>` into a
+    filterable key/value table and fills the selected entry into the form. Run, Copy and History
+    actions.
   - **Content Provider**: `content` query, insert, update, delete and call commands with URI,
     user, projection, selection, sort, method, argument and typed bindings.
   - **Install**: install `.apk`, `.apkm` and `.apks` files through a file chooser or drag and drop.
@@ -52,16 +58,20 @@ leaving the IDE.
     presets and a device directory tree picker; links to Device Explorer for pulling files.
 - **Device Control tab**:
   - **Device Switches**: Wi-Fi, Mobile Data, Airplane Mode, Bluetooth, Private DNS (with a
-    validated hostname row), Show Taps, Pointer Location, Force RTL and Stay Awake. Switch states
-    are read from the device, a change requires confirmation, and the state is re-read from the
-    device afterwards.
+    validated hostname row), Show Taps, Pointer Location, Force RTL, Stay Awake While Charging,
+    Don't Keep Activities and Disable Animations, plus a three-option day/night mode selector
+    (Day / Night / Auto; custom-schedule and unknown states are shown as a current-state label).
+    States are read from the device, a change requires confirmation, and the state is re-read from
+    the device afterwards.
   - **Device Operations**: a D-pad cluster (up/left/OK/right/down), Reboot and Shut Down with
-    confirmation dialogs, and a footer link that opens the Running Devices tool window.
+    confirmation dialogs, and footer links that open the Running Devices and Logcat tool windows.
   - **Device Debug**: Temporary Root (`adb root`, shown in a result dialog), Make Filesystem
     Writable (`adb remount`), Device System Info dialog with per-item copy, Generate Bug Report
     (saved under the project's `bugreports/` directory), ART Compile State for the foreground
-    app, Battery State (`dumpsys battery` raw output) and Activity Snapshot (top activity, current
-    focus, focused app and top package).
+    app, Battery State (`dumpsys battery` raw output), Activity Snapshot (top activity, current
+    focus, focused app and top package), Connectivity Diagnostics (`dumpsys connectivity` raw
+    output) and Network Stats (`dumpsys netstats detail` raw output), plus a footer link that opens
+    the Profiler tool window.
 - **Custom Commands tab**: a multi-line command input accepting `adb ...` commands and ADB shell
   commands, an optional remark and a command input hint. Run executes the command in a new IDE
   terminal tab; Save persists it to a list (up to 100 commands, duplicates rejected) with
@@ -77,12 +87,13 @@ leaving the IDE.
     without rebuilding the plugin. A template of the current system language (or English) can be
     exported from settings as a starting point.
 - **Input experience**: placeholder hints, persistent dropdown history for manually edited fields
-  (APK path, Intent fields and extras, package names, deeplink fields, connect IP), per-builder
-  command history, and hover tooltips showing the full label only when a button label is clipped by
-  its width. The tool window degrades gracefully if a tab or the settings page fails to initialize.
+  (APK path, Intent fields and extras, package names, deeplink fields, connect IP, Settings
+  keys/values), per-builder command history, and hover tooltips showing the full label only when a
+  button label is clipped by its width. The tool window degrades gracefully if a tab or the
+  settings page fails to initialize.
 - **Settings** under **Settings/Preferences | Other Settings | PostADB**:
-  - maximum number of history records for Intent, Deeplink, Monkey, Content, Permission, Input and
-    Wm commands (1-30, default 10);
+  - maximum number of history records for Intent, Deeplink, Monkey, Content, Permission, Input, Wm
+    and Settings commands (1-30, default 10);
   - default Monkey debug flags (ignore crashes / ignore timeouts);
   - UI language selector (Auto / English / 简体中文 / Français / Русский / imported languages);
   - language resource import and template export actions;
@@ -113,11 +124,12 @@ archive locally (see [Building from source](#building-from-source)) and install 
 2. Select a device in the top bar, or click **Connect by IP** and enter an address such as
    `192.168.1.100:5555`.
 3. Choose a tab:
-   - **Structured Commands**: use the Intent, Permissions, Monkey, Deeplink, Input, Wm, Content
-     Provider, Install, Operations and File Transfer sub-tabs. Use **History** to reload a previous
-     command and **Copy** to place it on the clipboard.
-   - **Device Control**: toggle device switches, use the D-pad, reboot or shut down the device, and
-     run debug tools. More actions are available through the **Running Devices** link.
+   - **Structured Commands**: use the Intent, Permissions, Monkey, Deeplink, Input, Wm, Settings,
+     Content Provider, Install, Operations and File Transfer sub-tabs. Use **History** to reload a
+     previous command and **Copy** to place it on the clipboard.
+   - **Device Control**: toggle device switches, pick the day/night mode, use the D-pad, reboot or
+     shut down the device, run debug and network diagnostics, and open Running Devices, Logcat or
+     Profiler from the footer links.
    - **Custom Commands**: execute ad-hoc commands in the IDE terminal and save recurring commands
      for reuse or batch cleanup.
 4. Manually entered values are stored in per-field dropdown histories and truncated to their
@@ -154,15 +166,34 @@ Local Android Studio resolution order:
 4. JetBrains Toolbox `state.json`;
 5. default platform installation directories.
 
-Plugin signing is optional and configured through `local.properties` (ignored by Git):
+Plugin signing is only needed for the CI-only signing and verification tasks; local development
+and `buildPlugin` produce an unsigned ZIP without any signing configuration.
 
-```properties
-signing.privateKeyFile=<absolute path to private.pem>
-signing.certificateChainFile=<absolute path to chain.crt>
-```
+In CI, the **Release** workflow injects the private key and certificate chain from the
+`PRIVATE_KEY` and `CERTIFICATE_CHAIN` repository secrets (PEM contents passed to Gradle through
+the environment); `local.properties` is ignored by Git and is not used on CI.
 
-When both keys are present, `signPlugin` signs the built archive and `verifyPluginSignature`
-validates it; both tasks are restricted to CI environments.
+To run `signPlugin` or `verifyPluginSignature` on a local machine, lift the CI-only restriction
+first, either by running with `CI=true` (or `GITHUB_ACTIONS=true`), which also switches the build
+to the CI path (official repositories and the Gradle-managed Android Studio `2026.2.3.7`,
+downloaded on demand instead of using the installed local IDE), or by removing the
+`ciOnlyTaskNames` restriction from `build.gradle.kts`. Then provide the key paths in one of the
+following ways, from highest to lowest priority:
+
+1. `local.properties` (ignored by Git):
+
+   ```properties
+   signing.privateKeyFile=<absolute path to private.pem>
+   signing.certificateChainFile=<absolute path to chain.crt>
+   ```
+
+2. Gradle properties `-Psigning.privateKeyFile=<path>` and
+   `-Psigning.certificateChainFile=<path>`;
+3. environment variables `SIGNING_PRIVATE_KEY_FILE` and `SIGNING_CERTIFICATE_CHAIN_FILE`.
+
+With both paths resolved, `signPlugin` signs the built archive into a `-signed.zip` and
+`verifyPluginSignature` validates it. The `zipSigner("0.1.45")` dependency is already declared in
+`build.gradle.kts`, so no `signing.cliPath` is required.
 
 Local development and packaging (uses the installed local Android Studio):
 
@@ -188,6 +219,22 @@ Compatibility verification, signing and Marketplace publishing (`verifyPlugin`, 
 `GITHUB_ACTIONS=true`) and run in CI workflows (for example, `.github/workflows`). If you really
 need to run them locally, configure the required environment and adjust `build.gradle.kts`
 yourself. Predefined run configurations are also available in `.run/`.
+
+Release metadata is prepared from the `[Unreleased]` changelog section before tagging:
+
+```bash
+./gradlew updateChangelog updatePluginXmlChangeNotes -PpluginVersion=<version>
+```
+
+`updateChangelog` promotes `[Unreleased]` in `CHANGELOG.md` and `CHANGELOG.zh-CN.md` to
+`## [<version>] - <date>` and prepends a new empty `[Unreleased]` section;
+`updatePluginXmlChangeNotes` writes the matching English changelog section into
+`src/main/resources/META-INF/plugin.xml` as `<change-notes>`. The **Prepare Release** workflow
+runs both tasks, verifies compilation, tests, `verifyPlugin` and `buildPlugin`, commits the
+metadata to `develop` and merges the `develop` → `master` pull request. The **Release** workflow
+is triggered by a `v*` tag or a manual version input, derives the release version, verifies that
+both changelogs contain the version section and that `plugin.xml` has `<change-notes>`, then
+builds, signs, publishes the GitHub release and uploads the plugin to JetBrains Marketplace.
 
 ## Project layout
 
@@ -230,7 +277,9 @@ yourself. Predefined run configurations are also available in `.run/`.
 ├── gradle/libs.versions.toml     Version catalog
 ├── gradle.properties             Gradle properties
 ├── settings.gradle.kts           Repositories, plugin management and module includes
-└── .github/workflows/            CI workflows: build (verify, test, package) and release (sign, publish)
+└── .github/workflows/            CI workflows: build (verify, test, package), prepare-release
+                                  (promote changelog and plugin.xml change-notes, merge to master)
+                                  and release (sign, publish)
 ```
 
 ## Architecture notes
@@ -260,10 +309,16 @@ yourself. Predefined run configurations are also available in `.run/`.
   PID / Copy command actions (when a PID is known). The plugin only reports and never kills
   processes or restarts the adb server. When a later adb call succeeds, the banner clears after a
   short delay.
-- Device switch changes and device-change refreshes share a mutex, so rapid toggles cannot
-  interleave apply/refresh sequences. Device switch, reboot and shut-down confirmations show the
-  target device name, the selection is re-checked after confirmation, switches are marked busy
-  immediately, and every toggle is followed by a full state refresh from the device.
+- Device switch and day/night mode changes and device-change refreshes share a mutex, so rapid
+  toggles cannot interleave apply/refresh sequences. Switch, night-mode, reboot and shut-down
+  confirmations show the target device name, the selection is re-checked after confirmation,
+  switches are marked busy immediately, and every toggle is followed by a full state refresh read
+  through one marked adb shell command (the previous snapshot is kept when that combined read
+  fails).
+- The Settings tab validates the user field before any adb call (numeric ID, `current` or `cur`),
+  quotes values containing shell-significant characters, confirms `put` and `delete`, and shows
+  `settings list` entries in a filterable key/value dialog that fills the selected entry back into
+  the form.
 - Presenter state and UI updates run on the IDE event dispatch thread; background work resumes back
   to that thread before touching views or persisted settings.
 - External ADB processes run in coroutines with output draining, a 1,048,576-character output cap

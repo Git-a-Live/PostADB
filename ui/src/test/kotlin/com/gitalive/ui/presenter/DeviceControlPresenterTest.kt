@@ -1,7 +1,9 @@
 package com.gitalive.ui.presenter
 
 import com.gitalive.MyMessageBundle
+import com.gitalive.domain.AdbShellCommands
 import com.gitalive.domain.DeviceDebugCodec
+import com.gitalive.domain.NightMode
 import com.gitalive.domain.SystemInfoItem
 import com.gitalive.model.DeviceInfo
 import com.gitalive.services.AdbCommands
@@ -36,7 +38,12 @@ class DeviceControlPresenterTest {
         openRunningDevices: () -> Boolean = { true },
         ioDispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
         adbSection: AdbCriticalSection = AdbCriticalSection(),
-    ) = DevicePresenter(view, devices, adb, scope(), ioDispatcher, openRunningDevices, adbSection = adbSection)
+        openLogcat: () -> Boolean = { true },
+        openProfiler: () -> Boolean = { true },
+    ) = DevicePresenter(
+        view, devices, adb, scope(), ioDispatcher, openRunningDevices,
+        adbSection = adbSection, openLogcat = openLogcat, openProfiler = openProfiler
+    )
 
     @Test
     fun attachReadsAllSwitchStates() {
@@ -53,10 +60,14 @@ class DeviceControlPresenterTest {
         adb.pointerLocation = true
         adb.forceRtl = true
         adb.stayAwakeMask = 15
+        adb.nightMode = "yes"
+        adb.alwaysFinishActivities = true
+        adb.animationScales = listOf("0", "0.0", "0")
 
         val p = presenter(view, adb)
         p.attach()
 
+        assertEquals(listOf(AdbShellCommands.READ_SWITCH_SNAPSHOT), adb.calls)
         assertEquals(true, view.switchStates[DeviceSwitch.WIFI])
         assertEquals(false, view.switchStates[DeviceSwitch.MOBILE_DATA])
         assertEquals(true, view.switchStates[DeviceSwitch.AIRPLANE_MODE])
@@ -68,6 +79,56 @@ class DeviceControlPresenterTest {
         assertEquals(true, view.switchStates[DeviceSwitch.POINTER_LOCATION])
         assertEquals(true, view.switchStates[DeviceSwitch.FORCE_RTL])
         assertEquals(true, view.switchStates[DeviceSwitch.STAY_AWAKE])
+        assertEquals(NightMode.NIGHT, view.lastNightMode)
+        assertEquals(true, view.switchStates[DeviceSwitch.DONT_KEEP_ACTIVITIES])
+        assertEquals(true, view.switchStates[DeviceSwitch.DISABLE_ANIMATIONS])
+        p.detach()
+    }
+
+    @Test
+    fun failedOrMalformedSnapshotRefreshKeepsPreviousSwitchStates() {
+        val view = RecordingDeviceView()
+        val adb = ScriptedAdb()
+        adb.responses["settings get global wifi_on"] = "1"
+        adb.showTouches = true
+        adb.nightMode = "yes"
+        val p = presenter(view, adb)
+        p.attach()
+        assertEquals(listOf(AdbShellCommands.READ_SWITCH_SNAPSHOT), adb.calls)
+        assertEquals(true, view.switchStates[DeviceSwitch.WIFI])
+        assertEquals(true, view.switchStates[DeviceSwitch.SHOW_TOUCHES])
+        assertEquals(NightMode.NIGHT, view.lastNightMode)
+        adb.calls.clear()
+
+        adb.responses[AdbShellCommands.READ_SWITCH_SNAPSHOT] = "ERROR: adb exited with code 1"
+        view.onSwitchChanged?.invoke(DeviceSwitch.WIFI, false)
+        assertTrue(adb.calls.contains("svc wifi disable"))
+        assertEquals(true, view.switchStates[DeviceSwitch.WIFI])
+        assertEquals(true, view.switchStates[DeviceSwitch.SHOW_TOUCHES])
+        assertEquals(NightMode.NIGHT, view.lastNightMode)
+
+        adb.calls.clear()
+        adb.responses[AdbShellCommands.READ_SWITCH_SNAPSHOT] =
+            "${AdbShellCommands.SnapshotMarker.WIFI}\n0"
+        view.onSwitchChanged?.invoke(DeviceSwitch.SHOW_TOUCHES, false)
+        assertTrue(adb.calls.contains("settings put system show_touches 0"))
+        assertEquals(true, view.switchStates[DeviceSwitch.WIFI])
+        assertEquals(true, view.switchStates[DeviceSwitch.SHOW_TOUCHES])
+        assertEquals(NightMode.NIGHT, view.lastNightMode)
+        p.detach()
+    }
+
+    @Test
+    fun failedInitialSnapshotLeavesControlsUntouched() {
+        val view = RecordingDeviceView()
+        val adb = ScriptedAdb()
+        adb.responses[AdbShellCommands.READ_SWITCH_SNAPSHOT] = "ERROR: device offline"
+        val p = presenter(view, adb)
+        p.attach()
+
+        assertTrue(view.switchStates.isEmpty())
+        assertEquals(null, view.lastNightMode)
+        assertFalse(view.privateDnsVisible)
         p.detach()
     }
 
@@ -103,6 +164,110 @@ class DeviceControlPresenterTest {
         view.onSwitchChanged?.invoke(DeviceSwitch.STAY_AWAKE, false)
         assertTrue(adb.calls.contains("settings put global stay_on_while_plugged_in 0"))
         assertEquals(false, view.switchStates[DeviceSwitch.STAY_AWAKE])
+        p.detach()
+    }
+
+    @Test
+    fun dontKeepActivitiesAndDisableAnimationsSendCommandsAndRefreshState() {
+        val view = RecordingDeviceView()
+        val adb = ScriptedAdb()
+        val p = presenter(view, adb)
+        p.attach()
+        adb.calls.clear()
+
+        view.onSwitchChanged?.invoke(DeviceSwitch.DONT_KEEP_ACTIVITIES, true)
+        assertTrue(adb.calls.contains("settings put global always_finish_activities 1"))
+        assertEquals(true, view.switchStates[DeviceSwitch.DONT_KEEP_ACTIVITIES])
+
+        adb.calls.clear()
+        view.onSwitchChanged?.invoke(DeviceSwitch.DONT_KEEP_ACTIVITIES, false)
+        assertTrue(adb.calls.contains("settings put global always_finish_activities 0"))
+        assertEquals(false, view.switchStates[DeviceSwitch.DONT_KEEP_ACTIVITIES])
+
+        adb.calls.clear()
+        view.onSwitchChanged?.invoke(DeviceSwitch.DISABLE_ANIMATIONS, true)
+        assertTrue(adb.calls.contains(
+            "settings put global window_animation_scale 0; " +
+                "settings put global transition_animation_scale 0; " +
+                "settings put global animator_duration_scale 0"
+        ))
+        assertEquals(true, view.switchStates[DeviceSwitch.DISABLE_ANIMATIONS])
+
+        adb.calls.clear()
+        view.onSwitchChanged?.invoke(DeviceSwitch.DISABLE_ANIMATIONS, false)
+        assertTrue(adb.calls.contains(
+            "settings put global window_animation_scale 1; " +
+                "settings put global transition_animation_scale 1; " +
+                "settings put global animator_duration_scale 1"
+        ))
+        assertEquals(false, view.switchStates[DeviceSwitch.DISABLE_ANIMATIONS])
+        p.detach()
+    }
+
+    @Test
+    fun nightModeOptionsSendUimodeCommandsAndRefreshState() {
+        val view = RecordingDeviceView()
+        val adb = ScriptedAdb()
+        val p = presenter(view, adb)
+        p.attach()
+        adb.calls.clear()
+
+        view.onNightModeChanged?.invoke(NightMode.NIGHT)
+        assertTrue(adb.calls.contains("cmd uimode night yes"))
+        assertEquals(NightMode.NIGHT, view.lastNightMode)
+        assertFalse(view.nightModeBusyState)
+
+        view.onNightModeChanged?.invoke(NightMode.AUTO)
+        assertTrue(adb.calls.contains("cmd uimode night auto"))
+        assertEquals(NightMode.AUTO, view.lastNightMode)
+
+        view.onNightModeChanged?.invoke(NightMode.DAY)
+        assertTrue(adb.calls.contains("cmd uimode night no"))
+        assertEquals(NightMode.DAY, view.lastNightMode)
+        p.detach()
+    }
+
+    @Test
+    fun customScheduleNightModeIsReportedSeparatelyAndCanSwitchToAuto() {
+        val view = RecordingDeviceView()
+        val adb = ScriptedAdb().apply { nightMode = "custom_schedule" }
+        val p = presenter(view, adb)
+        p.attach()
+        assertEquals(NightMode.CUSTOM, view.lastNightMode)
+        adb.calls.clear()
+
+        view.onNightModeChanged?.invoke(NightMode.AUTO)
+        assertTrue(adb.calls.contains("cmd uimode night auto"))
+        assertEquals(NightMode.AUTO, view.lastNightMode)
+        assertFalse(view.nightModeBusyState)
+        p.detach()
+    }
+
+    @Test
+    fun unreadableNightModeIsReportedAsUnknown() {
+        val view = RecordingDeviceView()
+        val adb = ScriptedAdb().apply { nightMode = "not-readable" }
+        val p = presenter(view, adb)
+        p.attach()
+        assertEquals(NightMode.UNKNOWN, view.lastNightMode)
+        p.detach()
+    }
+
+    @Test
+    fun nightModeChangeCancelledByConfirmationDoesNotRunCommand() {
+        val view = RecordingDeviceView()
+        val adb = ScriptedAdb()
+        val p = presenter(view, adb)
+        p.attach()
+        adb.calls.clear()
+        view.confirmResult = false
+
+        view.onNightModeChanged?.invoke(NightMode.NIGHT)
+
+        assertEquals(1, view.confirmations.size)
+        assertFalse(adb.calls.any { it.startsWith("cmd uimode night ") })
+        assertEquals(NightMode.DAY, view.lastNightMode)
+        assertFalse(view.nightModeBusyState)
         p.detach()
     }
 
@@ -319,6 +484,32 @@ class DeviceControlPresenterTest {
     }
 
     @Test
+    fun connectivityAndNetworkStatsDiagnosticsShowRawOutputDialog() {
+        val view = RecordingDeviceView()
+        val adb = ScriptedAdb()
+        adb.responses["dumpsys connectivity"] = "NetworkAgentInfo{network{WIFI}}"
+        adb.responses["dumpsys netstats detail"] = "Active interfaces:\n iface=wlan0"
+        val p = presenter(view, adb)
+        p.attach()
+        adb.calls.clear()
+
+        view.onShowConnectivityDiagnostics?.invoke()
+        assertTrue(adb.calls.contains("dumpsys connectivity"))
+        assertEquals(MyMessageBundle.message("adb.debug.connectivityTitle"), view.lastTextResult?.first)
+        assertEquals(MyMessageBundle.message("adb.debug.connectivitySummary"), view.lastTextResult?.second)
+        assertEquals("NetworkAgentInfo{network{WIFI}}", view.lastTextResult?.third)
+        assertFalse(view.lastTextResultIsError)
+
+        view.onShowNetworkStats?.invoke()
+        assertTrue(adb.calls.contains("dumpsys netstats detail"))
+        assertEquals(MyMessageBundle.message("adb.debug.networkStatsTitle"), view.lastTextResult?.first)
+        assertEquals(MyMessageBundle.message("adb.debug.networkStatsSummary"), view.lastTextResult?.second)
+        assertEquals("Active interfaces:\n iface=wlan0", view.lastTextResult?.third)
+        assertFalse(view.lastTextResultIsError)
+        p.detach()
+    }
+
+    @Test
     fun runningDebugActionRejectsFollowUpActionsWithoutQueueingThem() {
         val view = RecordingDeviceView()
         val adb = ScriptedAdb()
@@ -523,6 +714,48 @@ class DeviceControlPresenterTest {
         failing.detach()
     }
 
+    @Test
+    fun openLogcatRoutesThroughCallbackAndReportsUnavailable() {
+        val view = RecordingDeviceView()
+        val adb = ScriptedAdb()
+        var opened = 0
+        val p = presenter(view, adb, openLogcat = { opened++; true })
+        p.attach()
+
+        view.onOpenLogcat?.invoke()
+        assertEquals(1, opened)
+        p.detach()
+
+        val failingView = RecordingDeviceView()
+        val failing = presenter(failingView, adb, openLogcat = { false })
+        failing.attach()
+        failingView.onOpenLogcat?.invoke()
+        assertEquals(MyMessageBundle.message("adb.dev.logcatUnavailable"), failingView.lastQuickStatus)
+        assertTrue(failingView.lastQuickStatusIsError)
+        failing.detach()
+    }
+
+    @Test
+    fun openProfilerRoutesThroughCallbackAndReportsUnavailableOnDebugStatus() {
+        val view = RecordingDeviceView()
+        val adb = ScriptedAdb()
+        var opened = 0
+        val p = presenter(view, adb, openProfiler = { opened++; true })
+        p.attach()
+
+        view.onOpenProfiler?.invoke()
+        assertEquals(1, opened)
+        p.detach()
+
+        val failingView = RecordingDeviceView()
+        val failing = presenter(failingView, adb, openProfiler = { false })
+        failing.attach()
+        failingView.onOpenProfiler?.invoke()
+        assertEquals(MyMessageBundle.message("adb.dev.profilerUnavailable"), failingView.lastDebugStatus)
+        assertTrue(failingView.lastDebugStatusIsError)
+        failing.detach()
+    }
+
     private class SimpleRegistry(initial: DeviceInfo) : DeviceRegistry {
         private var current: DeviceInfo? = initial
         private val selectionListeners = mutableListOf<(DeviceInfo?) -> Unit>()
@@ -554,9 +787,37 @@ class DeviceControlPresenterTest {
         var pointerLocation = false
         var forceRtl = false
         var stayAwakeMask = 0
+        var nightMode = "no"
+        var alwaysFinishActivities = false
+        var animationScales = listOf("1.0", "1.0", "1.0")
 
         override suspend fun executeShell(device: DeviceInfo, command: String): String {
             calls += command
+            if (command == AdbShellCommands.READ_SWITCH_SNAPSHOT) {
+                responses[command]?.let { return it }
+                return snapshotOutput()
+            }
+            return commandOutput(command)
+        }
+
+        private fun snapshotOutput(): String = listOf(
+            AdbShellCommands.SnapshotMarker.WIFI to "settings get global wifi_on",
+            AdbShellCommands.SnapshotMarker.MOBILE_DATA to "settings get global mobile_data",
+            AdbShellCommands.SnapshotMarker.AIRPLANE_MODE to "cmd connectivity airplane-mode",
+            AdbShellCommands.SnapshotMarker.BLUETOOTH to "settings get global bluetooth_on",
+            AdbShellCommands.SnapshotMarker.PRIVATE_DNS_MODE to "settings get global private_dns_mode",
+            AdbShellCommands.SnapshotMarker.PRIVATE_DNS_SPECIFIER to "settings get global private_dns_specifier",
+            AdbShellCommands.SnapshotMarker.SHOW_TOUCHES to "settings get system show_touches",
+            AdbShellCommands.SnapshotMarker.POINTER_LOCATION to "settings get system pointer_location",
+            AdbShellCommands.SnapshotMarker.FORCE_RTL_GLOBAL to "settings get global debug.force_rtl",
+            AdbShellCommands.SnapshotMarker.FORCE_RTL_PROPERTY to AdbShellCommands.READ_FORCE_RTL_PROPERTY,
+            AdbShellCommands.SnapshotMarker.STAY_AWAKE to "settings get global stay_on_while_plugged_in",
+            AdbShellCommands.SnapshotMarker.NIGHT_MODE to "cmd uimode night",
+            AdbShellCommands.SnapshotMarker.ALWAYS_FINISH_ACTIVITIES to "settings get global always_finish_activities",
+            AdbShellCommands.SnapshotMarker.ANIMATION_SCALES to AdbShellCommands.READ_ANIMATION_SCALES,
+        ).joinToString("\n") { (marker, command) -> "$marker\n${commandOutput(command)}" }
+
+        private fun commandOutput(command: String): String {
             if (command == "getprop debug.layout") return debugLayout.toString()
             if (command.startsWith("setprop debug.layout ")) {
                 debugLayout = command.endsWith("true")
@@ -576,11 +837,30 @@ class DeviceControlPresenterTest {
                 return ""
             }
             if (command == "settings get global debug.force_rtl") return if (forceRtl) "1" else "0"
+            if (command == AdbShellCommands.READ_FORCE_RTL_PROPERTY) return if (forceRtl) "true" else "false"
             if (command.startsWith("settings put global stay_on_while_plugged_in ")) {
                 stayAwakeMask = command.substringAfterLast(' ').toIntOrNull() ?: 0
                 return ""
             }
             if (command == "settings get global stay_on_while_plugged_in") return stayAwakeMask.toString()
+            if (command == "cmd uimode night") return "Night mode: $nightMode"
+            if (command.startsWith("cmd uimode night ")) {
+                nightMode = command.substringAfterLast(' ')
+                return "Night mode: $nightMode"
+            }
+            if (command.startsWith("settings put global always_finish_activities ")) {
+                alwaysFinishActivities = command.endsWith("1")
+                return ""
+            }
+            if (command == "settings get global always_finish_activities") {
+                return if (alwaysFinishActivities) "1" else "0"
+            }
+            if (command.startsWith("settings put global window_animation_scale ")) {
+                val value = command.substringAfter("window_animation_scale ").substringBefore(';').trim()
+                animationScales = listOf(value, value, value)
+                return ""
+            }
+            if (command == AdbShellCommands.READ_ANIMATION_SCALES) return animationScales.joinToString("\n")
             if (command.startsWith("settings put global private_dns_mode ")) {
                 privateDnsMode = command.substringAfterLast(' ')
                 return ""
@@ -638,13 +918,18 @@ class DeviceControlPresenterTest {
         override var onShutdown: (() -> Unit)? = null
         override var onSwitchChanged: ((DeviceSwitch, Boolean) -> Unit)? = null
         override var onPrivateDnsHostnameChanged: ((String) -> Unit)? = null
+        override var onNightModeChanged: ((NightMode) -> Unit)? = null
         override var onOpenRunningDevices: (() -> Unit)? = null
+        override var onOpenLogcat: (() -> Unit)? = null
+        override var onOpenProfiler: (() -> Unit)? = null
         override var onShowDeviceInfo: (() -> Unit)? = null
         override var onKeyPressed: ((Int) -> Unit)? = null
         override var onGenerateBugReport: (() -> Unit)? = null
         override var onArtCompileState: (() -> Unit)? = null
         override var onSimulateDeviceState: (() -> Unit)? = null
         override var onShowActivitySnapshot: (() -> Unit)? = null
+        override var onShowConnectivityDiagnostics: (() -> Unit)? = null
+        override var onShowNetworkStats: (() -> Unit)? = null
         val switchStates = mutableMapOf<DeviceSwitch, Boolean>()
         val switchBusy = mutableMapOf<DeviceSwitch, Boolean>()
         val viewUpdateThreads = mutableListOf<String>()
@@ -656,6 +941,8 @@ class DeviceControlPresenterTest {
         var onConfirm: (() -> Unit)? = null
         var privateDnsVisible = false
         var privateDnsHostname = ""
+        var lastNightMode: NightMode? = null
+        var nightModeBusyState = false
         var shownDeviceInfo: List<SystemInfoItem>? = null
         var lastTextResult: Triple<String, String, String>? = null
         var lastDebugStatus = ""
@@ -685,6 +972,15 @@ class DeviceControlPresenterTest {
             viewUpdateThreads += Thread.currentThread().name
             privateDnsVisible = visible
             privateDnsHostname = hostname
+        }
+
+        override fun setNightMode(mode: NightMode) {
+            viewUpdateThreads += Thread.currentThread().name
+            lastNightMode = mode
+        }
+
+        override fun setNightModeBusy(busy: Boolean) {
+            nightModeBusyState = busy
         }
 
         override fun showDeviceInfoDialog(items: List<SystemInfoItem>) {

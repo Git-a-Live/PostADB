@@ -8,6 +8,9 @@ import com.gitalive.domain.IntentFields
 import com.gitalive.domain.MonkeyFields
 import com.gitalive.domain.PackageAction
 import com.gitalive.domain.PermissionFields
+import com.gitalive.domain.SettingsEntry
+import com.gitalive.domain.SettingsFields
+import com.gitalive.domain.SettingsNamespace
 import com.gitalive.domain.WmFields
 import com.gitalive.ui.view.CommandsView
 
@@ -35,6 +38,10 @@ internal open class CommandsViewStub : CommandsView {
     override var onWmRun: ((WmFields) -> Unit)? = null
     override var onWmCopy: ((WmFields) -> Unit)? = null
     override var onWmHistory: (() -> Unit)? = null
+    override var onSettingsRun: ((SettingsFields) -> Unit)? = null
+    override var onSettingsCopy: ((SettingsFields) -> Unit)? = null
+    override var onSettingsHistory: (() -> Unit)? = null
+    override var onSettingsLoadEntries: ((SettingsNamespace, String) -> Unit)? = null
     override var onInstall: ((String, String, String) -> Unit)? = null
     override var onLoadPackages: (() -> Unit)? = null
     override var onPackageAction: ((PackageAction, String, String) -> Unit)? = null
@@ -58,10 +65,15 @@ internal open class CommandsViewStub : CommandsView {
     override fun showInputHistory(history: List<String>, onPick: (String) -> Unit) = Unit
     override fun setWmFields(fields: WmFields) = Unit
     override fun showWmHistory(history: List<String>, onPick: (String) -> Unit) = Unit
+    override fun setSettingsFields(fields: SettingsFields) = Unit
+    override fun showSettingsHistory(history: List<String>, onPick: (String) -> Unit) = Unit
+    override fun setSettingsEntriesBusy(busy: Boolean) = Unit
+    override fun showSettingsEntries(namespace: String, entries: List<SettingsEntry>) = Unit
     override fun copyToClipboard(text: String) = Unit
     override fun showHistoryDialog(history: List<String>, onPick: (String) -> Unit) = Unit
     override fun showMonkeyHistory(history: List<String>, onPick: (String) -> Unit) = Unit
     override fun showResultDialog(title: String, summary: String, output: String, isError: Boolean) = Unit
+    override fun confirm(title: String, message: String): Boolean = true
     override fun setInstallStatus(message: String, tooltip: String?, isError: Boolean) = Unit
     override fun setStatus(message: String, isError: Boolean) = Unit
     override fun setPackages(packages: List<String>) = Unit

@@ -33,24 +33,22 @@ val isCi: Boolean =
     providers.environmentVariable("CI").orNull.equals("true", ignoreCase = true) ||
         providers.environmentVariable("GITHUB_ACTIONS").orNull.equals("true", ignoreCase = true)
 
-// Pull the matching CHANGELOG section so the packaged <change-notes> stay in sync with the release.
-val changeNotesProvider: Provider<String> = providers.provider {
-    val changelogFile = rootProject.file("CHANGELOG.md")
-    if (!changelogFile.isFile) return@provider ""
+// Render the matching CHANGELOG.md section as the plugin <change-notes> HTML.
+fun renderChangeNotes(changelogFile: java.io.File, versionTag: String): String {
+    if (!changelogFile.isFile) return ""
     val text = changelogFile.readText(Charsets.UTF_8)
-    val versionTag = version.toString().substringBefore('+')
     val heading = Regex("""^## \[${Regex.escape(versionTag)}][^\n]*$""", RegexOption.MULTILINE)
-    val match = heading.find(text) ?: return@provider ""
+    val match = heading.find(text) ?: return ""
     val start = match.range.first + match.value.length
     val nextHeading = Regex("""^## \[|^\[[^\]]+]: """, RegexOption.MULTILINE).find(text, start)
     val section = text.substring(start, nextHeading?.range?.first ?: text.length).trim()
-    if (section.isEmpty()) return@provider ""
+    if (section.isEmpty()) return ""
     fun escapeHtml(raw: String): String = raw
         .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
     fun inlineMarkdown(raw: String): String = escapeHtml(raw)
         .replace(Regex("\\*\\*(.+?)\\*\\*"), "<b>$1</b>")
         .replace(Regex("`([^`]+)`"), "<code>$1</code>")
-    buildString {
+    return buildString {
         var inList = false
         var openItem = false
         var pending = ""
@@ -107,8 +105,112 @@ val changeNotesProvider: Provider<String> = providers.provider {
     }
 }
 
+// Pull the matching CHANGELOG section so the packaged <change-notes> stay in sync with the release.
+val changeNotesProvider: Provider<String> = providers.provider {
+    renderChangeNotes(rootProject.file("CHANGELOG.md"), version.toString().substringBefore('+'))
+}
+
 changelog {
     version.set(version.toString())
+}
+
+// Promote the current [Unreleased] changelog entries to the release version and prepend a new
+// empty [Unreleased] section. Run by the Prepare Release workflow before tagging a release.
+val updateChangelog = tasks.register("updateChangelog") {
+    group = "publishing"
+    description = "Promotes the [Unreleased] changelog entries to the current release version and adds a new [Unreleased] section"
+
+    val releaseVersion = version.toString()
+    val changelogFiles = listOf(
+        layout.projectDirectory.file("CHANGELOG.md").asFile,
+        layout.projectDirectory.file("CHANGELOG.zh-CN.md").asFile
+    )
+
+    doLast {
+        val match = Regex("""^2\.(\d{4})\.(\d{2})(\d{2})$""").matchEntire(releaseVersion)
+        val releaseDate = match?.let {
+            runCatching {
+                LocalDate.of(
+                    it.groupValues[1].toInt(),
+                    it.groupValues[2].toInt(),
+                    it.groupValues[3].toInt()
+                ).format(DateTimeFormatter.ISO_LOCAL_DATE)
+            }.getOrNull()
+        } ?: LocalDate.now(ZoneId.of("Asia/Shanghai")).format(DateTimeFormatter.ISO_LOCAL_DATE)
+
+        for (file in changelogFiles) {
+            if (!file.isFile) {
+                throw GradleException("Changelog file does not exist: ${file.path}")
+            }
+            val original = file.readText(Charsets.UTF_8)
+            val eol = if (original.contains("\r\n")) "\r\n" else "\n"
+            val heading = Regex("""(?m)^##[ \t]+\[Unreleased][ \t]*$""").find(original)
+                ?: throw GradleException("Missing [Unreleased] heading in ${file.name}")
+            val nextHeading = Regex("""(?m)^##[ \t]+\[""").find(original, heading.range.last + 1)
+            val bodyEnd = nextHeading?.range?.first ?: original.length
+            val hasEntries = original.substring(heading.range.last + 1, bodyEnd).isNotBlank()
+            val versionHeading = Regex("""(?m)^##[ \t]+\[${Regex.escape(releaseVersion)}](?:[ \t]+-.*)?[ \t]*$""")
+                .containsMatchIn(original)
+
+            if (!hasEntries) {
+                logger.lifecycle("${file.name}: [Unreleased] is empty; nothing to promote")
+                continue
+            }
+            if (versionHeading) {
+                throw GradleException("${file.name}: [$releaseVersion] already exists; refusing to promote [Unreleased]")
+            }
+
+            val replacement = "## [Unreleased]$eol$eol## [$releaseVersion] - $releaseDate"
+            val updated = original.substring(0, heading.range.first) +
+                replacement +
+                original.substring(heading.range.last + 1)
+            file.writeText(updated, Charsets.UTF_8)
+            logger.lifecycle("${file.name}: promoted [Unreleased] to [$releaseVersion] - $releaseDate")
+        }
+    }
+}
+
+// Write the current release changelog section into the source plugin.xml <change-notes> so the
+// tagged source tree already contains the released notes.
+val updatePluginXmlChangeNotes = tasks.register("updatePluginXmlChangeNotes") {
+    group = "publishing"
+    description = "Writes the current release changelog section into plugin.xml as <change-notes>"
+    dependsOn(updateChangelog)
+
+    val releaseVersion = version.toString().substringBefore('+')
+    val changelogFile = layout.projectDirectory.file("CHANGELOG.md").asFile
+    val pluginXmlFile = layout.projectDirectory.file("src/main/resources/META-INF/plugin.xml").asFile
+
+    doLast {
+        if (!changelogFile.isFile) {
+            throw GradleException("Changelog file does not exist: ${changelogFile.path}")
+        }
+        if (!pluginXmlFile.isFile) {
+            throw GradleException("Plugin descriptor does not exist: ${pluginXmlFile.path}")
+        }
+        val html = renderChangeNotes(changelogFile, releaseVersion)
+        if (html.isEmpty()) {
+            throw GradleException("CHANGELOG.md has no [$releaseVersion] section with entries")
+        }
+        val original = pluginXmlFile.readText(Charsets.UTF_8)
+        val eol = if (original.contains("\r\n")) "\r\n" else "\n"
+        val block = "<change-notes><![CDATA[$eol$html$eol    ]]></change-notes>"
+        val existing = Regex("""(?s)<change-notes>.*?</change-notes>""").find(original)
+        val updated = if (existing != null) {
+            original.substring(0, existing.range.first) + block + original.substring(existing.range.last + 1)
+        } else {
+            val descriptionEnd = Regex("""</description>""").find(original)
+                ?: throw GradleException("plugin.xml has no </description> to insert <change-notes> after")
+            val insertAt = descriptionEnd.range.last + 1
+            original.substring(0, insertAt) + eol + eol + "    " + block + original.substring(insertAt)
+        }
+        if (updated != original) {
+            pluginXmlFile.writeText(updated, Charsets.UTF_8)
+            logger.lifecycle("plugin.xml: updated <change-notes> from CHANGELOG.md [$releaseVersion]")
+        } else {
+            logger.lifecycle("plugin.xml: <change-notes> already up to date for [$releaseVersion]")
+        }
+    }
 }
 
 // Resolve a local Android Studio installation:

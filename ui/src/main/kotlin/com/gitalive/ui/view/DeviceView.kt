@@ -1,5 +1,6 @@
 package com.gitalive.ui.view
 
+import com.gitalive.domain.NightMode
 import com.gitalive.domain.SystemInfoItem
 
 /**
@@ -18,8 +19,17 @@ interface DeviceView {
     /** Invoked when the private DNS hostname is submitted for [DeviceSwitch.PRIVATE_DNS]. */
     var onPrivateDnsHostnameChanged: ((String) -> Unit)?
 
+    /** Invoked when the user selects a day/night mode option; [mode] is the requested state. */
+    var onNightModeChanged: ((NightMode) -> Unit)?
+
     /** Invoked when the user clicks the "open Running Devices" jump button. */
     var onOpenRunningDevices: (() -> Unit)?
+
+    /** Invoked when the user clicks the "Logcat" link in the device operations footer. */
+    var onOpenLogcat: (() -> Unit)?
+
+    /** Invoked when the user clicks the "Profiler" link in the device debug footer. */
+    var onOpenProfiler: (() -> Unit)?
 
     /** Invoked when the user clicks the "device system info" button. */
     var onShowDeviceInfo: (() -> Unit)?
@@ -36,6 +46,12 @@ interface DeviceView {
     /** Invoked when the user clicks the "activity / focus snapshot" button. */
     var onShowActivitySnapshot: (() -> Unit)?
 
+    /** Invoked when the user clicks the "connectivity diagnostics" button. */
+    var onShowConnectivityDiagnostics: (() -> Unit)?
+
+    /** Invoked when the user clicks the "network stats" button. */
+    var onShowNetworkStats: (() -> Unit)?
+
     /** Invoked when the user clicks a remote-control key button; [keyCode] is an Android KeyEvent code. */
     var onKeyPressed: ((Int) -> Unit)?
 
@@ -50,6 +66,12 @@ interface DeviceView {
 
     /** Shows or hides the private DNS hostname input row and prefills the current hostname. */
     fun setPrivateDnsHostnameVisible(visible: Boolean, hostname: String)
+
+    /** Checks the checkbox matching [mode] and unchecks the other day/night mode options. */
+    fun setNightMode(mode: NightMode)
+
+    /** Disables or re-enables the day/night mode options while their device operation is in flight. */
+    fun setNightModeBusy(busy: Boolean)
 
     /** Shows the device system information dialog. */
     fun showDeviceInfoDialog(items: List<SystemInfoItem>)
@@ -86,4 +108,10 @@ enum class DeviceSwitch {
 
     /** Developer option: stay awake while plugged in (stay_on_while_plugged_in). */
     STAY_AWAKE,
+
+    /** Developer option: destroy activities as soon as the user leaves them (always_finish_activities). */
+    DONT_KEEP_ACTIVITIES,
+
+    /** Developer option: set all three animation scales to 0, or restore them to 1x (window/transition/animator scales). */
+    DISABLE_ANIMATIONS,
 }

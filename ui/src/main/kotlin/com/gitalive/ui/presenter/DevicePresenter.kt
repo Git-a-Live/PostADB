@@ -5,6 +5,8 @@ import com.gitalive.domain.AdbCommandLine
 import com.gitalive.domain.AdbShellCommands
 import com.gitalive.domain.DeviceDebugCodec
 import com.gitalive.domain.DeviceSwitchCodec
+import com.gitalive.domain.DeviceSwitchSnapshot
+import com.gitalive.domain.NightMode
 import com.gitalive.domain.SystemInfoItem
 import com.gitalive.services.AdbCommands
 import com.gitalive.services.AdbCriticalSection
@@ -35,6 +37,8 @@ class DevicePresenter(
     private val projectBasePath: String? = null,
     private val devicePackage: String = "",
     private val adbSection: AdbCriticalSection = AdbCriticalSection(),
+    private val openLogcat: (() -> Boolean)? = null,
+    private val openProfiler: (() -> Boolean)? = null,
 ) : BasePresenter(scope, ioDispatcher) {
 
     companion object {
@@ -47,20 +51,6 @@ class DevicePresenter(
     private var switchRefreshJob: Job? = null
     private val deviceSelectionListener: (com.gitalive.model.DeviceInfo?) -> Unit = { readAllSwitches() }
 
-    private data class SwitchSnapshot(
-        val wifi: Boolean,
-        val mobileData: Boolean,
-        val airplaneMode: Boolean,
-        val bluetooth: Boolean,
-        val privateDnsEnabled: Boolean,
-        val privateDnsVisible: Boolean,
-        val privateDnsHostname: String,
-        val showTouches: Boolean,
-        val pointerLocation: Boolean,
-        val forceRtl: Boolean,
-        val stayAwake: Boolean,
-    )
-
     fun attach() {
         if (attached) return
         attached = true
@@ -69,13 +59,18 @@ class DevicePresenter(
         view.onShutdown = { shutdownDevice() }
         view.onSwitchChanged = { switch, enabled -> setSwitch(switch, enabled) }
         view.onPrivateDnsHostnameChanged = { hostname -> setPrivateDnsHostname(hostname) }
+        view.onNightModeChanged = { mode -> setNightMode(mode) }
         view.onOpenRunningDevices = { openRunningDevicesWindow() }
+        view.onOpenLogcat = { openLogcatWindow() }
+        view.onOpenProfiler = { openProfilerWindow() }
         view.onShowDeviceInfo = { showDeviceInfo() }
         view.onKeyPressed = { keyCode -> sendKeyEvent(keyCode) }
         view.onGenerateBugReport = { generateBugReport() }
         view.onArtCompileState = { showArtCompileState() }
         view.onSimulateDeviceState = { showBatteryStateDialog() }
         view.onShowActivitySnapshot = { showActivitySnapshot() }
+        view.onShowConnectivityDiagnostics = { showConnectivityDiagnostics() }
+        view.onShowNetworkStats = { showNetworkStats() }
         devices.addDeviceSelectionListener(deviceSelectionListener)
         readAllSwitches()
     }
@@ -89,13 +84,18 @@ class DevicePresenter(
         view.onShutdown = null
         view.onSwitchChanged = null
         view.onPrivateDnsHostnameChanged = null
+        view.onNightModeChanged = null
         view.onOpenRunningDevices = null
+        view.onOpenLogcat = null
+        view.onOpenProfiler = null
         view.onShowDeviceInfo = null
         view.onKeyPressed = null
         view.onGenerateBugReport = null
         view.onArtCompileState = null
         view.onSimulateDeviceState = null
         view.onShowActivitySnapshot = null
+        view.onShowConnectivityDiagnostics = null
+        view.onShowNetworkStats = null
         devices.removeDeviceSelectionListener(deviceSelectionListener)
     }
 
@@ -163,6 +163,26 @@ class DevicePresenter(
             val opened = opener()
             if (!opened) {
                 view.setQuickCommandStatus(MyMessageBundle.message("adb.device.runningDevicesUnavailable"), null, isError = true)
+            }
+        }
+    }
+
+    private fun openLogcatWindow() {
+        val opener = openLogcat ?: return
+        launchSafely("open Logcat") {
+            val opened = opener()
+            if (!opened) {
+                view.setQuickCommandStatus(MyMessageBundle.message("adb.dev.logcatUnavailable"), null, isError = true)
+            }
+        }
+    }
+
+    private fun openProfilerWindow() {
+        val opener = openProfiler ?: return
+        launchSafely("open Profiler") {
+            val opened = opener()
+            if (!opened) {
+                view.setDebugStatus(MyMessageBundle.message("adb.dev.profilerUnavailable"), null, isError = true)
             }
         }
     }
@@ -312,6 +332,51 @@ class DevicePresenter(
         }
     }
 
+    private fun showConnectivityDiagnostics() {
+        showRawDiagnostic(
+            action = "read connectivity diagnostics",
+            command = DeviceDebugCodec.CONNECTIVITY_DIAGNOSTIC_COMMAND,
+            titleKey = "adb.debug.connectivityTitle",
+            summaryKey = "adb.debug.connectivitySummary"
+        )
+    }
+
+    private fun showNetworkStats() {
+        showRawDiagnostic(
+            action = "read network stats",
+            command = DeviceDebugCodec.NETWORK_STATS_COMMAND,
+            titleKey = "adb.debug.networkStatsTitle",
+            summaryKey = "adb.debug.networkStatsSummary"
+        )
+    }
+
+    /** Runs a fixed read-only diagnostic command and shows its raw output in a result dialog. */
+    private fun showRawDiagnostic(action: String, command: String, titleKey: String, summaryKey: String) {
+        val device = devices.getCurrentDevice() ?: run {
+            reportMissingDevice(debug = true)
+            return
+        }
+        val acquisition = acquireAction(debug = true) ?: return
+        launchSafely(action, onError = {
+            reportStatusError(it.message.orEmpty(), debug = true)
+        }) {
+            try {
+                val output = withContext(ioDispatcher) { adb.executeShell(device, command) }
+                if (output.startsWith(ADB_ERROR_PREFIX)) {
+                    reportStatusError(output.removePrefix(ADB_ERROR_PREFIX).trim(), output.ifEmpty { null }, debug = true)
+                    return@launchSafely
+                }
+                view.showTextResultDialog(
+                    MyMessageBundle.message(titleKey),
+                    MyMessageBundle.message(summaryKey),
+                    output
+                )
+            } finally {
+                releaseAction(acquisition)
+            }
+        }
+    }
+
     /** Resolves the foreground package from the top resumed activity; empty when unknown. */
     private suspend fun topPackage(device: com.gitalive.model.DeviceInfo): String {
         val snapshot = adb.executeShell(device, "dumpsys activity activities | grep -m1 topResumedActivity")
@@ -357,60 +422,46 @@ class DevicePresenter(
     }
 
     private suspend fun refreshSwitches(device: com.gitalive.model.DeviceInfo) {
-        val snapshot = readSwitchSnapshot(device)
+        val snapshot = readSwitchSnapshot(device) ?: return
         applySwitchSnapshot(device, snapshot)
     }
 
     /** Re-reads switches after a toggle; the caller holds [switchMutex]. */
     private suspend fun refreshSwitchesUnchecked(device: com.gitalive.model.DeviceInfo) {
-        val snapshot = readSwitchSnapshot(device)
+        val snapshot = readSwitchSnapshot(device) ?: return
         applySwitchSnapshot(device, snapshot)
     }
 
-    /** Reads all switch states on the IO dispatcher; callers apply the result on the EDT scope. */
-    private suspend fun readSwitchSnapshot(device: com.gitalive.model.DeviceInfo): SwitchSnapshot =
+    /**
+     * Reads all switch states in one adb shell call on the IO dispatcher; callers apply the result
+     * on the EDT scope. Returns null on an adb failure or malformed output, leaving the previous
+     * UI state untouched.
+     */
+    private suspend fun readSwitchSnapshot(device: com.gitalive.model.DeviceInfo): DeviceSwitchSnapshot? =
         withContext(ioDispatcher) {
-            val wifi = adb.executeShell(device, AdbShellCommands.READ_WIFI)
-            val data = adb.executeShell(device, AdbShellCommands.READ_MOBILE_DATA)
-            val airplane = adb.executeShell(device, AdbShellCommands.READ_AIRPLANE_MODE)
-            val bluetooth = adb.executeShell(device, AdbShellCommands.READ_BLUETOOTH)
-            val dnsMode = adb.executeShell(device, AdbShellCommands.READ_PRIVATE_DNS_MODE)
-            val mode = DeviceSwitchCodec.parsePrivateDnsMode(dnsMode)
-            val specifier = adb.executeShell(device, AdbShellCommands.READ_PRIVATE_DNS_SPECIFIER)
-            val touches = adb.executeShell(device, AdbShellCommands.READ_SHOW_TOUCHES)
-            val pointer = adb.executeShell(device, AdbShellCommands.READ_POINTER_LOCATION)
-            val rtlGlobal = adb.executeShell(device, AdbShellCommands.READ_FORCE_RTL)
-            val rtl = DeviceSwitchCodec.parseForceRtlGlobal(rtlGlobal) ?: DeviceSwitchCodec.parseForceRtlProperty(
-                adb.executeShell(device, "getprop ${AdbShellCommands.FORCE_RTL_PROPERTY}")
-            )
-            val stayAwake = adb.executeShell(device, AdbShellCommands.READ_STAY_AWAKE)
-            SwitchSnapshot(
-                wifi = DeviceSwitchCodec.parseSettingsFlag(wifi),
-                mobileData = DeviceSwitchCodec.parseSettingsFlag(data),
-                airplaneMode = DeviceSwitchCodec.parseAirplaneMode(airplane),
-                bluetooth = DeviceSwitchCodec.parseSettingsFlag(bluetooth),
-                privateDnsEnabled = mode != AdbShellCommands.PRIVATE_DNS_OFF,
-                privateDnsVisible = mode == AdbShellCommands.PRIVATE_DNS_HOSTNAME,
-                privateDnsHostname = DeviceSwitchCodec.parsePrivateDnsSpecifier(specifier),
-                showTouches = DeviceSwitchCodec.parseSystemFlag(touches),
-                pointerLocation = DeviceSwitchCodec.parseSystemFlag(pointer),
-                forceRtl = rtl,
-                stayAwake = DeviceSwitchCodec.parseStayAwake(stayAwake),
-            )
+            val output = adb.executeShell(device, AdbShellCommands.READ_SWITCH_SNAPSHOT)
+            if (output.startsWith(ADB_ERROR_PREFIX)) return@withContext null
+            DeviceSwitchCodec.parseSwitchSnapshot(output)
         }
 
-    private fun applySwitchSnapshot(device: com.gitalive.model.DeviceInfo, snapshot: SwitchSnapshot) {
+    private fun applySwitchSnapshot(device: com.gitalive.model.DeviceInfo, snapshot: DeviceSwitchSnapshot) {
         if (devices.getCurrentDevice() != device) return
         view.setSwitchState(DeviceSwitch.WIFI, snapshot.wifi)
         view.setSwitchState(DeviceSwitch.MOBILE_DATA, snapshot.mobileData)
         view.setSwitchState(DeviceSwitch.AIRPLANE_MODE, snapshot.airplaneMode)
         view.setSwitchState(DeviceSwitch.BLUETOOTH, snapshot.bluetooth)
-        view.setSwitchState(DeviceSwitch.PRIVATE_DNS, snapshot.privateDnsEnabled)
-        view.setPrivateDnsHostnameVisible(snapshot.privateDnsVisible, snapshot.privateDnsHostname)
+        view.setSwitchState(DeviceSwitch.PRIVATE_DNS, snapshot.privateDnsMode != AdbShellCommands.PRIVATE_DNS_OFF)
+        view.setPrivateDnsHostnameVisible(
+            snapshot.privateDnsMode == AdbShellCommands.PRIVATE_DNS_HOSTNAME,
+            snapshot.privateDnsSpecifier
+        )
         view.setSwitchState(DeviceSwitch.SHOW_TOUCHES, snapshot.showTouches)
         view.setSwitchState(DeviceSwitch.POINTER_LOCATION, snapshot.pointerLocation)
         view.setSwitchState(DeviceSwitch.FORCE_RTL, snapshot.forceRtl)
         view.setSwitchState(DeviceSwitch.STAY_AWAKE, snapshot.stayAwake)
+        view.setSwitchState(DeviceSwitch.DONT_KEEP_ACTIVITIES, snapshot.dontKeepActivities)
+        view.setSwitchState(DeviceSwitch.DISABLE_ANIMATIONS, snapshot.animationsDisabled)
+        view.setNightMode(snapshot.nightMode)
     }
 
     private fun setSwitch(switch: DeviceSwitch, enabled: Boolean) {
@@ -470,6 +521,68 @@ class DevicePresenter(
         DeviceSwitch.POINTER_LOCATION -> AdbShellCommands.setPointerLocation(enabled)
         DeviceSwitch.FORCE_RTL -> AdbShellCommands.setForceRtl(enabled)
         DeviceSwitch.STAY_AWAKE -> AdbShellCommands.setStayAwake(enabled)
+        DeviceSwitch.DONT_KEEP_ACTIVITIES -> AdbShellCommands.setAlwaysFinishActivities(enabled)
+        DeviceSwitch.DISABLE_ANIMATIONS -> AdbShellCommands.setAnimationsDisabled(enabled)
+    }
+
+    private fun setNightMode(mode: NightMode) {
+        val device = devices.getCurrentDevice() ?: run {
+            reportMissingDevice()
+            return
+        }
+        val acquisition = acquireAction() ?: return
+        val message = MyMessageBundle.message(
+            "adb.dev.confirm.nightMode",
+            device.displayName,
+            MyMessageBundle.message(mode.labelKey())
+        )
+        if (!view.confirm(MyMessageBundle.message("adb.dev.confirm.title"), message)) {
+            releaseAction(acquisition)
+            return
+        }
+        if (!isStillCurrent(device)) {
+            releaseAction(acquisition)
+            reportDeviceChanged()
+            return
+        }
+        launchSafely("set night mode ${mode.name}", onError = {
+            reportStatusError(it.message.orEmpty())
+        }) {
+            try {
+                // Mark the options busy before waiting on the switch lock so the click has immediate feedback.
+                view.setNightModeBusy(true)
+                switchMutex.withLock {
+                    val output = withContext(ioDispatcher) {
+                        adb.executeShell(device, nightModeCommand(mode))
+                    }
+                    val error = errorOf(output)
+                    if (error != null) {
+                        reportStatusError(error, output.ifEmpty { null })
+                    }
+                    refreshSwitchesUnchecked(device)
+                }
+            } finally {
+                view.setNightModeBusy(false)
+                releaseAction(acquisition)
+            }
+        }
+    }
+
+    /** Only the three clickable options are accepted; [NightMode.CUSTOM]/[NightMode.UNKNOWN] are read-only states. */
+    private fun nightModeCommand(mode: NightMode): String = when (mode) {
+        NightMode.DAY -> AdbShellCommands.DAY_MODE
+        NightMode.NIGHT -> AdbShellCommands.NIGHT_MODE
+        NightMode.AUTO -> AdbShellCommands.AUTO_MODE
+        NightMode.CUSTOM, NightMode.UNKNOWN ->
+            throw IllegalArgumentException("night mode $mode is not selectable")
+    }
+
+    private fun NightMode.labelKey(): String = when (this) {
+        NightMode.DAY -> "adb.dev.night.day"
+        NightMode.NIGHT -> "adb.dev.night.night"
+        NightMode.AUTO -> "adb.dev.night.auto"
+        NightMode.CUSTOM -> "adb.dev.night.custom"
+        NightMode.UNKNOWN -> "adb.dev.night.unknown"
     }
 
     private fun setPrivateDnsHostname(hostname: String) {
@@ -634,5 +747,7 @@ class DevicePresenter(
         DeviceSwitch.POINTER_LOCATION -> "adb.dev.switch.pointerLocation"
         DeviceSwitch.FORCE_RTL -> "adb.dev.switch.forceRtl"
         DeviceSwitch.STAY_AWAKE -> "adb.dev.switch.stayAwake"
+        DeviceSwitch.DONT_KEEP_ACTIVITIES -> "adb.dev.switch.dontKeepActivities"
+        DeviceSwitch.DISABLE_ANIMATIONS -> "adb.dev.switch.disableAnimations"
     }
 }

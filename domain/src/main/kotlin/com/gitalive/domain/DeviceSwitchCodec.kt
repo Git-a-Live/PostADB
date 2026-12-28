@@ -1,6 +1,36 @@
 package com.gitalive.domain
 
 /**
+ * System night mode reported by `cmd uimode night`. [DAY], [NIGHT] and [AUTO] are directly
+ * selectable; [CUSTOM] covers the AOSP schedule/bedtime modes and [UNKNOWN] covers unreadable or
+ * unrecognized output.
+ */
+enum class NightMode {
+    DAY,
+    NIGHT,
+    AUTO,
+    CUSTOM,
+    UNKNOWN,
+}
+
+/** Parsed state of all device switches read by [DeviceSwitchCodec.parseSwitchSnapshot]. */
+data class DeviceSwitchSnapshot(
+    val wifi: Boolean,
+    val mobileData: Boolean,
+    val airplaneMode: Boolean,
+    val bluetooth: Boolean,
+    val privateDnsMode: String,
+    val privateDnsSpecifier: String,
+    val showTouches: Boolean,
+    val pointerLocation: Boolean,
+    val forceRtl: Boolean,
+    val stayAwake: Boolean,
+    val nightMode: NightMode,
+    val dontKeepActivities: Boolean,
+    val animationsDisabled: Boolean,
+)
+
+/**
  * Parses device switch state from shell output and validates inputs for switch-backed settings.
  * State is always re-read after a change so the control reflects the device, not the click.
  */
@@ -55,6 +85,89 @@ object DeviceSwitchCodec {
 
     /** System property `debug.force_rtl` read as a boolean. */
     fun parseForceRtlProperty(output: String): Boolean = parseSystemPropertyFlag(output)
+
+    /**
+     * Parses `cmd uimode night` output of the form `Night mode: <value>`.
+     * `no` maps to [NightMode.DAY], `yes` to [NightMode.NIGHT], `auto` to [NightMode.AUTO],
+     * `custom_schedule`/`custom_bedtime` to [NightMode.CUSTOM]; unreadable or unrecognized output
+     * maps to [NightMode.UNKNOWN].
+     */
+    fun parseNightMode(output: String): NightMode {
+        val value = output.lineSequence()
+            .map { it.trim().lowercase() }
+            .firstOrNull { it.startsWith(NIGHT_MODE_PREFIX) }
+            ?.substringAfter(NIGHT_MODE_PREFIX)
+            ?.trim()
+        return when (value) {
+            "no" -> NightMode.DAY
+            "yes" -> NightMode.NIGHT
+            "auto" -> NightMode.AUTO
+            "custom_schedule", "custom_bedtime" -> NightMode.CUSTOM
+            else -> NightMode.UNKNOWN
+        }
+    }
+
+    private const val NIGHT_MODE_PREFIX = "night mode:"
+
+    /**
+     * Parses the marked sections emitted by `AdbShellCommands.READ_SWITCH_SNAPSHOT`. Returns null
+     * when any expected marker is missing or appears more than once, so callers can keep the
+     * previous snapshot instead of applying defaults from a truncated read.
+     */
+    fun parseSwitchSnapshot(output: String): DeviceSwitchSnapshot? {
+        val sections = splitSnapshotSections(output) ?: return null
+        fun section(marker: String): String = sections.getValue(marker)
+        val rtlGlobal = parseForceRtlGlobal(section(AdbShellCommands.SnapshotMarker.FORCE_RTL_GLOBAL))
+        return DeviceSwitchSnapshot(
+            wifi = parseSettingsFlag(section(AdbShellCommands.SnapshotMarker.WIFI)),
+            mobileData = parseSettingsFlag(section(AdbShellCommands.SnapshotMarker.MOBILE_DATA)),
+            airplaneMode = parseAirplaneMode(section(AdbShellCommands.SnapshotMarker.AIRPLANE_MODE)),
+            bluetooth = parseSettingsFlag(section(AdbShellCommands.SnapshotMarker.BLUETOOTH)),
+            privateDnsMode = parsePrivateDnsMode(section(AdbShellCommands.SnapshotMarker.PRIVATE_DNS_MODE)),
+            privateDnsSpecifier = parsePrivateDnsSpecifier(section(AdbShellCommands.SnapshotMarker.PRIVATE_DNS_SPECIFIER)),
+            showTouches = parseSystemFlag(section(AdbShellCommands.SnapshotMarker.SHOW_TOUCHES)),
+            pointerLocation = parseSystemFlag(section(AdbShellCommands.SnapshotMarker.POINTER_LOCATION)),
+            forceRtl = rtlGlobal ?: parseForceRtlProperty(section(AdbShellCommands.SnapshotMarker.FORCE_RTL_PROPERTY)),
+            stayAwake = parseStayAwake(section(AdbShellCommands.SnapshotMarker.STAY_AWAKE)),
+            nightMode = parseNightMode(section(AdbShellCommands.SnapshotMarker.NIGHT_MODE)),
+            dontKeepActivities = parseSettingsFlag(section(AdbShellCommands.SnapshotMarker.ALWAYS_FINISH_ACTIVITIES)),
+            animationsDisabled = parseAnimationsDisabled(section(AdbShellCommands.SnapshotMarker.ANIMATION_SCALES)),
+        )
+    }
+
+    private fun splitSnapshotSections(output: String): Map<String, String>? {
+        val markers = AdbShellCommands.SnapshotMarker.ALL.toSet()
+        val sections = mutableMapOf<String, String>()
+        var current: String? = null
+        val lines = mutableListOf<String>()
+        fun flush() {
+            val marker = current ?: return
+            sections[marker] = lines.joinToString("\n")
+            lines.clear()
+        }
+        for (line in output.lineSequence()) {
+            val trimmed = line.trim()
+            if (trimmed in markers) {
+                flush()
+                if (trimmed in sections) return null
+                current = trimmed
+            } else if (current != null) {
+                lines += line.trimEnd('\r')
+            }
+        }
+        flush()
+        return if (markers.all { it in sections }) sections else null
+    }
+
+    /**
+     * Interprets the three animation scale values (window, transition, animator) as one switch:
+     * disabled only when all three parse as zero. Missing, unset ("null") or non-numeric values
+     * count as enabled (the AOSP defaults are 1x).
+     */
+    fun parseAnimationsDisabled(output: String): Boolean {
+        val values = output.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        return values.size >= 3 && values.take(3).all { it.toFloatOrNull() == 0f }
+    }
 
     /**
      * Settings.Global `stay_on_while_plugged_in` is a bit mask; any non-zero value means the

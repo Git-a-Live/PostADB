@@ -13,10 +13,14 @@ import com.gitalive.domain.IntentFields
 import com.gitalive.domain.MonkeyCommandCodec
 import com.gitalive.domain.MonkeyFields
 import com.gitalive.domain.PermissionFields
+import com.gitalive.domain.SettingsEntry
+import com.gitalive.domain.SettingsFields
+import com.gitalive.domain.SettingsNamespace
 import com.gitalive.ui.view.CommandsView
 import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.ComboBox
+import com.intellij.openapi.ui.Messages
 import com.intellij.ui.TextFieldWithStoredHistory
 import com.intellij.ui.components.JBCheckBox
 import com.intellij.ui.components.JBPanel
@@ -243,12 +247,25 @@ class CommandsPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLa
     override var onWmHistory: (() -> Unit)?
         get() = wmSection.onHistory
         set(value) { wmSection.onHistory = value }
+    override var onSettingsRun: ((SettingsFields) -> Unit)?
+        get() = settingsSection.onRun
+        set(value) { settingsSection.onRun = value }
+    override var onSettingsCopy: ((SettingsFields) -> Unit)?
+        get() = settingsSection.onCopy
+        set(value) { settingsSection.onCopy = value }
+    override var onSettingsHistory: (() -> Unit)?
+        get() = settingsSection.onHistory
+        set(value) { settingsSection.onHistory = value }
+    override var onSettingsLoadEntries: ((SettingsNamespace, String) -> Unit)?
+        get() = settingsSection.onLoadEntries
+        set(value) { settingsSection.onLoadEntries = value }
 
     private val tabs = JBTabbedPane()
     private val contentSection = ContentSection(project)
     private val permissionSection = PermissionSection(project)
     private val inputSection = InputSection(project)
     private val wmSection = WmSection(project)
+    private val settingsSection = SettingsSection(project)
     private val intentTypeCombo = ComboBox(DefaultComboBoxModel(intentCommandLabels())).applyWrapContentWidth()
     private val intentActionField = HistoryFields.stored(HistoryFields.Keys.INTENT_ACTION, "adb.intent.actionHint")
     private val intentDataField = HistoryFields.stored(HistoryFields.Keys.INTENT_DATA, "adb.intent.dataHint")
@@ -346,6 +363,7 @@ class CommandsPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLa
         addSectionTab("adb.tab.deeplink") { createDeeplinkSection() }
         addSectionTab("adb.ops.inputTitle") { createMergedInputSection() }
         addSectionTab("adb.wm.title") { wmSection.component }
+        addSectionTab("adb.setting.title") { settingsSection.component }
         addSectionTab("adb.content.title") { contentSection.component }
         addOpsTab("adb.ops.installTitle") { createInstallSection() }
         addOpsTab("adb.ops.actionsTitle") { createPackageSection() }
@@ -411,6 +429,9 @@ class CommandsPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLa
         CommandResultDialog(project, title, summary, output, isError).show()
     }
 
+    override fun confirm(title: String, message: String): Boolean =
+        Messages.showYesNoDialog(project, message, title, Messages.getQuestionIcon()) == Messages.YES
+
     override fun setContentFields(fields: ContentFields) = contentSection.setFields(fields)
 
     override fun showContentHistory(history: List<String>, onPick: (String) -> Unit) =
@@ -430,6 +451,16 @@ class CommandsPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLa
 
     override fun showWmHistory(history: List<String>, onPick: (String) -> Unit) =
         wmSection.showHistory(history, onPick)
+
+    override fun setSettingsFields(fields: SettingsFields) = settingsSection.setFields(fields)
+
+    override fun showSettingsHistory(history: List<String>, onPick: (String) -> Unit) =
+        settingsSection.showHistory(history, onPick)
+
+    override fun setSettingsEntriesBusy(busy: Boolean) = settingsSection.setEntriesBusy(busy)
+
+    override fun showSettingsEntries(namespace: String, entries: List<SettingsEntry>) =
+        settingsSection.showEntries(namespace, entries)
 
     override fun setIntentFields(fields: IntentFields) {
         intentTypeCombo.selectedIndex = fields.command.ordinal
