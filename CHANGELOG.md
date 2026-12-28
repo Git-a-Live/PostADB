@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [2.2026.1229] - 2026-12-29
+
 ### Added
 
 - External ADB conflict reporting: a non-adb listener on port 5037, a server version mismatch, a
