@@ -10,13 +10,13 @@ leaving the IDE.
 <!-- plugin-description:start -->
 **PostADB** adds a visual ADB control panel to Android Studio so you can operate connected devices and emulators without typing adb commands in a terminal.
 
-- **Structured Commands**: Intent sender with typed extras; Permission grant/revoke with a filterable AOSP permission presets list; Monkey stress-test builder; deeplink builder; Input gesture, key event and text builders; Wm commands; Settings read/write (settings get/put/delete/list, confirmation before writes and deletes, and a filterable Device keys picker); Content Provider operations with typed bindings; APK/APKM/APKS installation with install options, target user and ABI, with bundletool guidance for .apks sets and .aab bundles; third-party package operations; and file push with a device directory tree picker.
-- **Device Control**: switches for Wi-Fi, Mobile Data, Airplane Mode, Bluetooth, Private DNS, Show Taps, Pointer Location, Force RTL, Stay Awake While Charging, Don't Keep Activities and Disable Animations, plus a day/night mode selector (state read from the device and changes confirmed); D-pad, Reboot and Shut Down with confirmations; debug tools for Temporary Root, Make Filesystem Writable, Device System Info, Bug Report, ART Compile State, Battery State, Activity Snapshot, Connectivity Diagnostics and Network Stats; and links to Running Devices, Logcat and Profiler.
-- **Custom Commands**: multi-line command input for adb and shell commands, optional remark, execution in the IDE terminal, and a persisted command list with per-item and batch deletion.
-- **History and convenience**: persistent dropdown history for manual inputs, per-builder command history with configurable limits for Intent, Deeplink, Monkey, Content, Permission, Input, Wm and Settings, input hints, clipped-label hover tooltips, and unified result dialogs with copyable output.
+- **Structured Commands**: Intent sender with typed extras; Permission grant/revoke with a filterable AOSP permission presets list; Monkey stress-test builder with structured options; deeplink builder with key/value query rows and extra options; Gesture Input, Key Input (single key and key combination) and multi-line Text Input builders; Wm commands; Settings read/write (settings get/put/delete/list, confirmation before writes and deletes, and a filterable Device keys picker); Content Provider operations with typed bindings; APK/APKM/APKS installation with install options, target user and ABI, with bundletool guidance for .apks sets and .aab bundles; third-party package operations; and file push with a device directory tree picker.
+- **Device Control**: switches for Wi-Fi, Mobile Data, Airplane Mode, Bluetooth, Private DNS, Show Taps, Pointer Location, Force RTL, Stay Awake While Charging, Don't Keep Activities and Disable Animations, plus a day/night mode selector (state read from the device and changes confirmed); D-pad, Reboot and Shut Down with confirmations (disabled while no device is selected); debug tools for Temporary Root, Make Filesystem Writable, Device System Info, Bug Report, ART Compile State, Battery State, Activity Snapshot, Connectivity Diagnostics and Network Stats; and links to Running Devices, Logcat and Profiler.
+- **Custom Commands**: multi-line command input for adb and shell commands, optional remark, an ADB Help link, execution in the IDE terminal, and a persisted command list with per-item and batch deletion.
+- **History and convenience**: persistent dropdown history for manual inputs, per-builder command history with configurable limits for Intent, Deeplink, Monkey, Content, Permission, Input, Key Input, Wm and Settings, input hints, clipped-label hover tooltips, and unified result dialogs with copyable output.
 - **Configuration and languages**: settings for history limits, default Monkey debug flags and configuration backup/restore; built-in English, Simplified Chinese, French and Russian UI with automatic language detection, manual switching and import/export of external language packs.
 
-ADB commands target the device selected in the tool window. Wireless devices can be attached with Connect by IP.
+ADB commands target the device selected in the tool window. Wireless devices can be attached with Connect by IP; a selected TCP/IP device can be disconnected from the device bar.
 
 **Requirements:** Android Studio with the Android plugin and the bundled Terminal plugin, and Android SDK platform tools (adb) available on the machine.
 <!-- plugin-description:end -->
@@ -24,13 +24,17 @@ ADB commands target the device selected in the tool window. Wireless devices can
 ## Features
 
 - **Device selection bar**: lists visible ADB devices, keeps the current selection in sync with
-  device polling and supports wireless debugging through **Connect by IP**.
+  device polling, supports wireless debugging through **Connect by IP** (the dialog shows the
+  connection result inline, refreshes the device list, selects the new device and closes on
+  success), and offers **Disconnect** for the selected TCP/IP device (`host:port`) after
+  confirmation. Disconnect is unavailable for USB and emulator serials and while no device is
+  selected; `adb disconnect` failures are reported in an error dialog.
 - **Structured Commands tab**:
   - **Intent**: a structured sender supporting `am broadcast`, `am start`, `am startservice` and
     `am start-foreground-service`, with fields for Action, Data, MIME Type, Category, Component,
     Package, Flags, Options and Display ID, plus dynamically added typed extras (`--es`, `--esn`,
-    `--ez`, `--ei`, `--el`, `--ef`, `--ed`, `--eu`, `--ecn`, `--eia`, `--ela`, `--efa`, `--esa`).
-    Send, Copy and History actions.
+    `--ez`, `--ei`, `--el`, `--ef`, `--ed`, `--eu`, `--ecn`, `--eia`, `--ela`, `--efa`, `--esa`)
+    with add/remove row buttons. Send, Copy and History actions.
   - **Permissions**: `pm grant` and `pm revoke` with package, permission and user fields, plus a
     filterable AOSP permission preset list loaded from the highest installed Android SDK, or from a
     cache / the official Android developer documentation (outside mainland China only the global
@@ -38,15 +42,25 @@ ADB commands target the device selected in the tool window. Wireless devices can
     mirror are queried in parallel and the first successful response wins, with a near-simultaneous
     tie preferring the global site). Apply, Copy and History actions.
   - **Monkey**: a structured stress-test builder (package, event count, seed, throttle, verbosity
-    level, ignore-crashes/ignore-timeouts flags and extra options) with Run, Stop, Copy and History
-    actions.
-  - **Deeplink**: a structured deeplink builder (Action, Scheme, Host, Path, Query, Display ID)
-    with Go, Copy and History actions.
-  - **Input**: a structured input gesture builder (tap, swipe, drag and drop, roll, motion event,
-    key event, key combination, text) with source, coordinates, duration, key, text, options and
-    Display ID; key event sending with `KEYCODE_*` completion loaded from the installed Android
-    SDK, `--longpress`/`--doubletap`/`--async` options, delay and hold-duration fields (with a
-    conflict hint); and text input. Run, Copy and History actions.
+    level, ignore-crashes/ignore-timeouts flags) with structured option rows: 34 AOSP `monkey`
+    flags with localized descriptions and a value field, boolean switches that hide the value
+    field, custom flags, and add/remove row buttons. Run, Stop, Copy and History actions.
+  - **Deeplink**: a structured deeplink builder (Action, Scheme, Host, Path, key/value Query rows
+    with add/remove buttons, Display ID and Extra options such as `-p`, `-n`, `-f` or `-W`
+    appended after the `-d` URI) with Go, Copy and History actions; Go runs the complete
+    `am start` command including `--display` and the extra options.
+  - **Gesture Input**: a structured gesture builder (tap, swipe, drag and drop, roll, motion
+    event) with source, coordinates, duration, motion action and Display ID; Run, Copy and
+    History actions.
+  - **Key Input**: Single key and Key combination modes. Single key sends `input [-d] keyevent`
+    with `KEYCODE_*` completion loaded from the installed Android SDK,
+    `--longpress`/`--doubletap`/`--async` options, delay and hold-duration fields (with a conflict
+    hint); Key combination sends `input [-d] keycombination [-t <ms>] <key> <key>...`, hides the
+    keyevent-only options, reuses the hold-duration field as `-t`, completes `KEYCODE_*` names
+    token by token and requires at least two key codes (inline hint). Copy, History and Send
+    actions; sent key commands are kept in a persisted Key History list.
+  - **Text Input**: a multi-line text area with placeholder, Display ID field and Clear all,
+    History and Send actions; sent texts are stored in the text history dialog.
   - **Wm**: display size, density, scaling and dismiss keyguard commands with Set/Reset actions,
     Display ID targeting for size, density and scaling, and history.
   - **Settings**: `settings get`, `put`, `delete` and `list` commands for the `system`, `secure`
@@ -56,7 +70,8 @@ ADB commands target the device selected in the tool window. Wireless devices can
     filterable key/value table and fills the selected entry into the form. Run, Copy and History
     actions.
   - **Content Provider**: `content` query, insert, update, delete and call commands with URI,
-    user, projection, selection, sort, method, argument and typed bindings.
+    user, projection, selection, sort, method, argument and typed bindings with add/remove row
+    buttons.
   - **Install**: install `.apk`, `.apkm` and `.apks` files through a file chooser or drag and drop.
     Single APKs use `adb install`; `.apkm`/`.apks` archives are unpacked to a temporary directory
     and installed with `adb install-multiple`, then cleaned up. Install option toggles (`-r`, `-d`,
@@ -78,7 +93,9 @@ ADB commands target the device selected in the tool window. Wireless devices can
     States are read from the device, a change requires confirmation, and the state is re-read from
     the device afterwards.
   - **Device Operations**: a D-pad cluster (up/left/OK/right/down), Reboot and Shut Down with
-    confirmation dialogs, and footer links that open the Running Devices and Logcat tool windows.
+    confirmation dialogs (both disabled while no device is selected; Shut Down uses the
+    destructive red button style), and footer links that open the Running Devices and Logcat tool
+    windows.
   - **Device Debug**: Temporary Root (`adb root`, shown in a result dialog), Make Filesystem
     Writable (`adb remount`), Device System Info dialog with per-item copy, Generate Bug Report
     (saved under the project's `bugreports/` directory), ART Compile State for the foreground
@@ -87,9 +104,10 @@ ADB commands target the device selected in the tool window. Wireless devices can
     output) and Network Stats (`dumpsys netstats detail` raw output), plus a footer link that opens
     the Profiler tool window.
 - **Custom Commands tab**: a multi-line command input accepting `adb ...` commands and ADB shell
-  commands, an optional remark and a command input hint. Run executes the command in a new IDE
-  terminal tab; Save persists it to a list (up to 100 commands, duplicates rejected) with
-  per-item Run/Delete and batch deletion confirmed in dialogs.
+  commands, an optional remark and a command input hint. An **ADB Help** link opens a new
+  terminal tab running `adb help`. Run executes the command in a new IDE terminal tab; Save
+  persists it to a list (up to 100 commands, duplicates rejected) with per-item Run/Delete and
+  batch deletion confirmed in dialogs.
 - **Internationalization**:
   - Built-in English, Simplified Chinese, French and Russian UI resources.
   - On startup the plugin detects the system language (`zh*`, `fr*`, `ru*` map to the matching
@@ -101,13 +119,14 @@ ADB commands target the device selected in the tool window. Wireless devices can
     without rebuilding the plugin. A template of the current system language (or English) can be
     exported from settings as a starting point.
 - **Input experience**: placeholder hints, persistent dropdown history for manually edited fields
-  (APK path, Intent fields and extras, package names, deeplink fields, connect IP, Settings
-  keys/values), per-builder command history, and hover tooltips showing the full label only when a
-  button label is clipped by its width. The tool window degrades gracefully if a tab or the
-  settings page fails to initialize.
+  (APK path, Intent fields and extras, package names, deeplink fields and query key/value rows,
+  Monkey option values, connect IP, Settings keys/values), per-builder command history including
+  Key Input history, hover tooltips showing the full label only when a button label is clipped by
+  its width, and inline error text shown in the platform error color. The tool window degrades
+  gracefully if a tab or the settings page fails to initialize.
 - **Settings** under **Settings/Preferences | Other Settings | PostADB**:
-  - maximum number of history records for Intent, Deeplink, Monkey, Content, Permission, Input, Wm
-    and Settings commands (1-30, default 10);
+  - maximum number of history records for Intent, Deeplink, Monkey, Content, Permission, Input,
+    Key Input, Wm and Settings commands (1-30, default 10);
   - default Monkey debug flags (ignore crashes / ignore timeouts);
   - UI language selector (Auto / English / 简体中文 / Français / Русский / imported languages);
   - language resource import and template export actions;
@@ -135,8 +154,9 @@ archive locally (see [Building from source](#building-from-source)) and install 
 ## Usage
 
 1. Open the **PostADB** tool window on the right side of Android Studio.
-2. Select a device in the top bar, or click **Connect by IP** and enter an address such as
-   `192.168.1.100:5555`.
+2. Select a device in the top bar, click **Connect by IP** and enter an address such as
+   `192.168.1.100:5555` (failures are shown inline in the dialog; a successful connection selects
+   the device), or click **Disconnect** to close a selected TCP/IP connection after confirmation.
 3. Choose a tab:
    - **Structured Commands**: use the Intent, Permissions, Monkey, Deeplink, Input, Wm, Settings,
      Content Provider, Install, Operations and File Transfer sub-tabs. Use **History** to reload a
