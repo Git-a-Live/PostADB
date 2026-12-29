@@ -60,6 +60,7 @@ class CustomCommandsPanel(private val project: Project) :
         margin = JBUI.insets(4, 6)
     }
     private val commandScroll = JBScrollPane(commandArea).apply {
+        border = BorderFactory.createEmptyBorder()
         horizontalScrollBarPolicy = ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER
         verticalScrollBarPolicy = ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED
         verticalScrollBar.unitIncrement = JBUI.scale(16)

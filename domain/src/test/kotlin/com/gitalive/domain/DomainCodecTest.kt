@@ -470,4 +470,42 @@ class DomainCodecTest {
             WmCommandCodec.build(WmFields(type = WmCommandType.SCALING, action = WmAction.SET, scaling = "auto", displayId = "5"))
         )
     }
+
+    @Test
+    fun keyInputCommandCodecBuildsAndParsesBothModes() {
+        val single = KeyInputFields(
+            keys = "4",
+            delayMs = "100",
+            durationMs = "500",
+            displayId = "2",
+            options = setOf(KeyEventOption.LONG_PRESS, KeyEventOption.ASYNC)
+        )
+        val singleCommand = "input -d 2 keyevent --longpress --async --delay 100 --duration 500 4"
+        assertEquals(singleCommand, KeyInputCommandCodec.build(single))
+        assertEquals(single, KeyInputCommandCodec.parse(singleCommand))
+        assertEquals(
+            "--longpress --async --delay 100 --duration 500 4",
+            KeyInputCommandCodec.arguments(single)
+        )
+        assertEquals(
+            "input keyevent --doubletap 29",
+            KeyInputCommandCodec.build(KeyInputFields(keys = "A", options = setOf(KeyEventOption.DOUBLE_TAP))) { "29" }
+        )
+
+        val combination = KeyInputFields(
+            combination = true,
+            keys = "113 29",
+            durationMs = "3000",
+            displayId = "3"
+        )
+        val combinationCommand = "input -d 3 keycombination -t 3000 113 29"
+        assertEquals(combinationCommand, KeyInputCommandCodec.build(combination))
+        assertEquals(combination, KeyInputCommandCodec.parse(combinationCommand))
+        assertEquals(
+            "-t 3000 113 29",
+            KeyInputCommandCodec.arguments(combination)
+        )
+        assertTrue(KeyInputCommandCodec.isEmpty(KeyInputFields(keys = "  ")))
+        assertEquals(KeyInputFields(), KeyInputCommandCodec.parse("input"))
+    }
 }

@@ -62,6 +62,7 @@ class AdbToolsConfigurable : SearchableConfigurable {
     private var contentSpinner: JBIntSpinner? = null
     private var permissionSpinner: JBIntSpinner? = null
     private var inputSpinner: JBIntSpinner? = null
+    private var keySpinner: JBIntSpinner? = null
     private var wmSpinner: JBIntSpinner? = null
     private var settingsSpinner: JBIntSpinner? = null
     private var monkeyDefaultCrashesCheck: JBCheckBox? = null
@@ -125,6 +126,12 @@ class AdbToolsConfigurable : SearchableConfigurable {
             AdbToolsSettings.MAX_HISTORY
         )
         inputSpinner = input
+        val key = JBIntSpinner(
+            settings.maxKeyHistory,
+            AdbToolsSettings.MIN_HISTORY,
+            AdbToolsSettings.MAX_HISTORY
+        )
+        keySpinner = key
         val wm = JBIntSpinner(
             settings.maxWmHistory,
             AdbToolsSettings.MIN_HISTORY,
@@ -238,6 +245,9 @@ class AdbToolsConfigurable : SearchableConfigurable {
             .addComponentToRightColumn(hintLabel(hint))
             .addVerticalGap(JBUI.scale(CONTROL_GAP))
             .addLabeledComponent(MyMessageBundle.message("adb.settings.maxInputRecords"), input)
+            .addComponentToRightColumn(hintLabel(hint))
+            .addVerticalGap(JBUI.scale(CONTROL_GAP))
+            .addLabeledComponent(MyMessageBundle.message("adb.settings.maxKeyRecords"), key)
             .addComponentToRightColumn(hintLabel(hint))
             .addVerticalGap(JBUI.scale(CONTROL_GAP))
             .addLabeledComponent(MyMessageBundle.message("adb.settings.maxWmRecords"), wm)
@@ -421,6 +431,7 @@ class AdbToolsConfigurable : SearchableConfigurable {
             contentSpinner?.number != settings.maxContentHistory ||
             permissionSpinner?.number != settings.maxPermissionHistory ||
             inputSpinner?.number != settings.maxInputHistory ||
+            keySpinner?.number != settings.maxKeyHistory ||
             wmSpinner?.number != settings.maxWmHistory ||
             settingsSpinner?.number != settings.maxSettingsHistory ||
             monkeyDefaultCrashesCheck?.isSelected != settings.monkeyDefaultIgnoreCrashes ||
@@ -445,6 +456,7 @@ class AdbToolsConfigurable : SearchableConfigurable {
         contentSpinner?.let { settings.setMaxContentHistory(it.number) }
         permissionSpinner?.let { settings.setMaxPermissionHistory(it.number) }
         inputSpinner?.let { settings.setMaxInputHistory(it.number) }
+        keySpinner?.let { settings.setMaxKeyHistory(it.number) }
         wmSpinner?.let { settings.setMaxWmHistory(it.number) }
         settingsSpinner?.let { settings.setMaxSettingsHistory(it.number) }
         var rebuild = settings.monkeyDefaultIgnoreCrashes != monkeyDefaultCrashesCheck?.isSelected ||
@@ -468,6 +480,7 @@ class AdbToolsConfigurable : SearchableConfigurable {
         contentSpinner?.number = settings.maxContentHistory
         permissionSpinner?.number = settings.maxPermissionHistory
         inputSpinner?.number = settings.maxInputHistory
+        keySpinner?.number = settings.maxKeyHistory
         wmSpinner?.number = settings.maxWmHistory
         settingsSpinner?.number = settings.maxSettingsHistory
         monkeyDefaultCrashesCheck?.isSelected = settings.monkeyDefaultIgnoreCrashes
@@ -483,6 +496,7 @@ class AdbToolsConfigurable : SearchableConfigurable {
         contentSpinner = null
         permissionSpinner = null
         inputSpinner = null
+        keySpinner = null
         wmSpinner = null
         settingsSpinner = null
         monkeyDefaultCrashesCheck = null

@@ -23,10 +23,10 @@ internal class SettingsSection(project: Project) : CommandSection(project) {
 
     private val actionCombo = ComboBox(
         DefaultComboBoxModel(SettingsAction.entries.map { MyMessageBundle.message(SettingsCommandCodec.actionLabelKey(it)) }.toTypedArray())
-    ).applyWrapContentWidth()
+    )
     private val namespaceCombo = ComboBox(
         DefaultComboBoxModel(SettingsNamespace.entries.map { it.value }.toTypedArray())
-    ).applyWrapContentWidth()
+    )
     private val keyField = HistoryFields.stored(HistoryFields.Keys.SETTING_KEY, FieldHints.SETTING_KEY)
     private val valueField = HistoryFields.stored(HistoryFields.Keys.SETTING_VALUE, FieldHints.SETTING_VALUE)
     private val userField = HistoryFields.stored(HistoryFields.Keys.SETTING_USER, MyMessageBundle.message("adb.setting.userHint"), 10).apply {
@@ -53,7 +53,12 @@ internal class SettingsSection(project: Project) : CommandSection(project) {
                 gridx = 1; gridy = 0
                 fill = GridBagConstraints.NONE
                 weightx = 0.0
-                insets = JBUI.insetsLeft(PanelStyle.BUTTON_GAP + PrimaryButton.outlineInsetPx())
+                insets = JBUI.insets(
+                    0,
+                    PanelStyle.BUTTON_GAP + PrimaryButton.outlineInsetPx(),
+                    0,
+                    PrimaryButton.outlineInsetPx()
+                )
             })
         }
         addRow("adb.setting.keyLabel", keyRow) { currentAction() != SettingsAction.LIST }

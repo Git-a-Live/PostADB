@@ -26,8 +26,8 @@ internal class InputSection(project: Project) : CommandSection(project) {
     var onCopy: ((InputFields) -> Unit)? = null
     var onHistory: (() -> Unit)? = null
 
-    private val gestureCombo = ComboBox(DefaultComboBoxModel(gestureLabels())).applyWrapContentWidth()
-    private val sourceCombo = ComboBox(DefaultComboBoxModel(sourceLabels())).applyWrapContentWidth()
+    private val gestureCombo = ComboBox(DefaultComboBoxModel(gestureLabels()))
+    private val sourceCombo = ComboBox(DefaultComboBoxModel(sourceLabels()))
     private val displayField = HistoryFields.stored(HistoryFields.Keys.DISPLAY_ID, MyMessageBundle.message("adb.input.displayHint"), 6)
     private val xField = HistoryFields.stored(HistoryFields.Keys.INPUT_X, FieldHints.INPUT_X, 8)
     private val yField = HistoryFields.stored(HistoryFields.Keys.INPUT_Y, FieldHints.INPUT_Y, 8)
@@ -36,7 +36,7 @@ internal class InputSection(project: Project) : CommandSection(project) {
     private val durationField = HistoryFields.stored(HistoryFields.Keys.INPUT_DURATION, FieldHints.INPUT_DURATION, 8)
     private val actionCombo = ComboBox(
         DefaultComboBoxModel(InputCommandCodec.MOTION_EVENT_ACTIONS.toTypedArray())
-    ).applyWrapContentWidth()
+    )
 
     companion object {
         private val GESTURES = InputGesture.entries
@@ -139,13 +139,13 @@ internal class WmSection(project: Project) : CommandSection(project) {
     var onCopy: ((WmFields) -> Unit)? = null
     var onHistory: (() -> Unit)? = null
 
-    private val typeCombo = ComboBox(DefaultComboBoxModel(typeLabels())).applyWrapContentWidth()
+    private val typeCombo = ComboBox(DefaultComboBoxModel(typeLabels()))
     private val actionCombo = ComboBox(
         DefaultComboBoxModel(arrayOf(
             MyMessageBundle.message("adb.wm.action.set"),
             MyMessageBundle.message("adb.wm.action.reset")
         ))
-    ).applyWrapContentWidth()
+    )
     private val widthField = HistoryFields.stored(HistoryFields.Keys.WM_SIZE_WIDTH, MyMessageBundle.message("adb.wm.widthHint"), 6)
     private val heightField = HistoryFields.stored(HistoryFields.Keys.WM_SIZE_HEIGHT, MyMessageBundle.message("adb.wm.heightHint"), 6)
     private val unitCombo = ComboBox(
@@ -154,7 +154,7 @@ internal class WmSection(project: Project) : CommandSection(project) {
     private val densityField = HistoryFields.stored(HistoryFields.Keys.WM_DENSITY, MyMessageBundle.message("adb.wm.densityHint"), 6)
     private val scalingCombo = ComboBox(
         DefaultComboBoxModel(WmCommandCodec.SCALING_MODES.map { scalingLabel(it) }.toTypedArray())
-    ).applyWrapContentWidth()
+    )
     private val displayField = HistoryFields.stored(HistoryFields.Keys.DISPLAY_ID, MyMessageBundle.message("adb.wm.displayHint"), 6)
 
     companion object {
@@ -205,7 +205,11 @@ internal class WmSection(project: Project) : CommandSection(project) {
                     gridx = index; gridy = 0
                     fill = if (child is TextFieldWithStoredHistory) GridBagConstraints.HORIZONTAL else GridBagConstraints.NONE
                     weightx = if (child is TextFieldWithStoredHistory) 1.0 else 0.0
-                    insets = JBUI.insets(0, 0, 0, PanelStyle.CONTROL_GAP)
+                    insets = if (index == children.lastIndex) {
+                        JBUI.emptyInsets()
+                    } else {
+                        JBUI.insetsRight(PanelStyle.CONTROL_GAP)
+                    }
                 })
             }
         }

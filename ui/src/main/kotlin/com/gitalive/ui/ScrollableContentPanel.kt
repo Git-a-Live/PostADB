@@ -7,6 +7,7 @@ import java.awt.Dimension
 import java.awt.GridBagLayout
 import java.awt.LayoutManager
 import java.awt.Rectangle
+import javax.swing.BorderFactory
 import javax.swing.JComponent
 import javax.swing.Scrollable
 import javax.swing.SwingConstants
@@ -34,7 +35,8 @@ class ScrollableContentPanel(layout: LayoutManager = GridBagLayout()) :
 /** Wraps panel content in a borderless vertical scroll pane consistent with all tool window tabs. */
 fun createVerticalScroll(content: JComponent): JBScrollPane {
     val scroll = JBScrollPane(content)
-    scroll.border = JBUI.Borders.empty()
+    // Plain EmptyBorder (not a UIResource) so LAF updates cannot restore the default 5/8 scroll pane border.
+    scroll.border = BorderFactory.createEmptyBorder()
     scroll.verticalScrollBar.unitIncrement = JBUI.scale(16)
     return scroll
 }

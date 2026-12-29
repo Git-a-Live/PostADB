@@ -5,6 +5,7 @@ import com.gitalive.domain.DeeplinkFields
 import com.gitalive.domain.DeviceDirectoryListing
 import com.gitalive.domain.InputFields
 import com.gitalive.domain.IntentFields
+import com.gitalive.domain.KeyInputFields
 import com.gitalive.domain.MonkeyFields
 import com.gitalive.domain.PackageAction
 import com.gitalive.domain.PermissionFields
@@ -49,8 +50,9 @@ internal open class CommandsViewStub : CommandsView {
     override var onPushFile: ((String, String) -> Unit)? = null
     override var onListDirectories: ((String, (DeviceDirectoryListing) -> Unit) -> Unit)? = null
     override var onCancelDirectoryListings: (() -> Unit)? = null
-    override var onManualKeySend: ((String, String, String) -> Unit)? = null
-    override var onKeyCombinationSend: ((String, String, String) -> Unit)? = null
+    override var onKeySend: ((KeyInputFields) -> Unit)? = null
+    override var onKeyCopy: ((KeyInputFields) -> Unit)? = null
+    override var onKeyHistory: (() -> Unit)? = null
     override var onTextSend: ((String, String) -> Unit)? = null
     override var onKeyCompletionQuery: ((KeyInputMode, String) -> List<String>)? = null
 
@@ -65,6 +67,8 @@ internal open class CommandsViewStub : CommandsView {
     override fun showPermissionHistory(history: List<String>, onPick: (String) -> Unit) = Unit
     override fun setInputFields(fields: InputFields) = Unit
     override fun showInputHistory(history: List<String>, onPick: (String) -> Unit) = Unit
+    override fun setKeyFields(fields: KeyInputFields) = Unit
+    override fun showKeyHistory(history: List<String>, onPick: (String) -> Unit) = Unit
     override fun setWmFields(fields: WmFields) = Unit
     override fun showWmHistory(history: List<String>, onPick: (String) -> Unit) = Unit
     override fun setSettingsFields(fields: SettingsFields) = Unit

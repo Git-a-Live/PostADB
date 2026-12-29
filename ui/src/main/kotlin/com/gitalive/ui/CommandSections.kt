@@ -214,7 +214,7 @@ internal class ContentSection(project: Project) : CommandSection(project) {
         DefaultComboBoxModel(ContentCommand.entries.map { command ->
             "${MyMessageBundle.message(ContentCommandCodec.commandLabelKey(command))}：${command.subcommand}"
         }.toTypedArray())
-    ).applyWrapContentWidth()
+    )
     private val uriField = HistoryFields.stored(HistoryFields.Keys.CONTENT_URI, FieldHints.CONTENT_URI)
     private val userField = HistoryFields.stored(HistoryFields.Keys.CONTENT_USER, MyMessageBundle.message("adb.content.userHint"), 6)
     private val projectionField = HistoryFields.stored(
@@ -400,7 +400,7 @@ internal class PermissionSection(project: Project) : CommandSection(project) {
         DefaultComboBoxModel(permissionActions.map { action ->
             "${MyMessageBundle.message(PermissionCommandCodec.actionLabelKey(action))}：${action.subcommand}"
         }.toTypedArray())
-    ).applyWrapContentWidth()
+    )
     private val packageField = HistoryFields.stored(
         HistoryFields.Keys.PERMISSION_PACKAGE, FieldHints.PERMISSION_PACKAGE
     )
@@ -448,8 +448,14 @@ internal class PermissionSection(project: Project) : CommandSection(project) {
                 gridx = 1; gridy = 0
                 fill = GridBagConstraints.NONE
                 weightx = 0.0
-                // AccentButton paints to the component bounds; compensate for PrimaryButton's inset stroke to align with the global button gap.
-                insets = JBUI.insetsLeft(PanelStyle.BUTTON_GAP + PrimaryButton.outlineInsetPx())
+                // AccentButton paints to its bounds while fields/PrimaryButton paint inset strokes;
+                // keep the same visual right edge as the other rows in the section.
+                insets = JBUI.insets(
+                    0,
+                    PanelStyle.BUTTON_GAP + PrimaryButton.outlineInsetPx(),
+                    0,
+                    PrimaryButton.outlineInsetPx()
+                )
             })
         }
         addRow("adb.permission.actionLabel", actionCombo)

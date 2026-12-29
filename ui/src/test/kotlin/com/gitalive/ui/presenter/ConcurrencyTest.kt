@@ -4,6 +4,7 @@ import com.gitalive.MyMessageBundle
 import com.gitalive.domain.ContentFields
 import com.gitalive.domain.DeviceDirectoryListing
 import com.gitalive.domain.IntentFields
+import com.gitalive.domain.KeyInputFields
 import com.gitalive.domain.PackageAction
 import com.gitalive.domain.PermissionFields
 import com.gitalive.model.DeviceInfo
@@ -99,7 +100,7 @@ class ConcurrencyTest {
             )
 
             presenter.attach()
-            view.onManualKeySend?.invoke("4", "", "")
+            view.onKeySend?.invoke(KeyInputFields(keys = "4"))
             assertTrue(adb.allDone.await(5, TimeUnit.SECONDS))
             // The first key event still runs, and nothing else is queued behind it.
             assertEquals(listOf("key:serial-1:4"), adb.calls.toList())
@@ -221,8 +222,8 @@ class ConcurrencyTest {
         override var onPushFile: ((String, String) -> Unit)? = null
         override var onListDirectories: ((String, (DeviceDirectoryListing) -> Unit) -> Unit)? = null
         override var onCancelDirectoryListings: (() -> Unit)? = null
-        override var onManualKeySend: ((String, String, String) -> Unit)? = null
-            override var onTextSend: ((String, String) -> Unit)? = null
+        override var onKeySend: ((KeyInputFields) -> Unit)? = null
+        override var onTextSend: ((String, String) -> Unit)? = null
         override var onKeyCompletionQuery: ((KeyInputMode, String) -> List<String>)? = null
 
         val loadedPackages = mutableListOf<String>()

@@ -72,11 +72,13 @@ class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
         var contentHistory: MutableList<String> = mutableListOf()
         var permissionHistory: MutableList<String> = mutableListOf()
         var inputHistory: MutableList<String> = mutableListOf()
+        var keyHistory: MutableList<String> = mutableListOf()
         var wmHistory: MutableList<String> = mutableListOf()
         var settingsHistory: MutableList<String> = mutableListOf()
         var maxContentHistory: Int = DEFAULT_MAX_HISTORY
         var maxPermissionHistory: Int = DEFAULT_MAX_HISTORY
         var maxInputHistory: Int = DEFAULT_MAX_HISTORY
+        var maxKeyHistory: Int = DEFAULT_MAX_HISTORY
         var maxWmHistory: Int = DEFAULT_MAX_HISTORY
         var maxSettingsHistory: Int = DEFAULT_MAX_HISTORY
         var customCommands: MutableList<CustomCommandEntry> = mutableListOf()
@@ -124,6 +126,8 @@ class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
             permissionHistory = sanitizeCommands(loaded.permissionHistory.orEmpty(), maxPermissionHistory)
             maxInputHistory = loaded.maxInputHistory.coerceIn(MIN_HISTORY, MAX_HISTORY)
             inputHistory = sanitizeCommands(loaded.inputHistory.orEmpty(), maxInputHistory)
+            maxKeyHistory = loaded.maxKeyHistory.coerceIn(MIN_HISTORY, MAX_HISTORY)
+            keyHistory = sanitizeCommands(loaded.keyHistory.orEmpty(), maxKeyHistory)
             maxWmHistory = loaded.maxWmHistory.coerceIn(MIN_HISTORY, MAX_HISTORY)
             wmHistory = sanitizeCommands(loaded.wmHistory.orEmpty(), maxWmHistory)
             maxSettingsHistory = loaded.maxSettingsHistory.coerceIn(MIN_HISTORY, MAX_HISTORY)
@@ -270,6 +274,18 @@ class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
 
     fun addInputHistory(command: String) = addModuleHistory(state.inputHistory, command, maxInputHistory)
 
+    val maxKeyHistory: Int
+        get() = state.maxKeyHistory.coerceIn(MIN_HISTORY, MAX_HISTORY)
+
+    fun setMaxKeyHistory(max: Int) {
+        state.maxKeyHistory = max.coerceIn(MIN_HISTORY, MAX_HISTORY)
+        trimHistory()
+    }
+
+    fun getKeyHistory(): List<String> = state.keyHistory.toList()
+
+    fun addKeyHistory(command: String) = addModuleHistory(state.keyHistory, command, maxKeyHistory)
+
     val maxWmHistory: Int
         get() = state.maxWmHistory.coerceIn(MIN_HISTORY, MAX_HISTORY)
 
@@ -341,6 +357,7 @@ class AdbToolsSettings : PersistentStateComponent<AdbToolsSettings.State> {
         trimToSize(state.contentHistory, maxContentHistory)
         trimToSize(state.permissionHistory, maxPermissionHistory)
         trimToSize(state.inputHistory, maxInputHistory)
+        trimToSize(state.keyHistory, maxKeyHistory)
         trimToSize(state.wmHistory, maxWmHistory)
         trimToSize(state.settingsHistory, maxSettingsHistory)
     }

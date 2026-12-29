@@ -15,6 +15,7 @@ import com.gitalive.domain.IntentCommand
 import com.gitalive.domain.IntentCommandCodec
 import com.gitalive.domain.IntentExtra
 import com.gitalive.domain.IntentFields
+import com.gitalive.domain.KeyInputFields
 import com.gitalive.domain.KeyEventOption
 import com.gitalive.domain.MonkeyFields
 import com.gitalive.domain.PackageAction
@@ -165,7 +166,7 @@ class PresenterTest {
         presenter.attach()
         assertEquals(listOf("KEYCODE_BACK (4)"), view.onKeyCompletionQuery?.invoke(KeyInputMode.SINGLE, "back"))
         assertEquals(listOf("KEYCODE_BACK"), view.onKeyCompletionQuery?.invoke(KeyInputMode.COMBINATION, "back"))
-        view.onManualKeySend?.invoke("KEYCODE_BACK (4)", "", "")
+        view.onKeySend?.invoke(KeyInputFields(keys = "KEYCODE_BACK (4)"))
 
         assertEquals(listOf("key:serial-1:4"), adb.calls)
         presenter.detach()
@@ -188,15 +189,52 @@ class PresenterTest {
         )
 
         presenter.attach()
-        view.onManualKeySend?.invoke("BACK", "", "")
-        view.onManualKeySend?.invoke("KEYCODE_BACK", "", "")
-        view.onManualKeySend?.invoke("4", "", "")
-        view.onManualKeySend?.invoke("KEYCODE_UNKNOWN", "", "")
+        view.onKeySend?.invoke(KeyInputFields(keys = "BACK"))
+        view.onKeySend?.invoke(KeyInputFields(keys = "KEYCODE_BACK"))
+        view.onKeySend?.invoke(KeyInputFields(keys = "4"))
+        view.onKeySend?.invoke(KeyInputFields(keys = "KEYCODE_UNKNOWN"))
 
         assertEquals(
             listOf("key:serial-1:4", "key:serial-1:4", "key:serial-1:4", "key:serial-1:KEYCODE_UNKNOWN"),
             adb.calls
         )
+        presenter.detach()
+    }
+
+    @Test
+    fun commandsPresenterCopiesKeyCommandAndRecordsKeyHistory() {
+        val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
+        val adb = FakeAdb()
+        val settings = AdbToolsSettings()
+        val view = FakeCommandsView()
+        val presenter = legacyCommandsPresenter(
+            view, devices, adb, settings, InputHistoryState(),
+            { listOf(KeyEventItem("KEYCODE_BACK", 4)) },
+            testScope(), Dispatchers.Unconfined
+        )
+
+        presenter.attach()
+        view.onKeyCopy?.invoke(
+            KeyInputFields(
+                keys = "BACK",
+                delayMs = "100",
+                displayId = "2",
+                options = setOf(KeyEventOption.ASYNC)
+            )
+        )
+        assertEquals("input -d 2 keyevent --async --delay 100 4", view.copiedText)
+
+        view.onKeySend?.invoke(KeyInputFields(keys = "BACK"))
+        assertEquals(listOf("key:serial-1:4"), adb.calls)
+        assertEquals(listOf("input keyevent 4"), settings.getKeyHistory())
+
+        view.onKeyHistory?.invoke()
+        assertEquals(listOf("input keyevent 4"), view.lastKeyHistory)
+        view.lastKeyPick?.invoke("input keyevent 4")
+        assertEquals(KeyInputFields(keys = "4"), view.appliedKeyFields)
+
+        view.onKeyCopy?.invoke(KeyInputFields(keys = "  "))
+        assertEquals(MyMessageBundle.message("adb.status.nothingToCopy"), view.lastResult?.summary)
         presenter.detach()
     }
 
@@ -616,14 +654,22 @@ class PresenterTest {
         )
 
         presenter.attach()
-        view.onManualKeySend?.invoke("BACK", "--longpress --async --delay 100", "")
+        view.onKeySend?.invoke(
+            KeyInputFields(
+                keys = "BACK",
+                options = setOf(KeyEventOption.LONG_PRESS, KeyEventOption.ASYNC),
+                delayMs = "100"
+            )
+        )
         assertEquals(
             listOf("key:serial-1:--longpress --async --delay 100 4"),
             adb.calls
         )
 
         adb.calls.clear()
-        view.onManualKeySend?.invoke("BACK", "--longpress --duration 500", "")
+        view.onKeySend?.invoke(
+            KeyInputFields(keys = "BACK", options = setOf(KeyEventOption.LONG_PRESS), durationMs = "500")
+        )
         assertTrue(adb.calls.isEmpty())
         assertEquals(
             MyMessageBundle.message("adb.remote.keyOption.conflict"),
@@ -631,7 +677,7 @@ class PresenterTest {
         )
 
         adb.calls.clear()
-        view.onManualKeySend?.invoke("4", "", "2")
+        view.onKeySend?.invoke(KeyInputFields(keys = "4", displayId = "2"))
         assertEquals(listOf("key:serial-1:-d 2 4"), adb.calls)
         presenter.detach()
     }
@@ -648,15 +694,17 @@ class PresenterTest {
         )
 
         presenter.attach()
-        view.onKeyCombinationSend?.invoke("CTRL_LEFT A", "-t 3000", "")
+        view.onKeySend?.invoke(KeyInputFields(combination = true, keys = "CTRL_LEFT A", durationMs = "3000"))
         assertEquals(listOf("combo:serial-1:-t 3000 113 29"), adb.calls)
 
         adb.calls.clear()
-        view.onKeyCombinationSend?.invoke("KEYCODE_CTRL_LEFT KEYCODE_A", "", "2")
+        view.onKeySend?.invoke(
+            KeyInputFields(combination = true, keys = "KEYCODE_CTRL_LEFT KEYCODE_A", displayId = "2")
+        )
         assertEquals(listOf("combo:serial-1:-d 2 113 29"), adb.calls)
 
         adb.calls.clear()
-        view.onKeyCombinationSend?.invoke("  ", "-t 3000", "")
+        view.onKeySend?.invoke(KeyInputFields(combination = true, keys = "  ", durationMs = "3000"))
         assertTrue(adb.calls.isEmpty())
         presenter.detach()
     }
@@ -870,12 +918,12 @@ class PresenterTest {
                 view, devices, adb, AdbToolsSettings(), scope, io, FakeTerminalLauncher()
             )
             presenter.attach()
-            view.onManualKeySend?.invoke("3", "", "")
+            view.onKeySend?.invoke(KeyInputFields(keys = "3"))
             // The first adb call is now held inside the critical section.
             assertTrue(adb.holdEntered.await(5, TimeUnit.SECONDS))
             // A second key press while the critical section is held is rejected with a busy dialog
             // and never starts a second adb call.
-            view.onManualKeySend?.invoke("4", "", "")
+            view.onKeySend?.invoke(KeyInputFields(keys = "4"))
             assertEquals(1, adb.maxInFlight.get())
             assertEquals(1, adb.inFlight.get())
             adb.releaseHold()
@@ -1307,6 +1355,9 @@ class PresenterTest {
         var lastPermissionHistory: List<String> = emptyList()
         var lastContentPick: ((String) -> Unit)? = null
         var appliedInputFields = InputFields()
+        var appliedKeyFields = KeyInputFields()
+        var lastKeyHistory: List<String> = emptyList()
+        var lastKeyPick: ((String) -> Unit)? = null
         var appliedWmFields = WmFields()
         var appliedSettingsFields = SettingsFields()
         var lastSettingsEntriesNamespace = ""
@@ -1366,6 +1417,15 @@ class PresenterTest {
         override fun showInputHistory(history: List<String>, onPick: (String) -> Unit) {
             lastInputHistory = history
             lastInputPick = onPick
+        }
+
+        override fun setKeyFields(fields: KeyInputFields) {
+            appliedKeyFields = fields
+        }
+
+        override fun showKeyHistory(history: List<String>, onPick: (String) -> Unit) {
+            lastKeyHistory = history
+            lastKeyPick = onPick
         }
 
         override fun setWmFields(fields: WmFields) {

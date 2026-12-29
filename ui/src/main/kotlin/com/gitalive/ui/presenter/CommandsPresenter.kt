@@ -10,6 +10,9 @@ import com.gitalive.domain.DeeplinkFields
 import com.gitalive.domain.IntentCommandCodec
 import com.gitalive.domain.InputCommandCodec
 import com.gitalive.domain.InputFields
+import com.gitalive.domain.KeyEventOption
+import com.gitalive.domain.KeyInputCommandCodec
+import com.gitalive.domain.KeyInputFields
 import com.gitalive.domain.IntentFields
 import com.gitalive.domain.MonkeyCommandCodec
 import com.gitalive.domain.MonkeyFields
@@ -148,25 +151,9 @@ class CommandsPresenter(
         view.onPushFile = { localPath, remoteDir -> pushFile(localPath, remoteDir) }
         view.onListDirectories = { path, onResult -> listDirectories(path, onResult) }
         view.onCancelDirectoryListings = { cancelDirectoryListings() }
-        view.onManualKeySend = { text, args, displayId ->
-            val key = text.trim()
-            if (key.isNotEmpty()) {
-                val trimmedArgs = args.trim()
-                if (isMutuallyExclusiveKeyArgs(trimmedArgs)) {
-                    view.setKeyEventHint(MyMessageBundle.message("adb.remote.keyOption.conflict"))
-                } else {
-                    view.setKeyEventHint(null)
-                    sendKey(trimmedArgs, resolveKeyCode(key), displayId.trim())
-                }
-            }
-        }
-        view.onKeyCombinationSend = { keys, args, displayId ->
-            val rawKeys = keys.trim()
-            if (rawKeys.isNotEmpty()) {
-                view.setKeyEventHint(null)
-                sendKeyCombination(rawKeys, args.trim(), displayId.trim())
-            }
-        }
+        view.onKeySend = { fields -> sendKeyInput(fields) }
+        view.onKeyCopy = { fields -> copyKeyInput(fields) }
+        view.onKeyHistory = { showKeyHistory() }
         view.onTextSend = { raw, displayId -> sendText(raw, displayId.trim()) }
         view.onKeyCompletionQuery = { mode, query ->
             val matched = keyEvents.filter { it.label.contains(query.trim(), ignoreCase = true) }
@@ -217,8 +204,9 @@ class CommandsPresenter(
         view.onPushFile = null
         view.onListDirectories = null
         view.onCancelDirectoryListings = null
-        view.onManualKeySend = null
-        view.onKeyCombinationSend = null
+        view.onKeySend = null
+        view.onKeyCopy = null
+        view.onKeyHistory = null
         view.onTextSend = null
         view.onKeyCompletionQuery = null
     }
@@ -1100,59 +1088,71 @@ class CommandsPresenter(
         return matched?.code?.toString() ?: input
     }
 
-    /** AOSP rejects `--longpress` combined with `--duration`; block the send and show the hint. */
-    private fun isMutuallyExclusiveKeyArgs(args: String): Boolean =
-        args.split(' ').contains("--longpress") && args.split(' ').contains("--duration")
+    private fun keyCodeResolver(): (String) -> String {
+        val cache = mutableMapOf<String, String>()
+        return { input -> cache.getOrPut(input) { resolveKeyCode(input) } }
+    }
 
-    private fun sendKey(args: String, key: String, displayId: String) {
+    private fun sendKeyInput(fields: KeyInputFields) {
+        if (KeyInputCommandCodec.isEmpty(fields)) return
+        // AOSP rejects `--longpress` combined with `--duration`; block the send and show the hint.
+        if (!fields.combination &&
+            KeyEventOption.LONG_PRESS in fields.options &&
+            fields.durationMs.isNotBlank()
+        ) {
+            view.setKeyEventHint(MyMessageBundle.message("adb.remote.keyOption.conflict"))
+            return
+        }
+        view.setKeyEventHint(null)
         val title = MyMessageBundle.message("adb.remote.keyEvents")
         val device = devices.getCurrentDevice() ?: run {
             showResult(title, MyMessageBundle.message("adb.status.noDevice"), isError = true)
             return
         }
-        val keyArg = if (args.isEmpty()) key else "$args $key"
+        val resolve = keyCodeResolver()
+        val keyArg = KeyInputCommandCodec.arguments(fields, resolve)
+        val command = KeyInputCommandCodec.build(fields, resolve)
         val acquisition = admitUserAction(title) ?: return
+        settings.addKeyHistory(command)
+        val kind = if (fields.combination) "keycombination" else "key"
+        val displayId = fields.displayId.trim()
         launchSafely(
-            "send key event",
+            "send key input",
             onError = {
-                logKeyEventFailure("key", keyArg, it)
+                logKeyEventFailure(kind, keyArg, it)
                 releaseAction(acquisition)
                 showResult(title, MyMessageBundle.message("adb.status.failed", it.message.orEmpty()), isError = true)
             },
         ) {
             try {
-                val output = adbCall { adb.sendKeyEvent(device, keyArg, displayId) }
-                reportKeyEventAdbFailure(title, "key", keyArg, output)
+                val output = adbCall {
+                    if (fields.combination) {
+                        adb.sendKeyCombination(device, keyArg, displayId)
+                    } else {
+                        adb.sendKeyEvent(device, keyArg, displayId)
+                    }
+                }
+                reportKeyEventAdbFailure(title, kind, keyArg, output)
             } finally {
                 releaseAction(acquisition)
             }
         }
     }
 
-    private fun sendKeyCombination(rawKeys: String, args: String, displayId: String) {
-        val keys = rawKeys.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ") { resolveKeyCode(it) }
-        if (keys.isEmpty()) return
+    private fun copyKeyInput(fields: KeyInputFields) {
         val title = MyMessageBundle.message("adb.remote.keyEvents")
-        val device = devices.getCurrentDevice() ?: run {
-            showResult(title, MyMessageBundle.message("adb.status.noDevice"), isError = true)
+        if (KeyInputCommandCodec.isEmpty(fields)) {
+            showResult(title, MyMessageBundle.message("adb.status.nothingToCopy"), isError = true)
             return
         }
-        val keyArg = if (args.isEmpty()) keys else "$args $keys"
-        val acquisition = admitUserAction(title) ?: return
-        launchSafely(
-            "send key combination",
-            onError = {
-                logKeyEventFailure("keycombination", keyArg, it)
-                releaseAction(acquisition)
-                showResult(title, MyMessageBundle.message("adb.status.failed", it.message.orEmpty()), isError = true)
-            },
-        ) {
-            try {
-                val output = adbCall { adb.sendKeyCombination(device, keyArg, displayId) }
-                reportKeyEventAdbFailure(title, "keycombination", keyArg, output)
-            } finally {
-                releaseAction(acquisition)
-            }
+        val command = KeyInputCommandCodec.build(fields, keyCodeResolver())
+        view.copyToClipboard(command)
+        showResult(title, MyMessageBundle.message("adb.status.copied"), command)
+    }
+
+    private fun showKeyHistory() {
+        view.showKeyHistory(settings.getKeyHistory()) { command ->
+            view.setKeyFields(KeyInputCommandCodec.parse(command))
         }
     }
 
