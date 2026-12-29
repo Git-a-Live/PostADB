@@ -1,5 +1,6 @@
 package com.gitalive.ui
 
+import com.gitalive.FieldHints
 import com.gitalive.MyMessageBundle
 import com.gitalive.domain.SettingsAction
 import com.gitalive.domain.SettingsCommandCodec
@@ -26,9 +27,9 @@ internal class SettingsSection(project: Project) : CommandSection(project) {
     private val namespaceCombo = ComboBox(
         DefaultComboBoxModel(SettingsNamespace.entries.map { it.value }.toTypedArray())
     ).applyWrapContentWidth()
-    private val keyField = HistoryFields.stored(HistoryFields.Keys.SETTING_KEY, "adb.setting.keyHint")
-    private val valueField = HistoryFields.stored(HistoryFields.Keys.SETTING_VALUE, "adb.setting.valueHint")
-    private val userField = HistoryFields.stored(HistoryFields.Keys.SETTING_USER, "adb.setting.userHint", 10).apply {
+    private val keyField = HistoryFields.stored(HistoryFields.Keys.SETTING_KEY, FieldHints.SETTING_KEY)
+    private val valueField = HistoryFields.stored(HistoryFields.Keys.SETTING_VALUE, FieldHints.SETTING_VALUE)
+    private val userField = HistoryFields.stored(HistoryFields.Keys.SETTING_USER, MyMessageBundle.message("adb.setting.userHint"), 10).apply {
         toolTipText = MyMessageBundle.message("adb.setting.userHint")
     }
     private val loadEntriesButton = AccentButton(MyMessageBundle.message("adb.setting.deviceEntries")).apply {

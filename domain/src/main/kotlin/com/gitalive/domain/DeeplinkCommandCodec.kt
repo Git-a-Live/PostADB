@@ -12,6 +12,8 @@ data class DeeplinkFields(
     val path: String = "",
     val queryParams: List<DeeplinkQueryParam> = emptyList(),
     val displayId: String = "",
+    /** Free-form `am start` arguments (e.g. `-p`, `-n`, `-f`, `-W`) appended after the `-d` URI. */
+    val extraOptions: String = "",
 )
 
 /**
@@ -19,6 +21,8 @@ data class DeeplinkFields(
  */
 object DeeplinkCommandCodec {
     const val ACTION_VIEW = "android.intent.action.VIEW"
+    private const val COMMAND_PREFIX = "am"
+    private const val SUBCOMMAND_START = "start"
 
     fun buildQuery(params: List<DeeplinkQueryParam>): String =
         params.mapNotNull { param ->
@@ -65,7 +69,9 @@ object DeeplinkCommandCodec {
         val actionPart = if (action.isEmpty()) "" else "-a $action "
         val displayId = fields.displayId.trim()
         val displayPart = if (displayId.isEmpty()) "" else "--display $displayId "
-        return "am start ${actionPart}${displayPart}-d \"$uri\""
+        val extra = fields.extraOptions.trim()
+        val extraPart = if (extra.isEmpty()) "" else " $extra"
+        return "am start ${actionPart}${displayPart}-d \"$uri\"$extraPart"
     }
 
     fun parse(command: String): DeeplinkFields {
@@ -73,19 +79,27 @@ object DeeplinkCommandCodec {
         var action = ""
         var uri = ""
         var displayId = ""
+        val extraTokens = mutableListOf<String>()
         var i = 0
+        if (i < tokens.size && tokens[i] == COMMAND_PREFIX) i++
+        if (i < tokens.size && tokens[i] == SUBCOMMAND_START) i++
         while (i < tokens.size) {
             when (tokens[i]) {
                 "-a" -> { if (i + 1 < tokens.size) action = tokens[i + 1]; i += 2 }
                 "-d" -> { if (i + 1 < tokens.size) uri = tokens[i + 1]; i += 2 }
                 "--display" -> { if (i + 1 < tokens.size) displayId = tokens[i + 1]; i += 2 }
-                else -> i++
+                else -> { extraTokens += tokens[i]; i++ }
             }
         }
-        if (uri.isEmpty()) return DeeplinkFields(action = action, displayId = displayId)
+        val extraOptions = extraTokens.joinToString(" ") { quoteIfNeeded(it) }
+        if (uri.isEmpty()) {
+            return DeeplinkFields(action = action, displayId = displayId, extraOptions = extraOptions)
+        }
 
         val schemeEnd = uri.indexOf("://")
-        if (schemeEnd < 0) return DeeplinkFields(action = action, host = uri, displayId = displayId)
+        if (schemeEnd < 0) {
+            return DeeplinkFields(action = action, host = uri, displayId = displayId, extraOptions = extraOptions)
+        }
         val scheme = uri.substring(0, schemeEnd)
         var rest = uri.substring(schemeEnd + 3)
         var query = ""
@@ -102,6 +116,9 @@ object DeeplinkCommandCodec {
             host = rest.substring(0, slashIdx)
             path = rest.substring(slashIdx + 1)
         }
-        return DeeplinkFields(action, scheme, host, path, queryParams, displayId)
+        return DeeplinkFields(action, scheme, host, path, queryParams, displayId, extraOptions)
     }
+
+    private fun quoteIfNeeded(value: String): String =
+        if (value.any { it.isWhitespace() || it == '"' }) "\"${value.replace("\"", "\\\"")}\"" else value
 }

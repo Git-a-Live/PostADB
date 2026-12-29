@@ -1,5 +1,7 @@
 package com.gitalive.ui
 
+import com.gitalive.FieldHints
+import com.gitalive.GlobalLabels
 import com.gitalive.MyMessageBundle
 import com.gitalive.domain.InputCommandCodec
 import com.gitalive.domain.InputFields
@@ -26,15 +28,15 @@ internal class InputSection(project: Project) : CommandSection(project) {
 
     private val gestureCombo = ComboBox(DefaultComboBoxModel(gestureLabels())).applyWrapContentWidth()
     private val sourceCombo = ComboBox(DefaultComboBoxModel(sourceLabels())).applyWrapContentWidth()
-    private val xField = HistoryFields.stored(HistoryFields.Keys.INPUT_X, "adb.input.xHint", 8)
-    private val yField = HistoryFields.stored(HistoryFields.Keys.INPUT_Y, "adb.input.yHint", 8)
-    private val x2Field = HistoryFields.stored(HistoryFields.Keys.INPUT_X2, "adb.input.x2Hint", 8)
-    private val y2Field = HistoryFields.stored(HistoryFields.Keys.INPUT_Y2, "adb.input.y2Hint", 8)
-    private val durationField = HistoryFields.stored(HistoryFields.Keys.INPUT_DURATION, "adb.input.durationHint", 8)
-    private val keyField = HistoryFields.stored(HistoryFields.Keys.INPUT_KEYS, "adb.input.keyHint")
-    private val textField = HistoryFields.stored(HistoryFields.Keys.INPUT_TEXT, "adb.input.textHint")
-    private val optionsField = HistoryFields.stored(HistoryFields.Keys.INPUT_OPTIONS, "adb.input.optionsHint")
-    private val displayField = HistoryFields.stored(HistoryFields.Keys.DISPLAY_ID, "adb.input.displayHint", 6)
+    private val xField = HistoryFields.stored(HistoryFields.Keys.INPUT_X, FieldHints.INPUT_X, 8)
+    private val yField = HistoryFields.stored(HistoryFields.Keys.INPUT_Y, FieldHints.INPUT_Y, 8)
+    private val x2Field = HistoryFields.stored(HistoryFields.Keys.INPUT_X2, FieldHints.INPUT_X2, 8)
+    private val y2Field = HistoryFields.stored(HistoryFields.Keys.INPUT_Y2, FieldHints.INPUT_Y2, 8)
+    private val durationField = HistoryFields.stored(HistoryFields.Keys.INPUT_DURATION, FieldHints.INPUT_DURATION, 8)
+    private val keyField = HistoryFields.stored(HistoryFields.Keys.INPUT_KEYS, FieldHints.INPUT_KEY)
+    private val textField = HistoryFields.stored(HistoryFields.Keys.INPUT_TEXT, FieldHints.INPUT_TEXT)
+    private val optionsField = HistoryFields.stored(HistoryFields.Keys.INPUT_OPTIONS, FieldHints.INPUT_OPTIONS)
+    private val displayField = HistoryFields.stored(HistoryFields.Keys.DISPLAY_ID, MyMessageBundle.message("adb.input.displayHint"), 6)
 
     companion object {
         private val GESTURES = InputGesture.entries
@@ -160,16 +162,16 @@ internal class WmSection(project: Project) : CommandSection(project) {
             MyMessageBundle.message("adb.wm.action.reset")
         ))
     ).applyWrapContentWidth()
-    private val widthField = HistoryFields.stored(HistoryFields.Keys.WM_SIZE_WIDTH, "adb.wm.widthHint", 6)
-    private val heightField = HistoryFields.stored(HistoryFields.Keys.WM_SIZE_HEIGHT, "adb.wm.heightHint", 6)
+    private val widthField = HistoryFields.stored(HistoryFields.Keys.WM_SIZE_WIDTH, MyMessageBundle.message("adb.wm.widthHint"), 6)
+    private val heightField = HistoryFields.stored(HistoryFields.Keys.WM_SIZE_HEIGHT, MyMessageBundle.message("adb.wm.heightHint"), 6)
     private val unitCombo = ComboBox(
-        DefaultComboBoxModel(arrayOf(MyMessageBundle.message("adb.wm.unitPx"), MyMessageBundle.message("adb.wm.unitDp")))
+        DefaultComboBoxModel(arrayOf(GlobalLabels.WM_UNIT_PX, GlobalLabels.WM_UNIT_DP))
     ).applyWrapContentWidth()
-    private val densityField = HistoryFields.stored(HistoryFields.Keys.WM_DENSITY, "adb.wm.densityHint", 6)
+    private val densityField = HistoryFields.stored(HistoryFields.Keys.WM_DENSITY, MyMessageBundle.message("adb.wm.densityHint"), 6)
     private val scalingCombo = ComboBox(
         DefaultComboBoxModel(WmCommandCodec.SCALING_MODES.map { scalingLabel(it) }.toTypedArray())
     ).applyWrapContentWidth()
-    private val displayField = HistoryFields.stored(HistoryFields.Keys.DISPLAY_ID, "adb.wm.displayHint", 6)
+    private val displayField = HistoryFields.stored(HistoryFields.Keys.DISPLAY_ID, MyMessageBundle.message("adb.wm.displayHint"), 6)
 
     companion object {
         private val TYPES = WmCommandType.entries

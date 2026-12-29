@@ -1,6 +1,9 @@
 package com.gitalive.domain
 
+import com.gitalive.MyMessageBundle
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -151,6 +154,34 @@ class DomainCodecTest {
     }
 
     @Test
+    fun deeplinkExtraOptionsRoundTrip() {
+        val fields = DeeplinkFields(
+            action = "android.intent.action.VIEW",
+            scheme = "demo",
+            host = "host",
+            path = "p",
+            queryParams = listOf(DeeplinkQueryParam("q", "1")),
+            displayId = "4",
+            extraOptions = "-p com.example.app -f 0x10000000 -W"
+        )
+        val command = DeeplinkCommandCodec.buildCommand(fields)
+        assertEquals(
+            "am start -a android.intent.action.VIEW --display 4 -d \"demo://host/p?q=1\" -p com.example.app -f 0x10000000 -W",
+            command
+        )
+        assertEquals(fields, DeeplinkCommandCodec.parse(command))
+    }
+
+    @Test
+    fun deeplinkParseKeepsQuotedExtraOptionTokens() {
+        val fields = DeeplinkCommandCodec.parse(
+            "am start -a android.intent.action.VIEW -d \"demo://host/p\" --es key \"hello world\" -f 0x10000000"
+        )
+        assertEquals("--es key \"hello world\" -f 0x10000000", fields.extraOptions)
+        assertEquals("demo", fields.scheme)
+    }
+
+    @Test
     fun inputTextEscaperMatchesAdbInputRules() {
         assertEquals("hello%sworld", InputTextEscaper.escape("hello world"))
         assertEquals("it'\\''s", InputTextEscaper.escape("it's"))
@@ -176,7 +207,10 @@ class DomainCodecTest {
             verbosity = 2,
             ignoreCrashes = true,
             ignoreTimeouts = true,
-            options = "--pct-touch 60 --ignore-security-exceptions"
+            options = listOf(
+                MonkeyOption("--pct-touch", "60"),
+                MonkeyOption("--ignore-security-exceptions")
+            )
         )
 
         val command = MonkeyCommandCodec.build(fields)
@@ -199,6 +233,58 @@ class DomainCodecTest {
             "monkey 1000",
             MonkeyCommandCodec.build(MonkeyFields(eventCount = "1000", verbosity = 0))
         )
+    }
+
+    @Test
+    fun monkeyStructuredOptionsHandleSwitchesCustomFlagsAndQuotedValues() {
+        val fields = MonkeyFields(
+            eventCount = "500",
+            verbosity = 0,
+            options = listOf(
+                MonkeyOption("--pct-touch", "60"),
+                MonkeyOption("--match-description", "network error"),
+                MonkeyOption("--ignore-security-exceptions", "ignored"),
+                MonkeyOption("--custom-flag", "x"),
+                MonkeyOption(),
+                MonkeyOption("")
+            )
+        )
+        val command = MonkeyCommandCodec.build(fields)
+        assertEquals(
+            "monkey --pct-touch 60 --match-description \"network error\" " +
+                "--ignore-security-exceptions --custom-flag x 500",
+            command
+        )
+        assertEquals(
+            listOf(
+                MonkeyOption("--pct-touch", "60"),
+                MonkeyOption("--match-description", "network error"),
+                MonkeyOption("--ignore-security-exceptions"),
+                MonkeyOption("--custom-flag", "x")
+            ),
+            MonkeyCommandCodec.parse(command).options
+        )
+        assertFalse(MonkeyCommandCodec.optionTakesValue("--ignore-security-exceptions"))
+        assertTrue(MonkeyCommandCodec.optionTakesValue("--pct-touch"))
+        assertTrue(MonkeyCommandCodec.optionTakesValue("--custom-flag"))
+    }
+
+    @Test
+    fun monkeyOptionCatalogCoversEveryFlagWithLocalizedLabel() {
+        assertEquals(34, MonkeyCommandCodec.OPTION_FLAGS.size)
+        assertEquals(MonkeyCommandCodec.OPTION_FLAGS.size, MonkeyCommandCodec.OPTION_FLAGS.toSet().size)
+        MonkeyCommandCodec.OPTION_FLAGS.forEach { flag ->
+            val key = MonkeyCommandCodec.optionLabelKey(flag)
+            assertTrue("Missing label key for $flag", key != null)
+            val label = "${MyMessageBundle.message(key!!)}：$flag"
+            assertEquals(flag, MonkeyCommandCodec.optionFromLabel(label))
+        }
+        listOf("-p", "-s", "--throttle", "-v", "--ignore-crashes", "--ignore-timeouts").forEach { flag ->
+            assertFalse("Dedicated flag $flag should not be an option row", flag in MonkeyCommandCodec.OPTION_FLAGS)
+        }
+        assertNull(MonkeyCommandCodec.optionLabelKey("--custom-flag"))
+        assertEquals("--custom-flag", MonkeyCommandCodec.optionFromLabel("--custom-flag"))
+        assertEquals("-c", MonkeyCommandCodec.optionFromLabel("-c"))
     }
 
     @Test

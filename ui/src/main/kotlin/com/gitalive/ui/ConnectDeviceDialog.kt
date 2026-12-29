@@ -1,5 +1,6 @@
 package com.gitalive.ui
 
+import com.gitalive.FieldHints
 import com.gitalive.MyMessageBundle
 import com.gitalive.domain.AdbConnectResult
 import com.gitalive.services.AdbCriticalSection
@@ -49,7 +50,7 @@ class ConnectDeviceDialog(
     private var errorLabel: JBLabel? = null
     private val ipField = HistoryFields.stored(
         HistoryFields.Keys.CONNECT_IP,
-        "adb.connect.ipHint"
+        FieldHints.CONNECT_IP
     )
     private val listModel = DefaultListModel<String>()
     private val deviceList = JBList(listModel)

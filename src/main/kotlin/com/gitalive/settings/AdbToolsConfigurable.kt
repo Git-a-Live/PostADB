@@ -2,8 +2,10 @@ package com.gitalive.settings
 
 import com.gitalive.ExternalLanguageRegistry
 import com.gitalive.MyMessageBundle
+import com.gitalive.GlobalLabels
 import com.gitalive.PLUGIN_NAME
 import com.gitalive.PLUGIN_HOMEPAGE_URL
+import com.gitalive.PLUGIN_REPOSITORY_SLUG
 import com.gitalive.refreshToolWindow
 import com.gitalive.systemTemplateLanguageCode
 import com.gitalive.ui.applyWrapContentWidth
@@ -212,7 +214,7 @@ class AdbToolsConfigurable : SearchableConfigurable {
         }
 
         val projectLink = LinkLabel<Unit>(
-            MyMessageBundle.message("adb.settings.projectHomepageLink"),
+            "GitHub: $PLUGIN_REPOSITORY_SLUG",
             null,
             LinkListener { _, _ -> BrowserUtil.browse(PLUGIN_HOMEPAGE_URL) }
         ).apply {
@@ -502,25 +504,25 @@ private fun languageOptions(): List<AdbToolsConfigurable.LanguageEntry> = buildL
     add(
         AdbToolsConfigurable.LanguageEntry(
             AdbToolsSettings.LANGUAGE_EN,
-            MyMessageBundle.message("adb.settings.languageEnglish")
+            GlobalLabels.LANGUAGE_ENGLISH
         )
     )
     add(
         AdbToolsConfigurable.LanguageEntry(
             AdbToolsSettings.LANGUAGE_ZH,
-            MyMessageBundle.message("adb.settings.languageChinese")
+            GlobalLabels.LANGUAGE_CHINESE
         )
     )
     add(
         AdbToolsConfigurable.LanguageEntry(
             AdbToolsSettings.LANGUAGE_FR,
-            MyMessageBundle.message("adb.settings.languageFrench")
+            GlobalLabels.LANGUAGE_FRENCH
         )
     )
     add(
         AdbToolsConfigurable.LanguageEntry(
             AdbToolsSettings.LANGUAGE_RU,
-            MyMessageBundle.message("adb.settings.languageRussian")
+            GlobalLabels.LANGUAGE_RUSSIAN
         )
     )
     ExternalLanguageRegistry.listLanguages().forEach { id ->

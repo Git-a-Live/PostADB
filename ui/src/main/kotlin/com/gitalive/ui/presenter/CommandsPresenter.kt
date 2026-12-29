@@ -1,5 +1,6 @@
 package com.gitalive.ui.presenter
 
+import com.gitalive.GlobalLabels
 import com.gitalive.MyMessageBundle
 import com.gitalive.PLUGIN_NAME
 import com.gitalive.domain.ContentCommandCodec
@@ -246,7 +247,7 @@ class CommandsPresenter(
     private fun busyMessage(): String = adbSection.busyMessage()
 
     private fun sendIntent(fields: IntentFields) {
-        val title = MyMessageBundle.message("adb.intent.title")
+        val title = GlobalLabels.TAB_INTENT
         if (IntentCommandCodec.isEmpty(fields)) {
             showResult(title, MyMessageBundle.message("adb.intent.nothingToSend"), isError = true)
             return
@@ -329,7 +330,7 @@ class CommandsPresenter(
         output.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
 
     private fun copyIntent(fields: IntentFields) {
-        val title = MyMessageBundle.message("adb.intent.title")
+        val title = GlobalLabels.TAB_INTENT
         if (IntentCommandCodec.isEmpty(fields)) {
             showResult(title, MyMessageBundle.message("adb.status.nothingToCopy"), isError = true)
             return
@@ -346,7 +347,7 @@ class CommandsPresenter(
     }
 
     private fun launchDeeplink(fields: DeeplinkFields) {
-        val title = MyMessageBundle.message("adb.tab.deeplink")
+        val title = GlobalLabels.TAB_DEEPLINK
         val uri = DeeplinkCommandCodec.buildUri(fields)
         if (uri.isEmpty()) return
         val acquisition = admitUserAction(title) ?: return
@@ -355,7 +356,6 @@ class CommandsPresenter(
             showResult(title, MyMessageBundle.message("adb.status.noDevice"), isError = true)
             return
         }
-        val action = fields.action.trim()
         val command = DeeplinkCommandCodec.buildCommand(fields)
         val prompt = "$ $command\n"
         deeplinkJob?.cancel()
@@ -368,7 +368,7 @@ class CommandsPresenter(
             },
         ) {
             try {
-                val output = adbCall { adb.startIntent(device, uri, action) }
+                val output = adbCall { adb.executeShell(device, command) }
                 val summary = output.lineSequence().map { it.trim() }.lastOrNull { it.isNotEmpty() }
                     ?: MyMessageBundle.message("adb.status.started")
                 val success = !output.contains("Error", ignoreCase = true) &&
@@ -386,7 +386,7 @@ class CommandsPresenter(
     }
 
     private fun copyDeeplink(fields: DeeplinkFields) {
-        val title = MyMessageBundle.message("adb.tab.deeplink")
+        val title = GlobalLabels.TAB_DEEPLINK
         val command = DeeplinkCommandCodec.buildCommand(fields)
         if (command.isEmpty()) {
             showResult(title, MyMessageBundle.message("adb.status.nothingToCopy"), isError = true)
@@ -403,7 +403,7 @@ class CommandsPresenter(
     }
 
     private fun runMonkey(fields: MonkeyFields) {
-        val title = MyMessageBundle.message("adb.monkey.title")
+        val title = GlobalLabels.TAB_MONKEY
         if (MonkeyCommandCodec.isEmpty(fields)) {
             showResult(title, MyMessageBundle.message("adb.monkey.nothingToRun"), isError = true)
             return
@@ -445,7 +445,7 @@ class CommandsPresenter(
     }
 
     private fun stopMonkey() {
-        val title = MyMessageBundle.message("adb.monkey.title")
+        val title = GlobalLabels.TAB_MONKEY
         val device = devices.getCurrentDevice() ?: run {
             showResult(title, MyMessageBundle.message("adb.status.noDevice"), isError = true)
             return
@@ -464,7 +464,7 @@ class CommandsPresenter(
     }
 
     private fun copyMonkey(fields: MonkeyFields) {
-        val title = MyMessageBundle.message("adb.monkey.title")
+        val title = GlobalLabels.TAB_MONKEY
         if (MonkeyCommandCodec.isEmpty(fields)) {
             showResult(title, MyMessageBundle.message("adb.status.nothingToCopy"), isError = true)
             return

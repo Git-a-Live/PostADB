@@ -201,7 +201,7 @@ class PresenterTest {
     @Test
     fun remotePresenterBuildsDeeplinkAndRecordsHistory() {
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
-        val adb = FakeAdb()
+        val adb = FakeAdb().apply { shellOutput = "Finished" }
         val settings = AdbToolsSettings()
         val view = FakeCommandsView()
         val presenter = CommandsPresenter(
@@ -218,7 +218,7 @@ class PresenterTest {
         presenter.attach()
         view.onDeeplinkGo?.invoke(fields)
         assertEquals(
-            listOf("intent:serial-1:android.intent.action.VIEW:demo://host/p?q=1"),
+            listOf("shell:serial-1:am start -a android.intent.action.VIEW -d \"demo://host/p?q=1\""),
             adb.calls
         )
         assertEquals(
@@ -226,6 +226,37 @@ class PresenterTest {
             settings.getDeeplinkHistory().first()
         )
         assertEquals("Finished", view.lastResult?.summary)
+        presenter.detach()
+    }
+
+    @Test
+    fun remotePresenterExecutesDeeplinkDisplayAndExtraOptions() {
+        val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
+        val adb = FakeAdb().apply { shellOutput = "Status: ok" }
+        val settings = AdbToolsSettings()
+        val view = FakeCommandsView()
+        val presenter = CommandsPresenter(
+            view, devices, adb, settings, testScope(), Dispatchers.Unconfined, FakeTerminalLauncher()
+        )
+
+        val fields = DeeplinkFields(
+            action = "android.intent.action.VIEW",
+            scheme = "demo",
+            host = "host",
+            path = "p",
+            displayId = "2",
+            extraOptions = "-p com.example.app -f 0x10000000"
+        )
+        presenter.attach()
+        view.onDeeplinkGo?.invoke(fields)
+        assertEquals(
+            listOf(
+                "shell:serial-1:am start -a android.intent.action.VIEW --display 2 " +
+                    "-d \"demo://host/p\" -p com.example.app -f 0x10000000"
+            ),
+            adb.calls
+        )
+        assertEquals("Status: ok", view.lastResult?.summary)
         presenter.detach()
     }
 

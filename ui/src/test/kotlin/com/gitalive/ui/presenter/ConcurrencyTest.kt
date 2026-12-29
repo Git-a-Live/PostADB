@@ -219,7 +219,7 @@ class ConcurrencyTest {
         override var onListDirectories: ((String, (DeviceDirectoryListing) -> Unit) -> Unit)? = null
         override var onCancelDirectoryListings: (() -> Unit)? = null
         override var onManualKeySend: ((String, String, String) -> Unit)? = null
-        override var onTextSend: ((String, String) -> Unit)? = null
+            override var onTextSend: ((String, String) -> Unit)? = null
         override var onKeyCompletionQuery: ((String) -> List<String>)? = null
 
         val loadedPackages = mutableListOf<String>()

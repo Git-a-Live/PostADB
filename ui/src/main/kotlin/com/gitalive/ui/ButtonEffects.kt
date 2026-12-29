@@ -3,6 +3,7 @@ package com.gitalive.ui
 import com.intellij.ide.ui.laf.darcula.DarculaUIUtil
 import com.intellij.ui.JBColor
 import com.intellij.util.ui.JBUI
+import java.awt.BasicStroke
 import java.awt.Color
 import java.awt.Cursor
 import java.awt.Dimension
@@ -10,13 +11,17 @@ import java.awt.Font
 import java.awt.FontMetrics
 import java.awt.Graphics
 import java.awt.Graphics2D
+import java.awt.GridBagConstraints
+import java.awt.GridBagLayout
 import java.awt.RenderingHints
+import java.awt.geom.Line2D
 import javax.swing.JComboBox
 import javax.swing.JComponent
 import javax.swing.JList
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import javax.swing.JButton
+import javax.swing.JPanel
 import javax.swing.UIManager
 import javax.swing.border.EmptyBorder
 import javax.swing.Icon
@@ -28,6 +33,7 @@ private val ACCENT_HOVER = JBColor(Color(0x4C5052), Color(0x4C5052))
 private val ACCENT_PRESSED = JBColor(Color(0x2D5F8A), Color(0x2D5F8A))
 private val ACCENT_BORDER = JBColor(Color(0x6B6B6B), Color(0x6B6B6B))
 private val ACCENT_TEXT = JBColor(Color(0xDFE1E5), Color(0xDFE1E5))
+private val ACCENT_DISABLED_TEXT = JBColor(Color(0x7F838A), Color(0x7F838A))
 
 // PrimaryButton colors (OK-style: blue fill, blue border)
 private val PRIMARY_BG = JBColor(Color(0x3574F0), Color(0x3574F0))
@@ -138,6 +144,155 @@ class AccentButton(text: String) : JButton(text) {
         g2.drawRoundRect(0, 0, width - 1, height - 1, RADIUS, RADIUS)
         g2.dispose()
         super.paintComponent(g)
+    }
+}
+
+enum class RowActionSymbol { ADD, REMOVE }
+
+/**
+ * Square add/remove button shared by editable row lists (Intent extras, deeplink query,
+ * Monkey options, Content binds). Both symbols are painted as centred strokes with identical
+ * arm length and stroke weight, so "+" and "−" stay aligned independently of LAF font metrics,
+ * disabled text colours or UI scale, and the component always reports a fixed square size.
+ */
+class RowActionButton(
+    private val symbol: RowActionSymbol,
+    tooltip: String,
+    private val side: Int,
+) : JButton() {
+    private var hovered = false
+    private var armed = false
+
+    init {
+        toolTipText = tooltip
+        isContentAreaFilled = false
+        isFocusPainted = false
+        isBorderPainted = false
+        isOpaque = false
+        border = JBUI.Borders.empty()
+        cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+        addMouseListener(object : MouseAdapter() {
+            override fun mouseEntered(e: MouseEvent) {
+                if (isEnabled) {
+                    hovered = true
+                    repaint()
+                }
+            }
+
+            override fun mouseExited(e: MouseEvent) {
+                hovered = false
+                armed = false
+                repaint()
+            }
+
+            override fun mousePressed(e: MouseEvent) {
+                if (isEnabled) {
+                    armed = true
+                    repaint()
+                }
+            }
+
+            override fun mouseReleased(e: MouseEvent) {
+                armed = false
+                hovered = isEnabled && contains(e.point)
+                repaint()
+            }
+        })
+    }
+
+    override fun setEnabled(enabled: Boolean) {
+        super.setEnabled(enabled)
+        if (!enabled) {
+            hovered = false
+            armed = false
+        }
+        repaint()
+    }
+
+    override fun getPreferredSize(): Dimension = Dimension(side, side)
+
+    override fun getMinimumSize(): Dimension = Dimension(side, side)
+
+    override fun getMaximumSize(): Dimension = Dimension(side, side)
+
+    override fun paintComponent(g: Graphics) {
+        val g2 = g.create() as Graphics2D
+        try {
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+            g2.color = when {
+                !isEnabled -> ACCENT_BG
+                armed -> ACCENT_PRESSED
+                hovered -> ACCENT_HOVER
+                else -> ACCENT_BG
+            }
+            g2.fillRoundRect(0, 0, width - 1, height - 1, RADIUS, RADIUS)
+            g2.color = ACCENT_BORDER
+            g2.drawRoundRect(0, 0, width - 1, height - 1, RADIUS, RADIUS)
+
+            val arm = (minOf(width, height) * 0.14f).coerceAtLeast(2f)
+            val centerX = width / 2f
+            val centerY = height / 2f
+            g2.color = if (isEnabled) ACCENT_TEXT else ACCENT_DISABLED_TEXT
+            g2.stroke = BasicStroke(
+                JBUI.scale(3) / 2f,
+                BasicStroke.CAP_ROUND,
+                BasicStroke.JOIN_ROUND
+            )
+            g2.draw(Line2D.Float(centerX - arm, centerY, centerX + arm, centerY))
+            if (symbol == RowActionSymbol.ADD) {
+                g2.draw(Line2D.Float(centerX, centerY - arm, centerX, centerY + arm))
+            }
+        } finally {
+            g2.dispose()
+        }
+    }
+}
+
+/**
+ * Enforced style for the "+" / "−" buttons under editable row lists: identical square
+ * size, fixed gap and a shared enable state for the remove button.
+ */
+class RowActionButtons(
+    addTooltip: String,
+    removeTooltip: String,
+    side: Int,
+    onAdd: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    val addButton: RowActionButton = RowActionButton(RowActionSymbol.ADD, addTooltip, side).apply {
+        addActionListener { onAdd() }
+    }
+    val removeButton: RowActionButton = RowActionButton(RowActionSymbol.REMOVE, removeTooltip, side).apply {
+        addActionListener { onRemove() }
+        isEnabled = false
+    }
+    val panel: JPanel = JPanel(GridBagLayout()).apply {
+        isOpaque = false
+        add(addButton, GridBagConstraints().apply {
+            gridx = 0; gridy = 0
+            fill = GridBagConstraints.NONE
+            weightx = 0.0
+            insets = JBUI.insetsRight(PanelStyle.BUTTON_GAP)
+        })
+        add(removeButton, GridBagConstraints().apply {
+            gridx = 1; gridy = 0
+            fill = GridBagConstraints.NONE
+            weightx = 0.0
+            insets = JBUI.emptyInsets()
+        })
+    }
+
+    fun setRemovable(removable: Boolean) {
+        removeButton.isEnabled = removable
+    }
+
+    companion object {
+        /** Square side matching the control's visible height between its border insets. */
+        fun sideFor(control: JComponent): Int {
+            val controlHeight = control.preferredSize.height
+            val fieldVisualInset = control.insets.left.coerceAtLeast(0)
+            return (controlHeight - 2 * fieldVisualInset).coerceAtLeast(JBUI.scale(16))
+        }
     }
 }
 
