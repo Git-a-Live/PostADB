@@ -49,7 +49,10 @@ class DevicePresenter(
     private var attached = false
     private val switchMutex = Mutex()
     private var switchRefreshJob: Job? = null
-    private val deviceSelectionListener: (com.gitalive.model.DeviceInfo?) -> Unit = { readAllSwitches() }
+    private val deviceSelectionListener: (com.gitalive.model.DeviceInfo?) -> Unit = {
+        updatePowerActionsEnabled()
+        readAllSwitches()
+    }
 
     fun attach() {
         if (attached) return
@@ -72,6 +75,7 @@ class DevicePresenter(
         view.onShowConnectivityDiagnostics = { showConnectivityDiagnostics() }
         view.onShowNetworkStats = { showNetworkStats() }
         devices.addDeviceSelectionListener(deviceSelectionListener)
+        updatePowerActionsEnabled()
         readAllSwitches()
     }
 
@@ -409,6 +413,11 @@ class DevicePresenter(
                 releaseAction(acquisition)
             }
         }
+    }
+
+    /** Reboot and Shut Down stay disabled while no device is selected. */
+    private fun updatePowerActionsEnabled() {
+        view.setPowerActionsEnabled(devices.getCurrentDevice() != null)
     }
 
     private fun readAllSwitches() {

@@ -176,6 +176,7 @@ class ConcurrencyTest {
         override fun setPrivateDnsHostnameVisible(visible: Boolean, hostname: String) = Unit
         override fun setNightMode(mode: com.gitalive.domain.NightMode) = Unit
         override fun setNightModeBusy(busy: Boolean) = Unit
+        override fun setPowerActionsEnabled(enabled: Boolean) = Unit
         override fun showDeviceInfoDialog(items: List<com.gitalive.domain.SystemInfoItem>) = Unit
         override fun showTextResultDialog(title: String, summary: String, output: String, isError: Boolean) = Unit
         override fun setDebugStatus(message: String, tooltip: String?, isError: Boolean) = Unit

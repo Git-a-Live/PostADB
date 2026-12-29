@@ -17,6 +17,7 @@ import javax.swing.JList
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import javax.swing.JButton
+import javax.swing.UIManager
 import javax.swing.border.EmptyBorder
 import javax.swing.Icon
 import javax.swing.SwingConstants
@@ -237,7 +238,9 @@ open class PrimaryButton(text: String, icon: Icon? = null) : JButton(text, icon)
         ic.paintIcon(this, g, contentLeft, (height - ic.iconHeight) / 2)
         val g2 = g.create() as Graphics2D
         g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
-        g2.color = foreground
+        // Icon-bearing buttons paint their label manually; disabled state uses the same
+        // Button.disabledText colour as plain buttons (e.g. the ADB Disconnect button).
+        g2.color = if (isEnabled) foreground else UIManager.getColor("Button.disabledText")
         g2.font = font
         val textX = contentLeft + iconWidth + iconTextGap
         val textY = (height - fm.height) / 2 + fm.ascent

@@ -666,6 +666,34 @@ class DeviceControlPresenterTest {
     }
 
     @Test
+    fun powerActionButtonsFollowDeviceSelection() {
+        val view = RecordingDeviceView()
+        val adb = ScriptedAdb()
+        val devices = SimpleRegistry(device)
+        val p = presenter(view, adb, devices)
+        p.attach()
+        assertEquals(true, view.powerActionsEnabled)
+
+        devices.selectDevice(null)
+        assertEquals(false, view.powerActionsEnabled)
+
+        devices.selectDevice(device)
+        assertEquals(true, view.powerActionsEnabled)
+        p.detach()
+    }
+
+    @Test
+    fun attachWithoutSelectedDeviceDisablesPowerActionButtons() {
+        val view = RecordingDeviceView()
+        val adb = ScriptedAdb()
+        val devices = SimpleRegistry(device).apply { selectDevice(null) }
+        val p = presenter(view, adb, devices)
+        p.attach()
+        assertEquals(false, view.powerActionsEnabled)
+        p.detach()
+    }
+
+    @Test
     fun switchViewUpdatesRunOnPresenterDispatcher() {
         val viewThread = Executors.newSingleThreadExecutor { runnable ->
             Thread(runnable, "test-presenter-edt").apply { isDaemon = true }
@@ -945,6 +973,7 @@ class DeviceControlPresenterTest {
         var privateDnsHostname = ""
         var lastNightMode: NightMode? = null
         var nightModeBusyState = false
+        var powerActionsEnabled: Boolean? = null
         var shownDeviceInfo: List<SystemInfoItem>? = null
         var lastTextResult: Triple<String, String, String>? = null
         var lastDebugStatus = ""
@@ -983,6 +1012,10 @@ class DeviceControlPresenterTest {
 
         override fun setNightModeBusy(busy: Boolean) {
             nightModeBusyState = busy
+        }
+
+        override fun setPowerActionsEnabled(enabled: Boolean) {
+            powerActionsEnabled = enabled
         }
 
         override fun showDeviceInfoDialog(items: List<SystemInfoItem>) {

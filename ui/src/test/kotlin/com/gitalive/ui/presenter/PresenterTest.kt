@@ -1428,6 +1428,9 @@ class PresenterTest {
         override fun setNightModeBusy(busy: Boolean) {
         }
 
+        override fun setPowerActionsEnabled(enabled: Boolean) {
+        }
+
         override fun showDeviceInfoDialog(items: List<com.gitalive.domain.SystemInfoItem>) {
         }
 

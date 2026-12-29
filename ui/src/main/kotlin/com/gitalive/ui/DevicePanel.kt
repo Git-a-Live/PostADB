@@ -87,6 +87,8 @@ class DevicePanel(private val project: Project?) : JBPanel<JBPanel<*>>(BorderLay
         foreground = JBUI.CurrentTheme.ContextHelp.FOREGROUND
         isVisible = false
     }
+    private var rebootButton: PrimaryButton? = null
+    private var shutdownButton: DangerButton? = null
 
     init {
         add(createVerticalScroll(sectionsPanel), BorderLayout.CENTER)
@@ -241,6 +243,11 @@ class DevicePanel(private val project: Project?) : JBPanel<JBPanel<*>>(BorderLay
         }
     }
 
+    override fun setPowerActionsEnabled(enabled: Boolean) {
+        rebootButton?.isEnabled = enabled
+        shutdownButton?.isEnabled = enabled
+    }
+
     override fun showDeviceInfoDialog(items: List<SystemInfoItem>) {
         SystemInfoDialog(items).show()
     }
@@ -321,14 +328,18 @@ class DevicePanel(private val project: Project?) : JBPanel<JBPanel<*>>(BorderLay
             MyMessageBundle.message("adb.dev.reboot"),
             com.intellij.openapi.util.IconLoader.getIcon("/icons/reboot.svg", javaClass)
         ).apply {
+            isEnabled = false
             addActionListener { onReboot?.invoke() }
         }
-        val shutdown = PrimaryButton(
+        val shutdown = DangerButton(
             MyMessageBundle.message("adb.dev.shutdown"),
             com.intellij.openapi.util.IconLoader.getIcon("/icons/shutdown.svg", javaClass)
         ).apply {
+            isEnabled = false
             addActionListener { onShutdown?.invoke() }
         }
+        rebootButton = reboot
+        shutdownButton = shutdown
         actionRow.add(reboot)
         actionRow.add(Box.createHorizontalStrut(PanelStyle.BUTTON_GAP))
         actionRow.add(shutdown)
