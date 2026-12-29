@@ -121,6 +121,7 @@ class ConcurrencyTest {
         override fun addDeviceChangeListener(listener: (List<DeviceInfo>) -> Unit) = Unit
         override fun removeDeviceChangeListener(listener: (List<DeviceInfo>) -> Unit) = Unit
         override suspend fun connectTcp(ip: String): String = ""
+        override suspend fun disconnectTcp(serial: String): String = ""
     }
 
     private class BlockingPackagesAdb : AdbCommands {

@@ -104,6 +104,13 @@ class DeviceManager(private val project: Project) : Disposable, DeviceRegistry {
         return output
     }
 
+    override suspend fun disconnectTcp(serial: String): String {
+        val output = runAdb("disconnect", serial)
+        // Always refresh: a failed disconnect can also mean the device already left the list.
+        pollDevicesSafely()
+        return output
+    }
+
     private fun startPoller() {
         if (disposed || pollerJob?.isActive == true) return
         pollerJob = pollerScope.launch {

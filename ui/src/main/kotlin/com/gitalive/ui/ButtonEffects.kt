@@ -35,6 +35,12 @@ private val PRIMARY_PRESSED = JBColor(Color(0x2560D0), Color(0x2560D0))
 private val PRIMARY_BORDER = JBColor(Color(0x5D9FFF), Color(0x5D9FFF))
 private val PRIMARY_TEXT = Color.WHITE
 
+// DangerButton colors (destructive actions: red fill, red border)
+private val DANGER_BG = JBColor(Color(0xC94F4F), Color(0xC94F4F))
+private val DANGER_HOVER = JBColor(Color(0xD86262), Color(0xD86262))
+private val DANGER_PRESSED = JBColor(Color(0xA84040), Color(0xA84040))
+private val DANGER_BORDER = JBColor(Color(0xE37E7E), Color(0xE37E7E))
+
 private const val RADIUS = 6
 
 /** Returns true when [text] exceeds the button's current content width. */
@@ -139,6 +145,11 @@ class AccentButton(text: String) : JButton(text) {
  * Used adjacent to input fields. Matches ComboBox height exactly.
  */
 open class PrimaryButton(text: String, icon: Icon? = null) : JButton(text, icon) {
+    protected open val normalBackground: Color get() = PRIMARY_BG
+    protected open val hoverBackground: Color get() = PRIMARY_HOVER
+    protected open val pressedBackground: Color get() = PRIMARY_PRESSED
+    protected open val outlineColor: Color get() = PRIMARY_BORDER
+
     init {
         foreground = PRIMARY_TEXT
         font = font.deriveFont(Font.BOLD)
@@ -146,16 +157,16 @@ open class PrimaryButton(text: String, icon: Icon? = null) : JButton(text, icon)
         isFocusPainted = false
         isBorderPainted = false
         cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
-        background = PRIMARY_BG
+        background = normalBackground
         verticalTextPosition = SwingConstants.CENTER
         horizontalTextPosition = SwingConstants.RIGHT
         iconTextGap = JBUI.scale(6)
         installOverflowTooltip()
         addMouseListener(object : MouseAdapter() {
-            override fun mousePressed(e: MouseEvent) { background = PRIMARY_PRESSED; repaint() }
-            override fun mouseReleased(e: MouseEvent) { background = if (contains(e.point)) PRIMARY_HOVER else PRIMARY_BG; repaint() }
-            override fun mouseEntered(e: MouseEvent) { background = PRIMARY_HOVER; repaint() }
-            override fun mouseExited(e: MouseEvent) { background = PRIMARY_BG; repaint() }
+            override fun mousePressed(e: MouseEvent) { background = pressedBackground; repaint() }
+            override fun mouseReleased(e: MouseEvent) { background = if (contains(e.point)) hoverBackground else normalBackground; repaint() }
+            override fun mouseEntered(e: MouseEvent) { background = hoverBackground; repaint() }
+            override fun mouseExited(e: MouseEvent) { background = normalBackground; repaint() }
         })
     }
 
@@ -203,7 +214,7 @@ open class PrimaryButton(text: String, icon: Icon? = null) : JButton(text, icon)
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
         g2.color = background
         g2.fillRoundRect(inset, inset, width - 1 - inset * 2, height - 1 - inset * 2, RADIUS, RADIUS)
-        g2.color = PRIMARY_BORDER
+        g2.color = outlineColor
         g2.drawRoundRect(inset, inset, width - 1 - inset * 2, height - 1 - inset * 2, RADIUS, RADIUS)
         g2.dispose()
         if (icon == null) {
@@ -233,4 +244,14 @@ open class PrimaryButton(text: String, icon: Icon? = null) : JButton(text, icon)
         g2.drawString(label, textX, textY)
         g2.dispose()
     }
+}
+
+/**
+ * Red filled button for destructive actions, matching PrimaryButton geometry and control height.
+ */
+class DangerButton(text: String, icon: Icon? = null) : PrimaryButton(text, icon) {
+    override val normalBackground: Color get() = DANGER_BG
+    override val hoverBackground: Color get() = DANGER_HOVER
+    override val pressedBackground: Color get() = DANGER_PRESSED
+    override val outlineColor: Color get() = DANGER_BORDER
 }

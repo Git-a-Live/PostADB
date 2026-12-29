@@ -121,7 +121,7 @@ class CustomCommandsPanel(private val project: Project) :
     }
 
     override fun confirm(title: String, message: String): Boolean =
-        Messages.showYesNoDialog(project, message, title, Messages.getQuestionIcon()) == Messages.YES
+        confirmAction(project, title, message)
 
     override fun showNotice(message: String) {
         Messages.showInfoMessage(project, message, MyMessageBundle.message("adb.custom.noticeTitle"))

@@ -5,7 +5,6 @@ import com.gitalive.domain.NightMode
 import com.gitalive.domain.SystemInfoItem
 import com.gitalive.model.KeyCodes
 import com.intellij.openapi.project.Project
-import com.intellij.openapi.ui.Messages
 import com.gitalive.ui.view.DeviceSwitch
 import com.gitalive.ui.view.DeviceView
 import com.intellij.ui.components.JBCheckBox
@@ -251,7 +250,7 @@ class DevicePanel(private val project: Project?) : JBPanel<JBPanel<*>>(BorderLay
     }
 
     override fun confirm(title: String, message: String): Boolean =
-        Messages.showYesNoDialog(project, message, title, Messages.getQuestionIcon()) == Messages.YES
+        confirmAction(project, title, message)
 
     override fun setDebugStatus(message: String, tooltip: String?, isError: Boolean) {
         showStatus(message, tooltip, isError)

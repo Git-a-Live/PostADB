@@ -861,6 +861,7 @@ class PresenterTest {
         }
 
         override suspend fun connectTcp(ip: String): String = ""
+        override suspend fun disconnectTcp(serial: String): String = ""
 
         fun listenerCount(): Int = listeners.size
 
