@@ -1,5 +1,6 @@
 package com.gitalive.services
 
+import com.gitalive.domain.AdbConnectResult
 import com.gitalive.model.DeviceInfo
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
@@ -15,6 +16,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -48,6 +51,7 @@ class DeviceManager(private val project: Project) : Disposable, DeviceRegistry {
     private var disposed = false
 
     private val pollerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val pollMutex = Mutex()
     @Volatile
     private var pollerJob: Job? = null
 
@@ -90,7 +94,15 @@ class DeviceManager(private val project: Project) : Disposable, DeviceRegistry {
         }
     }
 
-    override suspend fun connectTcp(ip: String): String = runAdb("connect", ip)
+    override suspend fun connectTcp(ip: String): String {
+        val output = runAdb("connect", ip)
+        // Refresh immediately after a successful connect so the new device is visible before the
+        // dialog switches to it, instead of waiting for the next periodic poll.
+        if (AdbConnectResult.parse(output) is AdbConnectResult.Connected) {
+            pollDevicesSafely()
+        }
+        return output
+    }
 
     private fun startPoller() {
         if (disposed || pollerJob?.isActive == true) return
@@ -126,17 +138,17 @@ class DeviceManager(private val project: Project) : Disposable, DeviceRegistry {
         }
     }
 
-    private suspend fun pollDevices() {
-        if (disposed) return
+    private suspend fun pollDevices() = pollMutex.withLock {
+        if (disposed) return@withLock
         val devices = try {
             queryDevices()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             LOG.warn("Device polling failed", e)
-            return
+            return@withLock
         }
-        if (disposed) return
+        if (disposed) return@withLock
         if (devices != lastDevices) {
             lastDevices = devices
             ApplicationManager.getApplication().invokeLater { notifyListeners(devices) }

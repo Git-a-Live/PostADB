@@ -5,27 +5,26 @@ import com.gitalive.domain.ContentBind
 import com.gitalive.domain.ContentCommand
 import com.gitalive.domain.ContentCommandCodec
 import com.gitalive.domain.ContentFields
+import com.gitalive.domain.DeeplinkFields
 import com.gitalive.domain.DeviceDirectoryListing
+import com.gitalive.domain.InputFields
+import com.gitalive.domain.InputGesture
 import com.gitalive.domain.InstallOption
-import com.gitalive.domain.KeyEventOption
 import com.gitalive.domain.IntentCommand
 import com.gitalive.domain.IntentCommandCodec
 import com.gitalive.domain.IntentExtra
-import com.gitalive.domain.InputFields
-import com.gitalive.domain.InputGesture
-import com.gitalive.domain.InputSource
 import com.gitalive.domain.IntentFields
-import com.gitalive.domain.DeeplinkFields
+import com.gitalive.domain.KeyEventOption
 import com.gitalive.domain.MonkeyFields
 import com.gitalive.domain.PackageAction
 import com.gitalive.domain.PermissionAction
-import com.gitalive.domain.WmAction
-import com.gitalive.domain.WmCommandType
-import com.gitalive.domain.WmFields
 import com.gitalive.domain.PermissionFields
 import com.gitalive.domain.SettingsAction
 import com.gitalive.domain.SettingsFields
 import com.gitalive.domain.SettingsNamespace
+import com.gitalive.domain.WmAction
+import com.gitalive.domain.WmCommandType
+import com.gitalive.domain.WmFields
 import com.gitalive.model.DeviceInfo
 import com.gitalive.model.KeyEventItem
 import com.gitalive.services.AdbCommands
@@ -35,12 +34,13 @@ import com.gitalive.services.InputHistoryState
 import com.gitalive.services.TerminalLauncher
 import com.gitalive.settings.AdbToolsSettings
 import com.gitalive.ui.view.AdbToolView
-import com.gitalive.ui.view.DeviceView
 import com.gitalive.ui.view.CommandsView
+import com.gitalive.ui.view.DeviceView
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -48,9 +48,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.file.Files
-import java.util.concurrent.Executors
-import kotlinx.coroutines.asCoroutineDispatcher
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -781,6 +780,26 @@ class PresenterTest {
     }
 
     @Test
+    fun adbToolPresenterRendersSelectionChangedOutsideCombo() {
+        val second = DeviceInfo("serial-2", "Tablet")
+        val devices = FakeDeviceRegistry(device, second)
+        val view = FakeToolView()
+        val presenter = AdbToolPresenter(view, devices, testScope(), Dispatchers.Unconfined)
+
+        presenter.attach()
+        assertEquals(listOf(device, second), view.renderedDevices)
+        assertEquals(device, view.selectedDevice)
+
+        devices.selectDevice(second)
+        assertEquals(listOf(device, second), view.renderedDevices)
+        assertEquals(second, view.selectedDevice)
+
+        presenter.detach()
+        assertEquals(0, devices.listenerCount())
+        assertEquals(0, devices.selectionListenerCount())
+    }
+
+    @Test
     fun commandsPresenterSerializesConcurrentAdbCalls() {
         val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
         val adb = FakeAdb().apply { holdFirstShell() }
@@ -812,6 +831,7 @@ class PresenterTest {
     private class FakeDeviceRegistry(vararg initial: DeviceInfo) : DeviceRegistry {
         private val devices = initial.toMutableList()
         private val listeners = mutableListOf<(List<DeviceInfo>) -> Unit>()
+        private val selectionListeners = mutableListOf<(DeviceInfo?) -> Unit>()
         private var current: DeviceInfo? = null
 
         override fun getDevices(): List<DeviceInfo> = devices
@@ -819,7 +839,9 @@ class PresenterTest {
         override fun getCurrentDevice(): DeviceInfo? = current
 
         override fun selectDevice(device: DeviceInfo?) {
+            if (current == device) return
             current = device
+            selectionListeners.toList().forEach { it(device) }
         }
 
         override fun addDeviceChangeListener(listener: (List<DeviceInfo>) -> Unit) {
@@ -830,9 +852,19 @@ class PresenterTest {
             listeners -= listener
         }
 
+        override fun addDeviceSelectionListener(listener: (DeviceInfo?) -> Unit) {
+            selectionListeners += listener
+        }
+
+        override fun removeDeviceSelectionListener(listener: (DeviceInfo?) -> Unit) {
+            selectionListeners -= listener
+        }
+
         override suspend fun connectTcp(ip: String): String = ""
 
         fun listenerCount(): Int = listeners.size
+
+        fun selectionListenerCount(): Int = selectionListeners.size
     }
 
     private class FakeAdb : AdbCommands {

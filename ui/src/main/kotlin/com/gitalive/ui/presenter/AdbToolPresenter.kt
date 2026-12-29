@@ -20,13 +20,26 @@ class AdbToolPresenter(
 
     override val log = logger<AdbToolPresenter>()
     private val deviceChangeListener: (List<DeviceInfo>) -> Unit = { updateDevices(it) }
+    private val deviceSelectionListener: (DeviceInfo?) -> Unit = { selected ->
+        // Combo changes already reflect the selection; only programmatic selection needs a re-render.
+        if (!selectingFromView) view.renderDevices(devices.getDevices(), selected)
+    }
+    private var selectingFromView = false
     private var attached = false
 
     fun attach() {
         if (attached) return
         attached = true
-        view.onDeviceSelected = { devices.selectDevice(it) }
+        view.onDeviceSelected = { selected ->
+            selectingFromView = true
+            try {
+                devices.selectDevice(selected)
+            } finally {
+                selectingFromView = false
+            }
+        }
         devices.addDeviceChangeListener(deviceChangeListener)
+        devices.addDeviceSelectionListener(deviceSelectionListener)
         updateDevices(devices.getDevices())
     }
 
@@ -34,6 +47,7 @@ class AdbToolPresenter(
         cancelPending()
         if (!attached) return
         attached = false
+        devices.removeDeviceSelectionListener(deviceSelectionListener)
         devices.removeDeviceChangeListener(deviceChangeListener)
         view.onDeviceSelected = null
     }
