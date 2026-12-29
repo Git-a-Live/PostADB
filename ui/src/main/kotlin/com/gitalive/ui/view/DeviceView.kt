@@ -73,6 +73,9 @@ interface DeviceView {
     /** Disables or re-enables the day/night mode options while their device operation is in flight. */
     fun setNightModeBusy(busy: Boolean)
 
+    /** Enables or disables the Reboot and Shut Down buttons according to device availability. */
+    fun setPowerActionsEnabled(enabled: Boolean)
+
     /** Shows the device system information dialog. */
     fun showDeviceInfoDialog(items: List<SystemInfoItem>)
 

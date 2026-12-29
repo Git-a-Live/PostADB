@@ -8,6 +8,47 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Device selection bar: a **Disconnect** action for the selected TCP/IP device (`host:port`) with
+  a confirmation dialog; the button is disabled for USB and emulator serials, while a disconnect
+  is in flight or when no device is selected, runs `adb disconnect` and reports failures in an
+  error dialog.
+- Connect by IP dialog: connection feedback is shown inline under the IP field (failure reason or
+  a connected-but-unavailable message); a successful connection refreshes the device list,
+  selects the new device and closes the dialog.
+- Structured Monkey options: 34 AOSP `monkey` flags as option rows with localized descriptions
+  and a value field, boolean switches that disable the value field, custom flag support and
+  add/remove row buttons.
+- Deeplink query parameters as key/value rows with add/remove buttons, and an Extra options
+  field (`-p`, `-n`, `-f`, `-W`, ...) appended after the `-d` URI; Go runs the complete
+  `am start` command including `--display` and the extra options.
+- Key Input: a Single key / Key combination mode selector. Combination mode sends
+  `input [-d] keycombination [-t <ms>] <key> <key>...`, hides keyevent-only options, reuses the
+  hold-duration field as `-t`, completes `KEYCODE_*` names token by token and blocks fewer than
+  two key codes with an inline hint. Copy and History actions with persisted key command history
+  and a configurable limit (1-30, default 10).
+- Text Input: a multi-line text area with placeholder, a sent-text history dialog and Clear all
+  and Send actions.
+- Custom Commands: an **ADB Help** link that opens a terminal tab running `adb help`.
+
+### Changed
+
+- The Gesture Input block contains gestures only (tap, swipe, drag and drop, roll, motion event);
+  key events and text input live in the dedicated Key Input and Text Input blocks.
+- Intent extra rows, deeplink query rows, Monkey option rows and Content bind rows share unified
+  square add/remove buttons.
+- Reboot and Shut Down are disabled while no device is selected; Shut Down uses the destructive
+  red button style.
+- The Settings history limit list includes Key Input records.
+
+### Fixed
+
+- Key combination completion splits the active key token on any whitespace (including tabs) and
+  filters by the token before the caret.
+- Non-popup error text uses the platform error color in the key input hint label and in settings
+  export/import/backup/restore status labels.
+
 ## [2.2026.1229] - 2026-12-29
 
 ### Added

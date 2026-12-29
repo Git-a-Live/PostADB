@@ -1,5 +1,7 @@
 package com.gitalive.ui
 
+import com.gitalive.FieldHints
+import com.gitalive.GlobalLabels
 import com.gitalive.MyMessageBundle
 import com.gitalive.domain.InputCommandCodec
 import com.gitalive.domain.InputFields
@@ -24,17 +26,17 @@ internal class InputSection(project: Project) : CommandSection(project) {
     var onCopy: ((InputFields) -> Unit)? = null
     var onHistory: (() -> Unit)? = null
 
-    private val gestureCombo = ComboBox(DefaultComboBoxModel(gestureLabels())).applyWrapContentWidth()
-    private val sourceCombo = ComboBox(DefaultComboBoxModel(sourceLabels())).applyWrapContentWidth()
-    private val xField = HistoryFields.stored(HistoryFields.Keys.INPUT_X, "adb.input.xHint", 8)
-    private val yField = HistoryFields.stored(HistoryFields.Keys.INPUT_Y, "adb.input.yHint", 8)
-    private val x2Field = HistoryFields.stored(HistoryFields.Keys.INPUT_X2, "adb.input.x2Hint", 8)
-    private val y2Field = HistoryFields.stored(HistoryFields.Keys.INPUT_Y2, "adb.input.y2Hint", 8)
-    private val durationField = HistoryFields.stored(HistoryFields.Keys.INPUT_DURATION, "adb.input.durationHint", 8)
-    private val keyField = HistoryFields.stored(HistoryFields.Keys.INPUT_KEYS, "adb.input.keyHint")
-    private val textField = HistoryFields.stored(HistoryFields.Keys.INPUT_TEXT, "adb.input.textHint")
-    private val optionsField = HistoryFields.stored(HistoryFields.Keys.INPUT_OPTIONS, "adb.input.optionsHint")
-    private val displayField = HistoryFields.stored(HistoryFields.Keys.DISPLAY_ID, "adb.input.displayHint", 6)
+    private val gestureCombo = ComboBox(DefaultComboBoxModel(gestureLabels()))
+    private val sourceCombo = ComboBox(DefaultComboBoxModel(sourceLabels()))
+    private val displayField = HistoryFields.stored(HistoryFields.Keys.DISPLAY_ID, MyMessageBundle.message("adb.input.displayHint"), 6)
+    private val xField = HistoryFields.stored(HistoryFields.Keys.INPUT_X, FieldHints.INPUT_X, 8)
+    private val yField = HistoryFields.stored(HistoryFields.Keys.INPUT_Y, FieldHints.INPUT_Y, 8)
+    private val x2Field = HistoryFields.stored(HistoryFields.Keys.INPUT_X2, FieldHints.INPUT_X2, 8)
+    private val y2Field = HistoryFields.stored(HistoryFields.Keys.INPUT_Y2, FieldHints.INPUT_Y2, 8)
+    private val durationField = HistoryFields.stored(HistoryFields.Keys.INPUT_DURATION, FieldHints.INPUT_DURATION, 8)
+    private val actionCombo = ComboBox(
+        DefaultComboBoxModel(InputCommandCodec.MOTION_EVENT_ACTIONS.toTypedArray())
+    )
 
     companion object {
         private val GESTURES = InputGesture.entries
@@ -46,9 +48,6 @@ internal class InputSection(project: Project) : CommandSection(project) {
             InputGesture.DRAGANDDROP -> "adb.input.gesture.draganddrop"
             InputGesture.ROLL -> "adb.input.gesture.roll"
             InputGesture.MOTIONEVENT -> "adb.input.gesture.motionevent"
-            InputGesture.KEYEVENT -> "adb.input.gesture.keyevent"
-            InputGesture.KEYCOMBINATION -> "adb.input.gesture.keycombination"
-            InputGesture.TEXT -> "adb.input.gesture.text"
         }
 
         private fun sourceLabelKey(source: InputSource): String = when (source) {
@@ -75,14 +74,12 @@ internal class InputSection(project: Project) : CommandSection(project) {
         addRow("adb.input.gestureLabel", gestureCombo)
         addRow("adb.input.sourceLabel", sourceCombo)
         addRow("adb.input.displayLabel", displayField)
-        addRow("adb.input.xLabel", xField) { isTapOrSwipe() }
-        addRow("adb.input.yLabel", yField) { isTapOrSwipe() }
+        addRow("adb.input.xLabel", xField)
+        addRow("adb.input.yLabel", yField)
         addRow("adb.input.x2Label", x2Field) { isSwipe() }
         addRow("adb.input.y2Label", y2Field) { isSwipe() }
         addRow("adb.input.durationLabel", durationField) { isSwipe() }
-        addRow("adb.input.keyLabel", keyField) { isKey() }
-        addRow("adb.input.textLabel", textField) { isText() }
-        addRow("adb.input.optionsLabel", optionsField)
+        addRow("adb.input.actionLabel", actionCombo) { isMotionEvent() }
         addActions(
             "adb.input.run", "adb.input.copy", "adb.input.history",
             onRun = { recordHistory(); onRun?.invoke(currentFields()) },
@@ -96,18 +93,10 @@ internal class InputSection(project: Project) : CommandSection(project) {
     private fun currentGesture(): InputGesture =
         GESTURES.getOrElse(gestureCombo.selectedIndex) { InputGesture.TAP }
 
-    private fun isTap(): Boolean = currentGesture() == InputGesture.TAP
-
     private fun isSwipe(): Boolean =
         currentGesture() == InputGesture.SWIPE || currentGesture() == InputGesture.DRAGANDDROP
 
-    private fun isTapOrSwipe(): Boolean = isTap() || isSwipe()
-
-    private fun isKey(): Boolean =
-        currentGesture() == InputGesture.KEYEVENT || currentGesture() == InputGesture.KEYCOMBINATION ||
-            currentGesture() == InputGesture.MOTIONEVENT
-
-    private fun isText(): Boolean = currentGesture() == InputGesture.TEXT
+    private fun isMotionEvent(): Boolean = currentGesture() == InputGesture.MOTIONEVENT
 
     fun currentFields(): InputFields = InputFields(
         gesture = currentGesture(),
@@ -117,9 +106,7 @@ internal class InputSection(project: Project) : CommandSection(project) {
         x2 = x2Field.text.trim(),
         y2 = y2Field.text.trim(),
         durationMs = durationField.text.trim(),
-        keyEvents = keyField.text.trim(),
-        text = textField.text.trim(),
-        options = optionsField.text.trim(),
+        action = actionCombo.selectedItem?.toString().orEmpty(),
         displayId = displayField.text.trim(),
     )
 
@@ -131,9 +118,8 @@ internal class InputSection(project: Project) : CommandSection(project) {
         x2Field.text = fields.x2
         y2Field.text = fields.y2
         durationField.text = fields.durationMs
-        keyField.text = fields.keyEvents
-        textField.text = fields.text
-        optionsField.text = fields.options
+        val action = fields.action.trim().uppercase()
+        actionCombo.selectedIndex = InputCommandCodec.MOTION_EVENT_ACTIONS.indexOf(action).takeIf { it >= 0 } ?: 0
         displayField.text = fields.displayId
         refreshVisibility()
     }
@@ -143,7 +129,7 @@ internal class InputSection(project: Project) : CommandSection(project) {
     }
 
     fun recordHistory() {
-        listOf(xField, yField, x2Field, y2Field, durationField, keyField, textField, optionsField, displayField)
+        listOf(xField, yField, x2Field, y2Field, durationField, displayField)
             .forEach { HistoryFields.record(it) }
     }
 }
@@ -153,23 +139,23 @@ internal class WmSection(project: Project) : CommandSection(project) {
     var onCopy: ((WmFields) -> Unit)? = null
     var onHistory: (() -> Unit)? = null
 
-    private val typeCombo = ComboBox(DefaultComboBoxModel(typeLabels())).applyWrapContentWidth()
+    private val typeCombo = ComboBox(DefaultComboBoxModel(typeLabels()))
     private val actionCombo = ComboBox(
         DefaultComboBoxModel(arrayOf(
             MyMessageBundle.message("adb.wm.action.set"),
             MyMessageBundle.message("adb.wm.action.reset")
         ))
-    ).applyWrapContentWidth()
-    private val widthField = HistoryFields.stored(HistoryFields.Keys.WM_SIZE_WIDTH, "adb.wm.widthHint", 6)
-    private val heightField = HistoryFields.stored(HistoryFields.Keys.WM_SIZE_HEIGHT, "adb.wm.heightHint", 6)
+    )
+    private val widthField = HistoryFields.stored(HistoryFields.Keys.WM_SIZE_WIDTH, MyMessageBundle.message("adb.wm.widthHint"), 6)
+    private val heightField = HistoryFields.stored(HistoryFields.Keys.WM_SIZE_HEIGHT, MyMessageBundle.message("adb.wm.heightHint"), 6)
     private val unitCombo = ComboBox(
-        DefaultComboBoxModel(arrayOf(MyMessageBundle.message("adb.wm.unitPx"), MyMessageBundle.message("adb.wm.unitDp")))
+        DefaultComboBoxModel(arrayOf(GlobalLabels.WM_UNIT_PX, GlobalLabels.WM_UNIT_DP))
     ).applyWrapContentWidth()
-    private val densityField = HistoryFields.stored(HistoryFields.Keys.WM_DENSITY, "adb.wm.densityHint", 6)
+    private val densityField = HistoryFields.stored(HistoryFields.Keys.WM_DENSITY, MyMessageBundle.message("adb.wm.densityHint"), 6)
     private val scalingCombo = ComboBox(
         DefaultComboBoxModel(WmCommandCodec.SCALING_MODES.map { scalingLabel(it) }.toTypedArray())
-    ).applyWrapContentWidth()
-    private val displayField = HistoryFields.stored(HistoryFields.Keys.DISPLAY_ID, "adb.wm.displayHint", 6)
+    )
+    private val displayField = HistoryFields.stored(HistoryFields.Keys.DISPLAY_ID, MyMessageBundle.message("adb.wm.displayHint"), 6)
 
     companion object {
         private val TYPES = WmCommandType.entries
@@ -219,7 +205,11 @@ internal class WmSection(project: Project) : CommandSection(project) {
                     gridx = index; gridy = 0
                     fill = if (child is TextFieldWithStoredHistory) GridBagConstraints.HORIZONTAL else GridBagConstraints.NONE
                     weightx = if (child is TextFieldWithStoredHistory) 1.0 else 0.0
-                    insets = JBUI.insets(0, 0, 0, PanelStyle.CONTROL_GAP)
+                    insets = if (index == children.lastIndex) {
+                        JBUI.emptyInsets()
+                    } else {
+                        JBUI.insetsRight(PanelStyle.CONTROL_GAP)
+                    }
                 })
             }
         }

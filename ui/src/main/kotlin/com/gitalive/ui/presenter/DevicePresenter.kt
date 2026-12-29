@@ -49,7 +49,10 @@ class DevicePresenter(
     private var attached = false
     private val switchMutex = Mutex()
     private var switchRefreshJob: Job? = null
-    private val deviceSelectionListener: (com.gitalive.model.DeviceInfo?) -> Unit = { readAllSwitches() }
+    private val deviceSelectionListener: (com.gitalive.model.DeviceInfo?) -> Unit = {
+        updatePowerActionsEnabled()
+        readAllSwitches()
+    }
 
     fun attach() {
         if (attached) return
@@ -72,6 +75,7 @@ class DevicePresenter(
         view.onShowConnectivityDiagnostics = { showConnectivityDiagnostics() }
         view.onShowNetworkStats = { showNetworkStats() }
         devices.addDeviceSelectionListener(deviceSelectionListener)
+        updatePowerActionsEnabled()
         readAllSwitches()
     }
 
@@ -402,13 +406,22 @@ class DevicePresenter(
                     return@launchSafely
                 }
                 val items = com.gitalive.domain.SystemInfoReport.parse(output) { key ->
-                    MyMessageBundle.message("adb.sysinfo.device.$key")
+                    if (key == com.gitalive.domain.SystemInfoReport.CPU_ABI) {
+                        com.gitalive.GlobalLabels.CPU_ABI
+                    } else {
+                        MyMessageBundle.message("adb.sysinfo.device.$key")
+                    }
                 }
                 view.showDeviceInfoDialog(items)
             } finally {
                 releaseAction(acquisition)
             }
         }
+    }
+
+    /** Reboot and Shut Down stay disabled while no device is selected. */
+    private fun updatePowerActionsEnabled() {
+        view.setPowerActionsEnabled(devices.getCurrentDevice() != null)
     }
 
     private fun readAllSwitches() {
@@ -472,7 +485,7 @@ class DevicePresenter(
         val acquisition = acquireAction() ?: return
         val message = MyMessageBundle.message(
             "adb.dev.confirm.switch",
-            MyMessageBundle.message(switch.labelKey()),
+            switch.label(),
             MyMessageBundle.message(if (enabled) "adb.dev.switch.on" else "adb.dev.switch.off"),
             device.displayName
         )
@@ -736,18 +749,18 @@ class DevicePresenter(
         }
     }
 
-    /** Message key of the switch label shown in the confirmation dialog. */
-    private fun DeviceSwitch.labelKey(): String = when (this) {
-        DeviceSwitch.WIFI -> "adb.dev.switch.wifi"
-        DeviceSwitch.MOBILE_DATA -> "adb.dev.switch.mobileData"
-        DeviceSwitch.AIRPLANE_MODE -> "adb.dev.switch.airplane"
-        DeviceSwitch.BLUETOOTH -> "adb.dev.switch.bluetooth"
-        DeviceSwitch.PRIVATE_DNS -> "adb.dev.switch.privateDns"
-        DeviceSwitch.SHOW_TOUCHES -> "adb.dev.switch.showTouches"
-        DeviceSwitch.POINTER_LOCATION -> "adb.dev.switch.pointerLocation"
-        DeviceSwitch.FORCE_RTL -> "adb.dev.switch.forceRtl"
-        DeviceSwitch.STAY_AWAKE -> "adb.dev.switch.stayAwake"
-        DeviceSwitch.DONT_KEEP_ACTIVITIES -> "adb.dev.switch.dontKeepActivities"
-        DeviceSwitch.DISABLE_ANIMATIONS -> "adb.dev.switch.disableAnimations"
+    /** Switch label shown in the confirmation dialog; Wi-Fi is a fixed technical term, others are localized. */
+    private fun DeviceSwitch.label(): String = when (this) {
+        DeviceSwitch.WIFI -> com.gitalive.GlobalLabels.SWITCH_WIFI
+        DeviceSwitch.MOBILE_DATA -> MyMessageBundle.message("adb.dev.switch.mobileData")
+        DeviceSwitch.AIRPLANE_MODE -> MyMessageBundle.message("adb.dev.switch.airplane")
+        DeviceSwitch.BLUETOOTH -> MyMessageBundle.message("adb.dev.switch.bluetooth")
+        DeviceSwitch.PRIVATE_DNS -> MyMessageBundle.message("adb.dev.switch.privateDns")
+        DeviceSwitch.SHOW_TOUCHES -> MyMessageBundle.message("adb.dev.switch.showTouches")
+        DeviceSwitch.POINTER_LOCATION -> MyMessageBundle.message("adb.dev.switch.pointerLocation")
+        DeviceSwitch.FORCE_RTL -> MyMessageBundle.message("adb.dev.switch.forceRtl")
+        DeviceSwitch.STAY_AWAKE -> MyMessageBundle.message("adb.dev.switch.stayAwake")
+        DeviceSwitch.DONT_KEEP_ACTIVITIES -> MyMessageBundle.message("adb.dev.switch.dontKeepActivities")
+        DeviceSwitch.DISABLE_ANIMATIONS -> MyMessageBundle.message("adb.dev.switch.disableAnimations")
     }
 }

@@ -1,11 +1,12 @@
 package com.gitalive.ui
 
+import com.gitalive.FieldHints
+import com.gitalive.GlobalLabels
 import com.gitalive.MyMessageBundle
 import com.gitalive.domain.NightMode
 import com.gitalive.domain.SystemInfoItem
 import com.gitalive.model.KeyCodes
 import com.intellij.openapi.project.Project
-import com.intellij.openapi.ui.Messages
 import com.gitalive.ui.view.DeviceSwitch
 import com.gitalive.ui.view.DeviceView
 import com.intellij.ui.components.JBCheckBox
@@ -88,6 +89,8 @@ class DevicePanel(private val project: Project?) : JBPanel<JBPanel<*>>(BorderLay
         foreground = JBUI.CurrentTheme.ContextHelp.FOREGROUND
         isVisible = false
     }
+    private var rebootButton: PrimaryButton? = null
+    private var shutdownButton: DangerButton? = null
 
     init {
         add(createVerticalScroll(sectionsPanel), BorderLayout.CENTER)
@@ -99,8 +102,8 @@ class DevicePanel(private val project: Project?) : JBPanel<JBPanel<*>>(BorderLay
             footer = createFooterHint(
                 "adb.dev.footerHintPrefix",
                 listOf(
-                    "adb.dev.footerHintLink" to { onOpenRunningDevices?.invoke() },
-                    "adb.dev.footerHintLogcat" to { onOpenLogcat?.invoke() },
+                    GlobalLabels.FOOTER_LINK_RUNNING_DEVICES to { onOpenRunningDevices?.invoke() },
+                    GlobalLabels.FOOTER_LINK_LOGCAT to { onOpenLogcat?.invoke() },
                 )
             )
         )
@@ -143,7 +146,7 @@ class DevicePanel(private val project: Project?) : JBPanel<JBPanel<*>>(BorderLay
             ) { onShowNetworkStats?.invoke() }
         ), footer = createFooterHint(
             "adb.dev.debugFooterHintPrefix",
-            listOf("adb.dev.footerHintProfiler" to { onOpenProfiler?.invoke() })
+            listOf(GlobalLabels.FOOTER_LINK_PROFILER to { onOpenProfiler?.invoke() })
         ))
     }
 
@@ -152,7 +155,8 @@ class DevicePanel(private val project: Project?) : JBPanel<JBPanel<*>>(BorderLay
 
     /**
      * Right-aligned footer hint shown at the bottom-right of a section: a short description
-     * followed by clickable tool window links separated by "/".
+     * followed by clickable tool window links separated by "/". Tool-window names are fixed
+     * IDE labels passed directly, not message keys.
      */
     private fun createFooterHint(prefixKey: String, links: List<Pair<String, () -> Unit>>): JPanel {
         val hintLabel = JBLabel(MyMessageBundle.message(prefixKey).trim()).apply {
@@ -162,14 +166,14 @@ class DevicePanel(private val project: Project?) : JBPanel<JBPanel<*>>(BorderLay
         return JPanel(FlowLayout(FlowLayout.RIGHT, JBUI.scale(PanelStyle.CONTROL_GAP), 0)).apply {
             isOpaque = false
             add(hintLabel)
-            links.forEachIndexed { index, (labelKey, action) ->
+            links.forEachIndexed { index, (label, action) ->
                 if (index > 0) {
-                    add(JBLabel(MyMessageBundle.message("adb.dev.footerHintSeparator")).apply {
+                    add(JBLabel(GlobalLabels.FOOTER_SEPARATOR).apply {
                         font = JBUI.Fonts.smallFont()
                         foreground = JBUI.CurrentTheme.ContextHelp.FOREGROUND
                     })
                 }
-                add(LinkLabel.create(MyMessageBundle.message(labelKey)) { action() }.apply {
+                add(LinkLabel.create(label) { action() }.apply {
                     font = JBUI.Fonts.smallFont()
                 })
             }
@@ -242,6 +246,11 @@ class DevicePanel(private val project: Project?) : JBPanel<JBPanel<*>>(BorderLay
         }
     }
 
+    override fun setPowerActionsEnabled(enabled: Boolean) {
+        rebootButton?.isEnabled = enabled
+        shutdownButton?.isEnabled = enabled
+    }
+
     override fun showDeviceInfoDialog(items: List<SystemInfoItem>) {
         SystemInfoDialog(items).show()
     }
@@ -251,7 +260,7 @@ class DevicePanel(private val project: Project?) : JBPanel<JBPanel<*>>(BorderLay
     }
 
     override fun confirm(title: String, message: String): Boolean =
-        Messages.showYesNoDialog(project, message, title, Messages.getQuestionIcon()) == Messages.YES
+        confirmAction(project, title, message)
 
     override fun setDebugStatus(message: String, tooltip: String?, isError: Boolean) {
         showStatus(message, tooltip, isError)
@@ -264,7 +273,7 @@ class DevicePanel(private val project: Project?) : JBPanel<JBPanel<*>>(BorderLay
         content.background = section.background
 
         val rows = listOf(
-            DeviceSwitch.WIFI to MyMessageBundle.message("adb.dev.switch.wifi"),
+            DeviceSwitch.WIFI to GlobalLabels.SWITCH_WIFI,
             DeviceSwitch.MOBILE_DATA to MyMessageBundle.message("adb.dev.switch.mobileData"),
             DeviceSwitch.AIRPLANE_MODE to MyMessageBundle.message("adb.dev.switch.airplane"),
             DeviceSwitch.BLUETOOTH to MyMessageBundle.message("adb.dev.switch.bluetooth"),
@@ -322,14 +331,18 @@ class DevicePanel(private val project: Project?) : JBPanel<JBPanel<*>>(BorderLay
             MyMessageBundle.message("adb.dev.reboot"),
             com.intellij.openapi.util.IconLoader.getIcon("/icons/reboot.svg", javaClass)
         ).apply {
+            isEnabled = false
             addActionListener { onReboot?.invoke() }
         }
-        val shutdown = PrimaryButton(
+        val shutdown = DangerButton(
             MyMessageBundle.message("adb.dev.shutdown"),
             com.intellij.openapi.util.IconLoader.getIcon("/icons/shutdown.svg", javaClass)
         ).apply {
+            isEnabled = false
             addActionListener { onShutdown?.invoke() }
         }
+        rebootButton = reboot
+        shutdownButton = shutdown
         actionRow.add(reboot)
         actionRow.add(Box.createHorizontalStrut(PanelStyle.BUTTON_GAP))
         actionRow.add(shutdown)
@@ -378,7 +391,7 @@ class DevicePanel(private val project: Project?) : JBPanel<JBPanel<*>>(BorderLay
         privateDnsRow.layout = BorderLayout(0, 0)
         privateDnsRow.background = null
         val field = privateDnsField.apply {
-            emptyText.text = MyMessageBundle.message("adb.dev.switch.privateDnsHint")
+            emptyText.text = FieldHints.PRIVATE_DNS_HOSTNAME
             addActionListener { submit() }
         }
         privateDnsRow.add(JBLabel(MyMessageBundle.message("adb.dev.switch.privateDnsHostname")), BorderLayout.WEST)

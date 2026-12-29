@@ -1,14 +1,12 @@
 package com.gitalive.domain
 
+/** Gesture subcommands handled by the Input gesture block. */
 enum class InputGesture(val subcommand: String) {
     TAP("tap"),
     SWIPE("swipe"),
     DRAGANDDROP("draganddrop"),
     ROLL("roll"),
     MOTIONEVENT("motionevent"),
-    KEYEVENT("keyevent"),
-    KEYCOMBINATION("keycombination"),
-    TEXT("text"),
 }
 
 enum class InputSource(val token: String) {
@@ -32,40 +30,18 @@ data class InputFields(
     val x2: String = "",
     val y2: String = "",
     val durationMs: String = "",
-    val keyEvents: String = "",
-    val text: String = "",
-    val options: String = "",
+    val action: String = "",
     val displayId: String = "",
 )
 
 /**
- * Converts between the Input gesture form fields and `input ...` device shell commands.
- * Matches `InputShellCommand`: `input [source] <tap|swipe|draganddrop|keyevent|keycombination|text> ...`.
+ * Converts between the Input gesture block fields and `input ...` device shell commands.
+ * Matches `InputShellCommand`: `input [source] [-d display] <tap|swipe|draganddrop|roll|motionevent> ...`.
+ * Key events and text are separate command blocks and are not represented here.
  */
 object InputCommandCodec {
-    val KEY_EVENTS: List<String> = listOf(
-        "KEYCODE_HOME",
-        "KEYCODE_BACK",
-        "KEYCODE_APP_SWITCH",
-        "KEYCODE_MENU",
-        "KEYCODE_ENTER",
-        "KEYCODE_DEL",
-        "KEYCODE_TAB",
-        "KEYCODE_DPAD_UP",
-        "KEYCODE_DPAD_DOWN",
-        "KEYCODE_DPAD_LEFT",
-        "KEYCODE_DPAD_RIGHT",
-        "KEYCODE_DPAD_CENTER",
-        "KEYCODE_VOLUME_UP",
-        "KEYCODE_VOLUME_DOWN",
-        "KEYCODE_VOLUME_MUTE",
-        "KEYCODE_POWER",
-        "KEYCODE_WAKEUP",
-        "KEYCODE_SLEEP",
-        "KEYCODE_CAMERA",
-        "KEYCODE_SEARCH",
-        "KEYCODE_MEDIA_PLAY_PAUSE",
-    )
+    const val DEFAULT_MOTION_EVENT_ACTION = "DOWN"
+    val MOTION_EVENT_ACTIONS: List<String> = listOf("DOWN", "UP", "MOVE", "CANCEL")
 
     fun build(fields: InputFields): String {
         val parts = mutableListOf("input")
@@ -74,8 +50,6 @@ object InputCommandCodec {
         val displayId = fields.displayId.trim()
         if (displayId.isNotEmpty()) parts += listOf("-d", displayId)
         parts += fields.gesture.subcommand
-        val options = fields.options.trim()
-        if (options.isNotEmpty()) parts += options
         when (fields.gesture) {
             InputGesture.TAP -> {
                 parts += fields.x.trim()
@@ -94,15 +68,9 @@ object InputCommandCodec {
                 parts += fields.y.trim()
             }
             InputGesture.MOTIONEVENT -> {
-                parts += fields.keyEvents.trim().ifEmpty { "DOWN" }
+                parts += fields.action.trim().ifEmpty { DEFAULT_MOTION_EVENT_ACTION }
                 parts += fields.x.trim()
                 parts += fields.y.trim()
-            }
-            InputGesture.KEYEVENT, InputGesture.KEYCOMBINATION -> {
-                parts += fields.keyEvents.trim()
-            }
-            InputGesture.TEXT -> {
-                parts += quoteText(fields.text.trim())
             }
         }
         return parts.filter { it.isNotEmpty() }.joinToString(" ")
@@ -135,16 +103,10 @@ object InputCommandCodec {
         val gesture = InputGesture.entries.firstOrNull { it.subcommand == tokens.getOrNull(index) }
             ?: return InputFields()
         index++
-        val args = tokens.drop(index)
-        val options = mutableListOf<String>()
-        val positional = mutableListOf<String>()
-        for (arg in args) {
-            if (arg.startsWith("-")) options += arg else positional += arg
-        }
+        val positional = tokens.drop(index)
         val base = InputFields(
             gesture = gesture,
             source = source ?: InputSource.DEFAULT,
-            options = options.joinToString(" "),
             displayId = displayId,
         )
         return when (gesture) {
@@ -164,26 +126,10 @@ object InputCommandCodec {
                 y = positional.getOrNull(1).orEmpty(),
             )
             InputGesture.MOTIONEVENT -> base.copy(
-                keyEvents = positional.getOrNull(0).orEmpty(),
+                action = positional.getOrNull(0).orEmpty(),
                 x = positional.getOrNull(1).orEmpty(),
                 y = positional.getOrNull(2).orEmpty(),
             )
-            InputGesture.KEYEVENT, InputGesture.KEYCOMBINATION -> base.copy(
-                keyEvents = positional.joinToString(" "),
-            )
-            InputGesture.TEXT -> base.copy(
-                text = positional.joinToString(" "),
-            )
-        }
-    }
-
-    private fun quoteText(value: String): String {
-        if (value.isEmpty()) return ""
-        val escaped = value.replace(" ", "%s")
-        return if (escaped.any { it == '*' || it == '"' || it == '\'' }) {
-            "\"${escaped.replace("\"", "\\\"")}\""
-        } else {
-            escaped
         }
     }
 }

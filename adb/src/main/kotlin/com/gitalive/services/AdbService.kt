@@ -57,6 +57,9 @@ class AdbService(private val project: Project) : AdbCommands {
     override suspend fun sendKeyEvent(device: DeviceInfo, key: String, displayId: String): String =
         executeShell(device, "input ${displayPrefix(displayId)}keyevent $key")
 
+    override suspend fun sendKeyCombination(device: DeviceInfo, keys: String, displayId: String): String =
+        executeShell(device, "input ${displayPrefix(displayId)}keycombination $keys")
+
     override suspend fun sendText(device: DeviceInfo, text: String, displayId: String): String {
         val escaped = InputTextEscaper.escape(text)
         return executeShell(device, "input ${displayPrefix(displayId)}text \"$escaped\"")

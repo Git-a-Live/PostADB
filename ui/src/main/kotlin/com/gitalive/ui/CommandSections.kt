@@ -1,5 +1,6 @@
 package com.gitalive.ui
 
+import com.gitalive.FieldHints
 import com.gitalive.MyMessageBundle
 import com.gitalive.domain.ContentBind
 import com.gitalive.domain.ContentCommand
@@ -10,6 +11,7 @@ import com.gitalive.domain.PermissionCommandCodec
 import com.gitalive.domain.PermissionFields
 import com.gitalive.services.AospPermissionCatalog
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.ComboBox
 import com.intellij.openapi.ui.popup.JBPopup
@@ -95,6 +97,32 @@ internal abstract class CommandSection(protected val project: Project) {
             )
         })
         rows += RowEntry(label, field, visible)
+    }
+
+    /**
+     * Adds a row holding variable-height editors (e.g. add/remove rows).
+     * The label is top-aligned with the first editor.
+     */
+    protected fun addListRow(
+        labelKey: String,
+        panel: JComponent,
+        visible: () -> Boolean,
+    ) {
+        val y = rows.size
+        val label = PanelStyle.leftLabel(MyMessageBundle.message(labelKey))
+        val labelTop = ((PrimaryButton.controlHeight() - label.preferredSize.height) / 2).coerceAtLeast(0)
+        body.add(label, GridBagConstraints().apply {
+            gridx = 0; gridy = y; gridwidth = 1
+            anchor = GridBagConstraints.NORTHWEST
+            insets = JBUI.insets(labelTop, 0, 0, PanelStyle.CONTROL_GAP)
+        })
+        body.add(panel, GridBagConstraints().apply {
+            gridx = 1; gridy = y; gridwidth = 1
+            fill = GridBagConstraints.HORIZONTAL
+            weightx = 1.0
+            insets = JBUI.insets(PanelStyle.CONTROL_GAP, PanelStyle.CONTROL_GAP, PanelStyle.SECTION_PADDING, 0)
+        })
+        rows += RowEntry(label, panel, visible)
     }
 
     protected fun refreshVisibility() {
@@ -186,16 +214,16 @@ internal class ContentSection(project: Project) : CommandSection(project) {
         DefaultComboBoxModel(ContentCommand.entries.map { command ->
             "${MyMessageBundle.message(ContentCommandCodec.commandLabelKey(command))}：${command.subcommand}"
         }.toTypedArray())
-    ).applyWrapContentWidth()
-    private val uriField = HistoryFields.stored(HistoryFields.Keys.CONTENT_URI, "adb.content.uriHint")
-    private val userField = HistoryFields.stored(HistoryFields.Keys.CONTENT_USER, "adb.content.userHint", 6)
-    private val projectionField = HistoryFields.stored(
-        HistoryFields.Keys.CONTENT_PROJECTION, "adb.content.projectionHint"
     )
-    private val whereField = HistoryFields.stored(HistoryFields.Keys.CONTENT_WHERE, "adb.content.whereHint")
-    private val sortField = HistoryFields.stored(HistoryFields.Keys.CONTENT_SORT, "adb.content.sortHint")
-    private val methodField = HistoryFields.stored(HistoryFields.Keys.CONTENT_METHOD, "adb.content.methodHint")
-    private val argField = HistoryFields.stored(HistoryFields.Keys.CONTENT_ARG, "adb.content.argHint")
+    private val uriField = HistoryFields.stored(HistoryFields.Keys.CONTENT_URI, FieldHints.CONTENT_URI)
+    private val userField = HistoryFields.stored(HistoryFields.Keys.CONTENT_USER, MyMessageBundle.message("adb.content.userHint"), 6)
+    private val projectionField = HistoryFields.stored(
+        HistoryFields.Keys.CONTENT_PROJECTION, FieldHints.CONTENT_PROJECTION
+    )
+    private val whereField = HistoryFields.stored(HistoryFields.Keys.CONTENT_WHERE, FieldHints.CONTENT_WHERE)
+    private val sortField = HistoryFields.stored(HistoryFields.Keys.CONTENT_SORT, FieldHints.CONTENT_SORT)
+    private val methodField = HistoryFields.stored(HistoryFields.Keys.CONTENT_METHOD, FieldHints.CONTENT_METHOD)
+    private val argField = HistoryFields.stored(HistoryFields.Keys.CONTENT_ARG, FieldHints.CONTENT_ARG)
     private val bindRowsPanel = JPanel(GridBagLayout())
     private val binds = mutableListOf<BindRow>()
 
@@ -292,7 +320,7 @@ internal class ContentSection(project: Project) : CommandSection(project) {
 
     private fun addBindRow(bind: ContentBind = ContentBind(), index: Int = binds.size) {
         val columnField = HistoryFields.stored(
-            HistoryFields.Keys.contentBindColumn(index), "adb.content.columnHint", 10
+            HistoryFields.Keys.contentBindColumn(index), MyMessageBundle.message("adb.content.columnHint"), 10
         ).apply { text = bind.column }
         val types = ContentCommandCodec.BIND_TYPES.map { contentBindTypeLabel(it) }
         val type = bind.type.trim().ifEmpty { ContentCommandCodec.DEFAULT_BIND_TYPE }
@@ -301,7 +329,7 @@ internal class ContentSection(project: Project) : CommandSection(project) {
         }
         typeCombo.applyWrapContentWidth()
         val valueField = HistoryFields.stored(
-            HistoryFields.Keys.contentBindValue(index), "adb.content.valueHint", 8
+            HistoryFields.Keys.contentBindValue(index), MyMessageBundle.message("adb.content.valueHint"), 8
         ).apply { text = bind.value }
         binds += BindRow(columnField, typeCombo, valueField)
         rebuildBindRows()
@@ -335,42 +363,17 @@ internal class ContentSection(project: Project) : CommandSection(project) {
                 insets = JBUI.insetsBottom(PanelStyle.ROW_GAP)
             })
         }
+        val buttons = RowActionButtons(
+            addTooltip = MyMessageBundle.message("adb.content.addBindTooltip"),
+            removeTooltip = MyMessageBundle.message("adb.content.removeBindTooltip"),
+            side = RowActionButtons.sideFor(binds.first().columnField),
+            onAdd = { addBindRow() },
+            onRemove = { removeLastBindRow() },
+        ).apply { setRemovable(binds.size > 1) }
         val outlineInset = PrimaryButton.outlineInsetPx()
         val fieldVisualInset = binds.first().columnField.insets.left.coerceAtLeast(0)
-        val visibleControlHeight = (binds.first().typeCombo.preferredSize.height - 2 * fieldVisualInset)
-            .coerceAtLeast(JBUI.scale(16))
-        val buttonGap = PanelStyle.BUTTON_GAP
-        // Square buttons keep preferredSize equal to minimumSize so narrow layouts do not fall back to the LAF default minimum and stretch the button container.
-        val bindButtonSize = Dimension(visibleControlHeight, visibleControlHeight)
-        val addBtn = AccentButton(MyMessageBundle.message("adb.content.addBind")).apply {
-            toolTipText = MyMessageBundle.message("adb.content.addBindTooltip")
-            preferredSize = bindButtonSize
-            minimumSize = bindButtonSize
-            addActionListener { addBindRow() }
-        }
-        val removeBtn = AccentButton(MyMessageBundle.message("adb.content.removeBind")).apply {
-            toolTipText = MyMessageBundle.message("adb.content.removeBindTooltip")
-            preferredSize = bindButtonSize
-            minimumSize = bindButtonSize
-            addActionListener { removeLastBindRow() }
-            isEnabled = binds.size > 1
-        }
-        val buttons = JPanel(GridBagLayout()).apply {
-            add(addBtn, GridBagConstraints().apply {
-                gridx = 0; gridy = 0
-                fill = GridBagConstraints.NONE
-                weightx = 0.0
-                insets = JBUI.insetsRight(buttonGap)
-            })
-            add(removeBtn, GridBagConstraints().apply {
-                gridx = 1; gridy = 0
-                fill = GridBagConstraints.NONE
-                weightx = 0.0
-                insets = JBUI.emptyInsets()
-            })
-        }
         val visibleRowGap = PanelStyle.ROW_GAP + 2 * fieldVisualInset
-        bindRowsPanel.add(buttons, GridBagConstraints().apply {
+        bindRowsPanel.add(buttons.panel, GridBagConstraints().apply {
             gridx = 0; gridy = binds.size
             anchor = GridBagConstraints.WEST
             fill = GridBagConstraints.NONE
@@ -397,15 +400,15 @@ internal class PermissionSection(project: Project) : CommandSection(project) {
         DefaultComboBoxModel(permissionActions.map { action ->
             "${MyMessageBundle.message(PermissionCommandCodec.actionLabelKey(action))}：${action.subcommand}"
         }.toTypedArray())
-    ).applyWrapContentWidth()
+    )
     private val packageField = HistoryFields.stored(
-        HistoryFields.Keys.PERMISSION_PACKAGE, "adb.permission.packageHint"
+        HistoryFields.Keys.PERMISSION_PACKAGE, FieldHints.PERMISSION_PACKAGE
     )
     private val permissionField = HistoryFields.stored(
-        HistoryFields.Keys.PERMISSION_PERMISSION, "adb.permission.permissionHint"
+        HistoryFields.Keys.PERMISSION_PERMISSION, FieldHints.PERMISSION_PERMISSION
     )
     private val userField = HistoryFields.stored(
-        HistoryFields.Keys.PERMISSION_USER, "adb.permission.userHint", 6
+        HistoryFields.Keys.PERMISSION_USER, MyMessageBundle.message("adb.permission.userHint"), 6
     )
     private var permissions: List<String> = emptyList()
     private val presetsButton = AccentButton(MyMessageBundle.message("adb.permission.presets")).apply {
@@ -445,8 +448,14 @@ internal class PermissionSection(project: Project) : CommandSection(project) {
                 gridx = 1; gridy = 0
                 fill = GridBagConstraints.NONE
                 weightx = 0.0
-                // AccentButton paints to the component bounds; compensate for PrimaryButton's inset stroke to align with the global button gap.
-                insets = JBUI.insetsLeft(PanelStyle.BUTTON_GAP + PrimaryButton.outlineInsetPx())
+                // AccentButton paints to its bounds while fields/PrimaryButton paint inset strokes;
+                // keep the same visual right edge as the other rows in the section.
+                insets = JBUI.insets(
+                    0,
+                    PanelStyle.BUTTON_GAP + PrimaryButton.outlineInsetPx(),
+                    0,
+                    PrimaryButton.outlineInsetPx()
+                )
             })
         }
         addRow("adb.permission.actionLabel", actionCombo)
@@ -464,21 +473,22 @@ internal class PermissionSection(project: Project) : CommandSection(project) {
 
     private fun loadPermissionsAsync() {
         val application = ApplicationManager.getApplication()
+        val modalityState = ModalityState.current()
         application.executeOnPooledThread {
             val local = AospPermissionCatalog.loadLocal(project)
-            application.invokeLater {
+            application.invokeLater({
                 if (disposed) return@invokeLater
                 if (local.isNotEmpty()) {
                     permissions = local
                     presetsButton.isEnabled = true
                 } else {
-                    AospPermissionCatalog.fetchRemoteAsync { loaded ->
+                    AospPermissionCatalog.fetchRemoteAsync(modalityState) { loaded ->
                         if (disposed) return@fetchRemoteAsync
                         permissions = loaded
                         presetsButton.isEnabled = loaded.isNotEmpty()
                     }
                 }
-            }
+            }, modalityState)
         }
     }
 

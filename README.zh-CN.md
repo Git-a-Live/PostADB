@@ -6,31 +6,33 @@ PostADB 为 Android Studio 提供可视化的 ADB 控制面板。无需离开 ID
 
 ## 功能
 
-- **设备选择栏**：列出当前可见的 ADB 设备，随设备轮询保持当前选择同步，并支持通过 **Connect by IP** 进行无线调试连接。
+- **设备选择栏**：列出当前可见的 ADB 设备，随设备轮询保持当前选择同步；支持通过 **Connect by IP** 进行无线调试连接（连接结果直接显示在对话框内，成功后刷新设备列表、选中新设备并关闭对话框）；支持对选中的 TCP/IP 设备（`host:port`）经确认后执行**断开**。USB 与模拟器设备以及未选中设备时不提供断开操作，`adb disconnect` 失败会以错误对话框提示。
 - **结构化指令（Structured Commands）标签页**：
-  - **Intent**：结构化发送器，支持 `am broadcast`、`am start`、`am startservice` 与 `am start-foreground-service`，可填写 Action、Data、MIME Type、Category、Component、Package、Flags、Options 与显示器 ID，并动态添加带类型的 extras（`--es`、`--esn`、`--ez`、`--ei`、`--el`、`--ef`、`--ed`、`--eu`、`--ecn`、`--eia`、`--ela`、`--efa`、`--esa`）。提供发送、复制与历史记录操作。
+  - **Intent**：结构化发送器，支持 `am broadcast`、`am start`、`am startservice` 与 `am start-foreground-service`，可填写 Action、Data、MIME Type、Category、Component、Package、Flags、Options 与显示器 ID，并动态添加带类型的 extras（`--es`、`--esn`、`--ez`、`--ei`、`--el`、`--ef`、`--ed`、`--eu`、`--ecn`、`--eia`、`--ela`、`--efa`、`--esa`），增删行使用统一按钮。提供发送、复制与历史记录操作。
   - **权限（Permissions）**：通过 `pm grant`、`pm revoke` 授权或撤销权限，可填写包名、权限与用户，并提供可过滤的 AOSP 权限预设列表（优先读取最高版本已安装 Android SDK，其次使用缓存或 Android 官方开发者文档；非中国大陆环境仅请求 Google 官方站点，确认是中国大陆环境时并行请求 Google 官方站点与官方中文镜像，采用先返回成功的结果并取消另一个请求，几乎同时返回时优先采用官方站点结果）。提供应用、复制与历史记录操作。
-  - **Monkey**：结构化压测构建器（包名、事件数、随机种子、事件间隔、详细级别、忽略崩溃/忽略超时开关与附加选项），支持运行、停止、复制与历史记录。
-  - **Deeplink**：结构化 Deeplink 构建器（Action、Scheme、Host、Path、Query、显示器 ID），支持启动、复制与历史记录。
-  - **输入（Input）**：结构化输入手势构建器（点按、滑动、拖放、滚动、MotionEvent、按键事件、组合键、文本），可配置输入源、坐标、时长、按键、文本、附加选项与显示器 ID；按键事件支持基于已安装 Android SDK 的 `KEYCODE_*` 补全、`--longpress`/`--doubletap`/`--async` 选项、延迟与按住时长字段（附冲突提示）；以及文本输入。提供运行、复制与历史记录操作。
+  - **Monkey**：结构化压测构建器（包名、事件数、随机种子、事件间隔、详细级别、忽略崩溃/忽略超时开关），附加选项改为结构化选项行：34 个 AOSP `monkey` 选项（本地化说明与取值输入框，布尔开关自动禁用取值输入框，支持自定义选项，增删行使用统一按钮）。支持运行、停止、复制与历史记录。
+  - **Deeplink**：结构化 Deeplink 构建器（Action、Scheme、Host、Path、键/值形式的 Query 参数行（带增删按钮）、显示器 ID 与附加选项（`-p`、`-n`、`-f`、`-W` 等，追加在 `-d` URI 之后）），支持启动、复制与历史记录；启动时执行包含 `--display` 与附加选项的完整 `am start` 命令。
+  - **手势输入（Gesture Input）**：结构化手势构建器（点按、滑动、拖放、滚动、MotionEvent），可配置输入源、坐标、时长、动作与显示器 ID；提供运行、复制与历史记录操作。
+  - **按键输入（Key Input）**：支持单键与组合键两种模式。单键发送 `input [-d] keyevent`，支持基于已安装 Android SDK 的 `KEYCODE_*` 补全、`--longpress`/`--doubletap`/`--async` 选项、延迟与按住时长字段（附冲突提示）；组合键发送 `input [-d] keycombination [-t <毫秒>] <键> <键>...`，隐藏仅单键可用的选项、复用按住时长字段作为 `-t`、按空白逐个补全 `KEYCODE_*` 名称，并要求至少两个键码（不足时显示内联提示）。提供复制、历史与发送操作；发送过的按键命令保存在持久化的按键历史中。
+  - **文本输入（Text Input）**：多行文本输入框（含占位提示）、显示器 ID 字段以及全删、历史与发送按钮；发送过的文本保存在文本历史对话框中。
   - **Wm 指令**：屏幕尺寸、屏幕密度、缩放模式与关闭锁屏等命令，支持设置/重置、针对尺寸/密度/缩放的显示器 ID 目标与历史记录。
   - **Settings 读写**：对 `system`、`secure`、`global` 命名空间执行 `settings get`、`put`、`delete` 与 `list` 命令，用户字段可选（留空指向 system 用户 0，支持数字 ID、`current` 与 `cur`），写入与删除需确认。**设备键值**按钮通过 `settings list <namespace>` 读取所选命名空间的全部键值，在可筛选的键值表格中展示并将选中项填入表单。提供执行、复制与历史记录操作。
-  - **Content Provider**：`content` 的 query、insert、update、delete、call 命令，可填写 URI、用户、投影、查询条件、排序、方法、参数与带类型的绑定值。
+  - **Content Provider**：`content` 的 query、insert、update、delete、call 命令，可填写 URI、用户、投影、查询条件、排序、方法、参数与带类型的绑定值（增删行使用统一按钮）。
   - **安装（Install）**：通过文件选择器或拖放安装 `.apk`、`.apkm` 与 `.apks` 文件。单个 APK 使用 `adb install`；`.apkm`/`.apks` 归档先解压到临时目录，再通过 `adb install-multiple` 安装并自动清理。提供安装选项（`-r`、`-d`、`-g`、`-t`、`--instant`、`--force-sdk`、`--streaming`）、目标用户与 ABI 字段。可识别 bundletool APK 集（含 `toc.pb`）并提示使用 `bundletool install-apks --apks=<app>.apks` 安装；可识别 `.aab` 文件并明确提示无法直接安装，需先通过 `bundletool build-apks --bundle=<app>.aab --output=<app>.apks` 生成 APK 集，再使用 `bundletool install-apks --apks=<app>.apks` 安装。
   - **操作（Operations）**：加载第三方包列表（`pm list packages -3`）并以可过滤弹窗展示，可针对选中包与目标用户执行启动、强行停止、清除数据、卸载、停用或启用。
   - **文件传输（File Transfer）**：通过文件选择器或拖放将本地文件推送到设备路径，提供常用路径与设备目录树选择器；并提供打开 Device Explorer 的入口，便于从设备拉取文件。
 - **设备控制（Device Control）标签页**：
   - **设备开关**：Wi-Fi、移动数据、飞行模式、蓝牙、私网 DNS（含带校验的主机名输入行）、显示点按操作反馈、指针位置、强制 RTL 布局、充电时不休眠、不保留活动与关闭动画，另有日间/夜间/跟随系统三选一的昼夜模式选择（自定义定时与未知状态以当前状态文字显示）。状态从设备读取，切换前需确认，切换后重新读取设备状态。
-  - **设备操作**：方向键区（上/左/确定/右/下）、带确认对话框的重启与关机，以及打开 Running Devices 与 Logcat 工具窗口的底部链接。
+  - **设备操作**：方向键区（上/左/确定/右/下）、带确认对话框的重启与关机（未选中设备时均禁用，关机采用红色警示按钮样式），以及打开 Running Devices 与 Logcat 工具窗口的底部链接。
   - **设备调试**：获取临时 Root（`adb root`，结果对话框）、设置文件系统可写（`adb remount`）、设备系统信息对话框（支持逐项复制）、生成 Bug 报告（保存到项目的 `bugreports/` 目录）、前台应用的 ART 编译状态、电池状态（`dumpsys battery` 原始输出）、Activity 快照（顶层 Activity、当前焦点、焦点应用与顶层包名）、网络连接诊断（`dumpsys connectivity` 原始输出）与网络流量统计（`dumpsys netstats detail` 原始输出），以及打开 Profiler 工具窗口的底部链接。
-- **自定义指令（Custom Commands）标签页**：多行指令输入框，支持 `adb ...` 命令与 ADB Shell 命令，附带可选备注与输入提示。执行会在新的 IDE 终端标签页中运行；保存后持久化到指令列表（上限 100 条，拒绝重复指令），支持逐条执行/删除以及带确认对话框的批量删除。
+- **自定义指令（Custom Commands）标签页**：多行指令输入框，支持 `adb ...` 命令与 ADB Shell 命令，附带可选备注与输入提示；**ADB 帮助**链接会在新的终端标签页中执行 `adb help`。执行会在新的 IDE 终端标签页中运行；保存后持久化到指令列表（上限 100 条，拒绝重复指令），支持逐条执行/删除以及带确认对话框的批量删除。
 - **国际化**：
   - 内置英文、简体中文、法语与俄语界面资源。
   - 启动时自动检测系统语言（`zh*`、`fr*`、`ru*` 对应匹配的内置语言，其余语言一律回退英文），也可在设置中手动切换。
   - 支持导入外部语言包：UTF-8 编码的 `.properties` 文件保存在 IDE 配置目录下的 `postADB/languages/<id>.properties`，作为叠加层覆盖内置资源（未翻译的键自动回退英文），无需重新打包插件即可出现在语言选择器中。设置页还可导出当前系统语言（或英文）的模板文件作为翻译起点。
-- **输入体验**：输入框占位提示；手动编辑字段的持久化下拉历史（APK 路径、Intent 字段与 extras、包名、Deeplink 字段、连接 IP、Settings 键/值）；各构建器的命令历史；按钮文案因宽度被截断时，悬停显示完整文案；标签页或设置页初始化失败时提供降级界面。
+- **输入体验**：输入框占位提示；手动编辑字段的持久化下拉历史（APK 路径、Intent 字段与 extras、包名、Deeplink 字段与 Query 键/值行、Monkey 选项值、连接 IP、Settings 键/值）；各构建器的命令历史（含按键输入历史）；按钮文案因宽度被截断时，悬停显示完整文案；不使用弹窗的内联错误文字统一使用平台错误红色；标签页或设置页初始化失败时提供降级界面。
 - **设置**（**Settings/Preferences | Other Settings | PostADB**）：
-  - Intent、Deeplink、Monkey、Content、Permission、Input、Wm 与 Settings 各模块历史最大条数（1–30，默认 10）；
+  - Intent、Deeplink、Monkey、Content、Permission、Input、按键输入、Wm 与 Settings 各模块历史最大条数（1–30，默认 10）；
   - Monkey 默认调试开关（忽略崩溃 / 忽略超时）；
   - 界面语言选择（自动 / English / 简体中文 / Français / Русский / 已导入语言）；
   - 导入语言资源与导出模板操作；
@@ -53,7 +55,7 @@ PostADB 为 Android Studio 提供可视化的 ADB 控制面板。无需离开 ID
 ## 使用
 
 1. 在 Android Studio 右侧打开 **PostADB** 工具窗口。
-2. 在顶部选择设备，或点击 **Connect by IP** 输入形如 `192.168.1.100:5555` 的地址。
+2. 在顶部选择设备，点击 **Connect by IP** 输入形如 `192.168.1.100:5555` 的地址（失败原因显示在对话框内，成功后自动选中新设备），或点击**断开**经确认后断开选中的 TCP/IP 连接。
 3. 选择标签页：
    - **结构化指令**：使用 Intent、权限、Monkey、Deeplink、输入、Wm 指令、Settings 读写、Content Provider、安装、操作与文件传输二级标签页。使用**历史**可回填之前的命令，使用**复制**可将其放入剪贴板。
    - **设备控制**：切换设备开关、选择昼夜模式、使用方向键、重启或关机、运行调试与网络诊断工具，并可通过底部链接打开 Running Devices、Logcat 或 Profiler。

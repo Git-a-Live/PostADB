@@ -1,6 +1,9 @@
 package com.gitalive.domain
 
+import com.gitalive.MyMessageBundle
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -106,7 +109,10 @@ class DomainCodecTest {
             scheme = "demo",
             host = "open.example.com",
             path = "detail/1",
-            query = "id=1&from=test"
+            queryParams = listOf(
+                DeeplinkQueryParam("id", "1"),
+                DeeplinkQueryParam("from", "test"),
+            )
         )
 
         val command = DeeplinkCommandCodec.buildCommand(fields)
@@ -117,14 +123,62 @@ class DomainCodecTest {
     @Test
     fun deeplinkBuildUriToleratesTrailingSchemeAndLeadingSeparators() {
         val uri = DeeplinkCommandCodec.buildUri(
-            DeeplinkFields(scheme = "demo://", host = "host", path = "/path", query = "?q=1")
+            DeeplinkFields(
+                scheme = "demo://",
+                host = "host",
+                path = "/path",
+                queryParams = listOf(DeeplinkQueryParam("q", "1"))
+            )
         )
         assertEquals("demo://host/path?q=1", uri)
     }
 
     @Test
+    fun deeplinkQueryParamsSkipBlankKeysAndKeepKeyOnlyValues() {
+        val params = listOf(
+            DeeplinkQueryParam("", "ignored"),
+            DeeplinkQueryParam("flag"),
+            DeeplinkQueryParam("id", "1"),
+        )
+        assertEquals("flag&id=1", DeeplinkCommandCodec.buildQuery(params))
+        assertEquals(
+            listOf(DeeplinkQueryParam("flag"), DeeplinkQueryParam("id", "1")),
+            DeeplinkCommandCodec.parseQuery("?flag&id=1")
+        )
+        assertEquals(emptyList<DeeplinkQueryParam>(), DeeplinkCommandCodec.parseQuery("?"))
+    }
+
+    @Test
     fun deeplinkEmptyFieldsProduceEmptyCommand() {
         assertTrue(DeeplinkCommandCodec.buildCommand(DeeplinkFields(action = "android.intent.action.VIEW")).isEmpty())
+    }
+
+    @Test
+    fun deeplinkExtraOptionsRoundTrip() {
+        val fields = DeeplinkFields(
+            action = "android.intent.action.VIEW",
+            scheme = "demo",
+            host = "host",
+            path = "p",
+            queryParams = listOf(DeeplinkQueryParam("q", "1")),
+            displayId = "4",
+            extraOptions = "-p com.example.app -f 0x10000000 -W"
+        )
+        val command = DeeplinkCommandCodec.buildCommand(fields)
+        assertEquals(
+            "am start -a android.intent.action.VIEW --display 4 -d \"demo://host/p?q=1\" -p com.example.app -f 0x10000000 -W",
+            command
+        )
+        assertEquals(fields, DeeplinkCommandCodec.parse(command))
+    }
+
+    @Test
+    fun deeplinkParseKeepsQuotedExtraOptionTokens() {
+        val fields = DeeplinkCommandCodec.parse(
+            "am start -a android.intent.action.VIEW -d \"demo://host/p\" --es key \"hello world\" -f 0x10000000"
+        )
+        assertEquals("--es key \"hello world\" -f 0x10000000", fields.extraOptions)
+        assertEquals("demo", fields.scheme)
     }
 
     @Test
@@ -153,7 +207,10 @@ class DomainCodecTest {
             verbosity = 2,
             ignoreCrashes = true,
             ignoreTimeouts = true,
-            options = "--pct-touch 60 --ignore-security-exceptions"
+            options = listOf(
+                MonkeyOption("--pct-touch", "60"),
+                MonkeyOption("--ignore-security-exceptions")
+            )
         )
 
         val command = MonkeyCommandCodec.build(fields)
@@ -176,6 +233,58 @@ class DomainCodecTest {
             "monkey 1000",
             MonkeyCommandCodec.build(MonkeyFields(eventCount = "1000", verbosity = 0))
         )
+    }
+
+    @Test
+    fun monkeyStructuredOptionsHandleSwitchesCustomFlagsAndQuotedValues() {
+        val fields = MonkeyFields(
+            eventCount = "500",
+            verbosity = 0,
+            options = listOf(
+                MonkeyOption("--pct-touch", "60"),
+                MonkeyOption("--match-description", "network error"),
+                MonkeyOption("--ignore-security-exceptions", "ignored"),
+                MonkeyOption("--custom-flag", "x"),
+                MonkeyOption(),
+                MonkeyOption("")
+            )
+        )
+        val command = MonkeyCommandCodec.build(fields)
+        assertEquals(
+            "monkey --pct-touch 60 --match-description \"network error\" " +
+                "--ignore-security-exceptions --custom-flag x 500",
+            command
+        )
+        assertEquals(
+            listOf(
+                MonkeyOption("--pct-touch", "60"),
+                MonkeyOption("--match-description", "network error"),
+                MonkeyOption("--ignore-security-exceptions"),
+                MonkeyOption("--custom-flag", "x")
+            ),
+            MonkeyCommandCodec.parse(command).options
+        )
+        assertFalse(MonkeyCommandCodec.optionTakesValue("--ignore-security-exceptions"))
+        assertTrue(MonkeyCommandCodec.optionTakesValue("--pct-touch"))
+        assertTrue(MonkeyCommandCodec.optionTakesValue("--custom-flag"))
+    }
+
+    @Test
+    fun monkeyOptionCatalogCoversEveryFlagWithLocalizedLabel() {
+        assertEquals(34, MonkeyCommandCodec.OPTION_FLAGS.size)
+        assertEquals(MonkeyCommandCodec.OPTION_FLAGS.size, MonkeyCommandCodec.OPTION_FLAGS.toSet().size)
+        MonkeyCommandCodec.OPTION_FLAGS.forEach { flag ->
+            val key = MonkeyCommandCodec.optionLabelKey(flag)
+            assertTrue("Missing label key for $flag", key != null)
+            val label = "${MyMessageBundle.message(key!!)}：$flag"
+            assertEquals(flag, MonkeyCommandCodec.optionFromLabel(label))
+        }
+        listOf("-p", "-s", "--throttle", "-v", "--ignore-crashes", "--ignore-timeouts").forEach { flag ->
+            assertFalse("Dedicated flag $flag should not be an option row", flag in MonkeyCommandCodec.OPTION_FLAGS)
+        }
+        assertNull(MonkeyCommandCodec.optionLabelKey("--custom-flag"))
+        assertEquals("--custom-flag", MonkeyCommandCodec.optionFromLabel("--custom-flag"))
+        assertEquals("-c", MonkeyCommandCodec.optionFromLabel("-c"))
     }
 
     @Test
@@ -267,8 +376,37 @@ class DomainCodecTest {
         val command = "input touchscreen swipe 100 200 300 400 500"
         assertEquals(command, InputCommandCodec.build(fields))
         assertEquals(fields, InputCommandCodec.parse(command))
-        assertEquals("input text hello%sworld", InputCommandCodec.build(InputFields(gesture = InputGesture.TEXT, text = "hello world")))
         assertTrue(InputCommandCodec.isEmpty(InputFields()))
+    }
+
+    @Test
+    fun inputGestureCatalogContainsOnlyGestures() {
+        assertEquals(
+            listOf("tap", "swipe", "draganddrop", "roll", "motionevent"),
+            InputGesture.entries.map { it.subcommand }
+        )
+    }
+
+    @Test
+    fun inputRollAndMotionEventRoundTrip() {
+        val roll = InputFields(gesture = InputGesture.ROLL, x = "0", y = "-120")
+        assertEquals("input roll 0 -120", InputCommandCodec.build(roll))
+        assertEquals(roll, InputCommandCodec.parse("input roll 0 -120"))
+
+        val motion = InputFields(
+            gesture = InputGesture.MOTIONEVENT,
+            source = InputSource.TOUCHSCREEN,
+            action = "MOVE",
+            x = "120", y = "340",
+            displayId = "2"
+        )
+        val command = "input touchscreen -d 2 motionevent MOVE 120 340"
+        assertEquals(command, InputCommandCodec.build(motion))
+        assertEquals(motion, InputCommandCodec.parse(command))
+        assertEquals(
+            "input motionevent DOWN",
+            InputCommandCodec.build(InputFields(gesture = InputGesture.MOTIONEVENT))
+        )
     }
 
     @Test
@@ -290,11 +428,11 @@ class DomainCodecTest {
     @Test
     fun displayTargetRoundTripsForStructuredCommands() {
         val input = InputFields(
-            gesture = InputGesture.KEYEVENT, source = InputSource.KEYBOARD,
-            keyEvents = "KEYCODE_BACK", options = "--longpress", displayId = "2"
+            gesture = InputGesture.SWIPE, source = InputSource.TOUCHSCREEN,
+            x = "10", y = "20", x2 = "30", y2 = "40", displayId = "2"
         )
-        assertEquals("input keyboard -d 2 keyevent --longpress KEYCODE_BACK", InputCommandCodec.build(input))
-        assertEquals(input, InputCommandCodec.parse("input keyboard -d 2 keyevent --longpress KEYCODE_BACK"))
+        assertEquals("input touchscreen -d 2 swipe 10 20 30 40", InputCommandCodec.build(input))
+        assertEquals(input, InputCommandCodec.parse("input touchscreen -d 2 swipe 10 20 30 40"))
 
         val intent = IntentFields(
             command = IntentCommand.START, action = "com.example.ACTION", displayId = "3"
@@ -309,7 +447,8 @@ class DomainCodecTest {
         )
 
         val deeplink = DeeplinkFields(
-            action = "android.intent.action.VIEW", scheme = "demo", host = "host", path = "p", query = "q=1", displayId = "4"
+            action = "android.intent.action.VIEW", scheme = "demo", host = "host", path = "p",
+            queryParams = listOf(DeeplinkQueryParam("q", "1")), displayId = "4"
         )
         assertEquals(
             "am start -a android.intent.action.VIEW --display 4 -d \"demo://host/p?q=1\"",
@@ -330,5 +469,52 @@ class DomainCodecTest {
             "wm scaling auto -d 5",
             WmCommandCodec.build(WmFields(type = WmCommandType.SCALING, action = WmAction.SET, scaling = "auto", displayId = "5"))
         )
+    }
+
+    @Test
+    fun keyInputCommandCodecBuildsAndParsesBothModes() {
+        val single = KeyInputFields(
+            keys = "4",
+            delayMs = "100",
+            durationMs = "500",
+            displayId = "2",
+            options = setOf(KeyEventOption.LONG_PRESS, KeyEventOption.ASYNC)
+        )
+        val singleCommand = "input -d 2 keyevent --longpress --async --delay 100 --duration 500 4"
+        assertEquals(singleCommand, KeyInputCommandCodec.build(single))
+        assertEquals(single, KeyInputCommandCodec.parse(singleCommand))
+        assertEquals(
+            "--longpress --async --delay 100 --duration 500 4",
+            KeyInputCommandCodec.arguments(single)
+        )
+        assertEquals(
+            "input keyevent --doubletap 29",
+            KeyInputCommandCodec.build(KeyInputFields(keys = "A", options = setOf(KeyEventOption.DOUBLE_TAP))) { "29" }
+        )
+
+        val combination = KeyInputFields(
+            combination = true,
+            keys = "113 29",
+            durationMs = "3000",
+            displayId = "3"
+        )
+        val combinationCommand = "input -d 3 keycombination -t 3000 113 29"
+        assertEquals(combinationCommand, KeyInputCommandCodec.build(combination))
+        assertEquals(combination, KeyInputCommandCodec.parse(combinationCommand))
+        assertEquals(
+            "-t 3000 113 29",
+            KeyInputCommandCodec.arguments(combination)
+        )
+        assertTrue(KeyInputCommandCodec.isEmpty(KeyInputFields(keys = "  ")))
+        assertEquals(KeyInputFields(), KeyInputCommandCodec.parse("input"))
+    }
+
+    @Test
+    fun keyInputCodecCountsWhitespaceSeparatedKeys() {
+        assertEquals(0, KeyInputCommandCodec.keyCount(KeyInputFields(keys = "  ")))
+        assertEquals(1, KeyInputCommandCodec.keyCount(KeyInputFields(combination = true, keys = "CTRL_LEFT")))
+        assertEquals(2, KeyInputCommandCodec.keyCount(KeyInputFields(combination = true, keys = "CTRL_LEFT A")))
+        assertEquals(2, KeyInputCommandCodec.keyCount(KeyInputFields(combination = true, keys = " CTRL_LEFT\t A ")))
+        assertEquals(2, KeyInputCommandCodec.MIN_COMBINATION_KEYS)
     }
 }

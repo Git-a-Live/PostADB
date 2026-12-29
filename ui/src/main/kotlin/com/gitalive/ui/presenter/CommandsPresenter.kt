@@ -1,5 +1,6 @@
 package com.gitalive.ui.presenter
 
+import com.gitalive.GlobalLabels
 import com.gitalive.MyMessageBundle
 import com.gitalive.PLUGIN_NAME
 import com.gitalive.domain.ContentCommandCodec
@@ -9,6 +10,9 @@ import com.gitalive.domain.DeeplinkFields
 import com.gitalive.domain.IntentCommandCodec
 import com.gitalive.domain.InputCommandCodec
 import com.gitalive.domain.InputFields
+import com.gitalive.domain.KeyEventOption
+import com.gitalive.domain.KeyInputCommandCodec
+import com.gitalive.domain.KeyInputFields
 import com.gitalive.domain.IntentFields
 import com.gitalive.domain.MonkeyCommandCodec
 import com.gitalive.domain.MonkeyFields
@@ -27,6 +31,7 @@ import com.gitalive.services.DeviceRegistry
 import com.gitalive.services.TerminalLauncher
 import com.gitalive.settings.AdbToolsSettings
 import com.gitalive.ui.view.CommandsView
+import com.gitalive.ui.view.KeyInputMode
 import com.intellij.openapi.diagnostic.logger
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -146,21 +151,16 @@ class CommandsPresenter(
         view.onPushFile = { localPath, remoteDir -> pushFile(localPath, remoteDir) }
         view.onListDirectories = { path, onResult -> listDirectories(path, onResult) }
         view.onCancelDirectoryListings = { cancelDirectoryListings() }
-        view.onManualKeySend = { text, args, displayId ->
-            val key = text.trim()
-            if (key.isNotEmpty()) {
-                val trimmedArgs = args.trim()
-                if (isMutuallyExclusiveKeyArgs(trimmedArgs)) {
-                    view.setKeyEventHint(MyMessageBundle.message("adb.remote.keyOption.conflict"))
-                } else {
-                    view.setKeyEventHint(null)
-                    sendKey(trimmedArgs, resolveKeyCode(key), displayId.trim())
-                }
-            }
-        }
+        view.onKeySend = { fields -> sendKeyInput(fields) }
+        view.onKeyCopy = { fields -> copyKeyInput(fields) }
+        view.onKeyHistory = { showKeyHistory() }
         view.onTextSend = { raw, displayId -> sendText(raw, displayId.trim()) }
-        view.onKeyCompletionQuery = { query ->
-            keyEvents.map { it.label }.filter { it.contains(query.trim(), ignoreCase = true) }
+        view.onKeyCompletionQuery = { mode, query ->
+            val matched = keyEvents.filter { it.label.contains(query.trim(), ignoreCase = true) }
+            when (mode) {
+                KeyInputMode.SINGLE -> matched.map { it.label }
+                KeyInputMode.COMBINATION -> matched.map { it.name }
+            }
         }
         view.setPackageHistory(settings.getPackageHistory())
         view.showHistory(history.getRecords())
@@ -204,7 +204,9 @@ class CommandsPresenter(
         view.onPushFile = null
         view.onListDirectories = null
         view.onCancelDirectoryListings = null
-        view.onManualKeySend = null
+        view.onKeySend = null
+        view.onKeyCopy = null
+        view.onKeyHistory = null
         view.onTextSend = null
         view.onKeyCompletionQuery = null
     }
@@ -246,7 +248,7 @@ class CommandsPresenter(
     private fun busyMessage(): String = adbSection.busyMessage()
 
     private fun sendIntent(fields: IntentFields) {
-        val title = MyMessageBundle.message("adb.intent.title")
+        val title = GlobalLabels.TAB_INTENT
         if (IntentCommandCodec.isEmpty(fields)) {
             showResult(title, MyMessageBundle.message("adb.intent.nothingToSend"), isError = true)
             return
@@ -329,7 +331,7 @@ class CommandsPresenter(
         output.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
 
     private fun copyIntent(fields: IntentFields) {
-        val title = MyMessageBundle.message("adb.intent.title")
+        val title = GlobalLabels.TAB_INTENT
         if (IntentCommandCodec.isEmpty(fields)) {
             showResult(title, MyMessageBundle.message("adb.status.nothingToCopy"), isError = true)
             return
@@ -346,7 +348,7 @@ class CommandsPresenter(
     }
 
     private fun launchDeeplink(fields: DeeplinkFields) {
-        val title = MyMessageBundle.message("adb.tab.deeplink")
+        val title = GlobalLabels.TAB_DEEPLINK
         val uri = DeeplinkCommandCodec.buildUri(fields)
         if (uri.isEmpty()) return
         val acquisition = admitUserAction(title) ?: return
@@ -355,7 +357,6 @@ class CommandsPresenter(
             showResult(title, MyMessageBundle.message("adb.status.noDevice"), isError = true)
             return
         }
-        val action = fields.action.trim()
         val command = DeeplinkCommandCodec.buildCommand(fields)
         val prompt = "$ $command\n"
         deeplinkJob?.cancel()
@@ -368,7 +369,7 @@ class CommandsPresenter(
             },
         ) {
             try {
-                val output = adbCall { adb.startIntent(device, uri, action) }
+                val output = adbCall { adb.executeShell(device, command) }
                 val summary = output.lineSequence().map { it.trim() }.lastOrNull { it.isNotEmpty() }
                     ?: MyMessageBundle.message("adb.status.started")
                 val success = !output.contains("Error", ignoreCase = true) &&
@@ -386,7 +387,7 @@ class CommandsPresenter(
     }
 
     private fun copyDeeplink(fields: DeeplinkFields) {
-        val title = MyMessageBundle.message("adb.tab.deeplink")
+        val title = GlobalLabels.TAB_DEEPLINK
         val command = DeeplinkCommandCodec.buildCommand(fields)
         if (command.isEmpty()) {
             showResult(title, MyMessageBundle.message("adb.status.nothingToCopy"), isError = true)
@@ -403,7 +404,7 @@ class CommandsPresenter(
     }
 
     private fun runMonkey(fields: MonkeyFields) {
-        val title = MyMessageBundle.message("adb.monkey.title")
+        val title = GlobalLabels.TAB_MONKEY
         if (MonkeyCommandCodec.isEmpty(fields)) {
             showResult(title, MyMessageBundle.message("adb.monkey.nothingToRun"), isError = true)
             return
@@ -445,7 +446,7 @@ class CommandsPresenter(
     }
 
     private fun stopMonkey() {
-        val title = MyMessageBundle.message("adb.monkey.title")
+        val title = GlobalLabels.TAB_MONKEY
         val device = devices.getCurrentDevice() ?: run {
             showResult(title, MyMessageBundle.message("adb.status.noDevice"), isError = true)
             return
@@ -464,7 +465,7 @@ class CommandsPresenter(
     }
 
     private fun copyMonkey(fields: MonkeyFields) {
-        val title = MyMessageBundle.message("adb.monkey.title")
+        val title = GlobalLabels.TAB_MONKEY
         if (MonkeyCommandCodec.isEmpty(fields)) {
             showResult(title, MyMessageBundle.message("adb.status.nothingToCopy"), isError = true)
             return
@@ -1087,32 +1088,77 @@ class CommandsPresenter(
         return matched?.code?.toString() ?: input
     }
 
-    /** AOSP rejects `--longpress` combined with `--duration`; block the send and show the hint. */
-    private fun isMutuallyExclusiveKeyArgs(args: String): Boolean =
-        args.split(' ').contains("--longpress") && args.split(' ').contains("--duration")
+    private fun keyCodeResolver(): (String) -> String {
+        val cache = mutableMapOf<String, String>()
+        return { input -> cache.getOrPut(input) { resolveKeyCode(input) } }
+    }
 
-    private fun sendKey(args: String, key: String, displayId: String) {
+    private fun sendKeyInput(fields: KeyInputFields) {
+        if (KeyInputCommandCodec.isEmpty(fields)) return
+        if (fields.combination &&
+            KeyInputCommandCodec.keyCount(fields) < KeyInputCommandCodec.MIN_COMBINATION_KEYS
+        ) {
+            view.setKeyEventHint(MyMessageBundle.message("adb.remote.keyOption.minCombinationKeys"))
+            return
+        }
+        // AOSP rejects `--longpress` combined with `--duration`; block the send and show the hint.
+        if (!fields.combination &&
+            KeyEventOption.LONG_PRESS in fields.options &&
+            fields.durationMs.isNotBlank()
+        ) {
+            view.setKeyEventHint(MyMessageBundle.message("adb.remote.keyOption.conflict"))
+            return
+        }
+        view.setKeyEventHint(null)
         val title = MyMessageBundle.message("adb.remote.keyEvents")
         val device = devices.getCurrentDevice() ?: run {
             showResult(title, MyMessageBundle.message("adb.status.noDevice"), isError = true)
             return
         }
-        val keyArg = if (args.isEmpty()) key else "$args $key"
+        val resolve = keyCodeResolver()
+        val keyArg = KeyInputCommandCodec.arguments(fields, resolve)
+        val command = KeyInputCommandCodec.build(fields, resolve)
         val acquisition = admitUserAction(title) ?: return
+        settings.addKeyHistory(command)
+        val kind = if (fields.combination) "keycombination" else "key"
+        val displayId = fields.displayId.trim()
         launchSafely(
-            "send key event",
+            "send key input",
             onError = {
-                logKeyEventFailure("key", keyArg, it)
+                logKeyEventFailure(kind, keyArg, it)
                 releaseAction(acquisition)
                 showResult(title, MyMessageBundle.message("adb.status.failed", it.message.orEmpty()), isError = true)
             },
         ) {
             try {
-                val output = adbCall { adb.sendKeyEvent(device, keyArg, displayId) }
-                reportKeyEventAdbFailure(title, "key", keyArg, output)
+                val output = adbCall {
+                    if (fields.combination) {
+                        adb.sendKeyCombination(device, keyArg, displayId)
+                    } else {
+                        adb.sendKeyEvent(device, keyArg, displayId)
+                    }
+                }
+                reportKeyEventAdbFailure(title, kind, keyArg, output)
             } finally {
                 releaseAction(acquisition)
             }
+        }
+    }
+
+    private fun copyKeyInput(fields: KeyInputFields) {
+        val title = MyMessageBundle.message("adb.remote.keyEvents")
+        if (KeyInputCommandCodec.isEmpty(fields)) {
+            showResult(title, MyMessageBundle.message("adb.status.nothingToCopy"), isError = true)
+            return
+        }
+        val command = KeyInputCommandCodec.build(fields, keyCodeResolver())
+        view.copyToClipboard(command)
+        showResult(title, MyMessageBundle.message("adb.status.copied"), command)
+    }
+
+    private fun showKeyHistory() {
+        view.showKeyHistory(settings.getKeyHistory()) { command ->
+            view.setKeyFields(KeyInputCommandCodec.parse(command))
         }
     }
 

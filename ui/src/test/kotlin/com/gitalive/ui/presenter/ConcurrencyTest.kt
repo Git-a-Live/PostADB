@@ -4,6 +4,7 @@ import com.gitalive.MyMessageBundle
 import com.gitalive.domain.ContentFields
 import com.gitalive.domain.DeviceDirectoryListing
 import com.gitalive.domain.IntentFields
+import com.gitalive.domain.KeyInputFields
 import com.gitalive.domain.PackageAction
 import com.gitalive.domain.PermissionFields
 import com.gitalive.model.DeviceInfo
@@ -14,6 +15,7 @@ import com.gitalive.services.InputHistoryState
 import com.gitalive.settings.AdbToolsSettings
 import com.gitalive.ui.view.DeviceView
 import com.gitalive.ui.view.CommandsView
+import com.gitalive.ui.view.KeyInputMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -98,7 +100,7 @@ class ConcurrencyTest {
             )
 
             presenter.attach()
-            view.onManualKeySend?.invoke("4", "", "")
+            view.onKeySend?.invoke(KeyInputFields(keys = "4"))
             assertTrue(adb.allDone.await(5, TimeUnit.SECONDS))
             // The first key event still runs, and nothing else is queued behind it.
             assertEquals(listOf("key:serial-1:4"), adb.calls.toList())
@@ -121,6 +123,7 @@ class ConcurrencyTest {
         override fun addDeviceChangeListener(listener: (List<DeviceInfo>) -> Unit) = Unit
         override fun removeDeviceChangeListener(listener: (List<DeviceInfo>) -> Unit) = Unit
         override suspend fun connectTcp(ip: String): String = ""
+        override suspend fun disconnectTcp(serial: String): String = ""
     }
 
     private class BlockingPackagesAdb : AdbCommands {
@@ -140,6 +143,7 @@ class ConcurrencyTest {
         }
 
         override suspend fun sendKeyEvent(device: DeviceInfo, key: String, displayId: String): String = ""
+        override suspend fun sendKeyCombination(device: DeviceInfo, keys: String, displayId: String): String = ""
         override suspend fun sendText(device: DeviceInfo, text: String, displayId: String): String = ""
         override suspend fun startIntent(device: DeviceInfo, uri: String, action: String) = ""
         override suspend fun uninstallApp(device: DeviceInfo, packageName: String): String = "Success"
@@ -175,6 +179,7 @@ class ConcurrencyTest {
         override fun setPrivateDnsHostnameVisible(visible: Boolean, hostname: String) = Unit
         override fun setNightMode(mode: com.gitalive.domain.NightMode) = Unit
         override fun setNightModeBusy(busy: Boolean) = Unit
+        override fun setPowerActionsEnabled(enabled: Boolean) = Unit
         override fun showDeviceInfoDialog(items: List<com.gitalive.domain.SystemInfoItem>) = Unit
         override fun showTextResultDialog(title: String, summary: String, output: String, isError: Boolean) = Unit
         override fun setDebugStatus(message: String, tooltip: String?, isError: Boolean) = Unit
@@ -195,6 +200,7 @@ class ConcurrencyTest {
             record("key:${device.serial}:$key")
             return ""
         }
+        override suspend fun sendKeyCombination(device: DeviceInfo, keys: String, displayId: String): String = ""
         override suspend fun sendText(device: DeviceInfo, text: String, displayId: String): String = ""
         override suspend fun startIntent(device: DeviceInfo, uri: String, action: String) = ""
         override suspend fun uninstallApp(device: DeviceInfo, packageName: String): String = "Success"
@@ -216,9 +222,9 @@ class ConcurrencyTest {
         override var onPushFile: ((String, String) -> Unit)? = null
         override var onListDirectories: ((String, (DeviceDirectoryListing) -> Unit) -> Unit)? = null
         override var onCancelDirectoryListings: (() -> Unit)? = null
-        override var onManualKeySend: ((String, String, String) -> Unit)? = null
+        override var onKeySend: ((KeyInputFields) -> Unit)? = null
         override var onTextSend: ((String, String) -> Unit)? = null
-        override var onKeyCompletionQuery: ((String) -> List<String>)? = null
+        override var onKeyCompletionQuery: ((KeyInputMode, String) -> List<String>)? = null
 
         val loadedPackages = mutableListOf<String>()
         var lastStatus = ""

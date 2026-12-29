@@ -6,12 +6,16 @@ import com.gitalive.domain.ContentFields
 import com.gitalive.domain.DeeplinkFields
 import com.gitalive.domain.InputFields
 import com.gitalive.domain.IntentFields
+import com.gitalive.domain.KeyInputFields
 import com.gitalive.domain.MonkeyFields
 import com.gitalive.domain.PermissionFields
 import com.gitalive.domain.SettingsEntry
 import com.gitalive.domain.SettingsFields
 import com.gitalive.domain.SettingsNamespace
 import com.gitalive.domain.WmFields
+
+/** Input mode of the key input block; each mode consumes its own key completion list. */
+enum class KeyInputMode { SINGLE, COMBINATION }
 
 interface CommandsView {
     var onIntentSend: ((IntentFields) -> Unit)?
@@ -46,9 +50,11 @@ interface CommandsView {
     var onPushFile: ((String, String) -> Unit)?
     var onListDirectories: ((String, (DeviceDirectoryListing) -> Unit) -> Unit)?
     var onCancelDirectoryListings: (() -> Unit)?
-    var onManualKeySend: ((String, String, String) -> Unit)?
+    var onKeySend: ((KeyInputFields) -> Unit)?
+    var onKeyCopy: ((KeyInputFields) -> Unit)?
+    var onKeyHistory: (() -> Unit)?
     var onTextSend: ((String, String) -> Unit)?
-    var onKeyCompletionQuery: ((String) -> List<String>)?
+    var onKeyCompletionQuery: ((KeyInputMode, String) -> List<String>)?
 
     fun setIntentFields(fields: IntentFields)
     fun showIntentHistory(history: List<String>, onPick: (String) -> Unit)
@@ -61,6 +67,8 @@ interface CommandsView {
     fun showPermissionHistory(history: List<String>, onPick: (String) -> Unit)
     fun setInputFields(fields: InputFields)
     fun showInputHistory(history: List<String>, onPick: (String) -> Unit)
+    fun setKeyFields(fields: KeyInputFields)
+    fun showKeyHistory(history: List<String>, onPick: (String) -> Unit)
     fun setWmFields(fields: WmFields)
     fun showWmHistory(history: List<String>, onPick: (String) -> Unit)
     fun setSettingsFields(fields: SettingsFields)

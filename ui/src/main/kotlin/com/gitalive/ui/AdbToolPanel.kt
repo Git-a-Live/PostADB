@@ -1,6 +1,7 @@
 package com.gitalive.ui
 
 import com.gitalive.MyMessageBundle
+import com.gitalive.domain.AdbDisconnectResult
 import com.gitalive.PLUGIN_NAME
 import com.gitalive.model.DeviceInfo
 import com.gitalive.services.AdbConflictDetector
@@ -20,11 +21,14 @@ import com.gitalive.ui.presenter.DevicePresenter
 import com.gitalive.ui.view.AdbToolView
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.EDT
+import com.intellij.openapi.application.ModalityState
+import com.intellij.openapi.application.asContextElement
 import com.intellij.openapi.components.service
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.ComboBox
+import com.intellij.openapi.ui.Messages
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBPanel
 import com.intellij.ui.components.JBTabbedPane
@@ -35,11 +39,15 @@ import com.intellij.util.ui.UIUtil
 import java.awt.FlowLayout
 import java.awt.datatransfer.StringSelection
 import javax.swing.JButton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.cancel
 import java.awt.BorderLayout
 import java.awt.Component
@@ -87,6 +95,8 @@ class AdbToolPanel(private val project: Project) :
     private val commandDispatcher: CoroutineDispatcher = Dispatchers.IO
     private val deviceDispatcher: CoroutineDispatcher = Dispatchers.IO
     private val presenters = mutableListOf<BasePresenter>()
+    private var disconnectButton: DangerButton? = null
+    private var disconnecting = false
 
     private val deviceCombo = ComboBox<DeviceInfo>()
     private val tabbedPane = JBTabbedPane().apply {
@@ -135,6 +145,7 @@ class AdbToolPanel(private val project: Project) :
         } finally {
             updatingDevices = false
         }
+        updateDisconnectEnabled()
     }
 
     override fun dispose() {
@@ -304,19 +315,101 @@ class AdbToolPanel(private val project: Project) :
 
         val connectBtn = PrimaryButton(MyMessageBundle.message("adb.device.connectIp"))
         connectBtn.addActionListener { showConnectDialog() }
-        // The bar's border supplies the right margin (same value as the left one).
+        val disconnectBtn = DangerButton(MyMessageBundle.message("adb.device.disconnect")).apply {
+            isEnabled = false
+            addActionListener { disconnectSelectedDevice() }
+        }
+        disconnectButton = disconnectBtn
         val btnGbc = GridBagConstraints().apply {
             gridx = 2; fill = GridBagConstraints.VERTICAL
-            insets = JBUI.insets(
-                DEVICE_BAR_INSET,
-                DEVICE_BAR_INSET,
-                DEVICE_BAR_INSET,
-                0
-            )
+            insets = JBUI.insets(DEVICE_BAR_INSET)
         }
         bar.add(connectBtn, btnGbc)
+        val disconnectGbc = GridBagConstraints().apply {
+            gridx = 3; fill = GridBagConstraints.VERTICAL
+            insets = JBUI.insets(DEVICE_BAR_INSET, DEVICE_BAR_INSET, DEVICE_BAR_INSET, 0)
+        }
+        bar.add(disconnectBtn, disconnectGbc)
 
         return bar
+    }
+
+    private fun updateDisconnectEnabled() {
+        val current = deviceManager.getCurrentDevice()
+        disconnectButton?.isEnabled = !disconnecting &&
+            current != null &&
+            current in deviceManager.getDevices() &&
+            isNetworkSerial(current.serial)
+    }
+
+    /** `adb disconnect` targets TCP/IP devices, whose serial is `host:port`; USB and emulator serials have no port. */
+    private fun isNetworkSerial(serial: String): Boolean = serial.contains(':')
+
+    private fun disconnectSelectedDevice() {
+        if (disconnecting) return
+        val device = deviceManager.getCurrentDevice() ?: return
+        if (!isNetworkSerial(device.serial)) return
+        val acquisition = when (val result = adbSection.tryAcquireForUserAction()) {
+            is AdbCriticalSection.Acquisition.Acquired -> result
+            AdbCriticalSection.Acquisition.Busy -> {
+                Messages.showInfoMessage(
+                    project,
+                    adbSection.busyMessage(),
+                    MyMessageBundle.message("adb.device.disconnect")
+                )
+                return
+            }
+        }
+        val confirmed = confirmAction(
+            project,
+            MyMessageBundle.message("adb.dev.confirm.title"),
+            MyMessageBundle.message("adb.dev.confirm.disconnect", device.displayName)
+        )
+        if (!confirmed) {
+            acquisition.release()
+            return
+        }
+        val current = deviceManager.getCurrentDevice()
+        if (current == null || current.serial != device.serial) {
+            acquisition.release()
+            Messages.showInfoMessage(
+                project,
+                MyMessageBundle.message("adb.dev.confirm.deviceChanged"),
+                MyMessageBundle.message("adb.dev.confirm.title")
+            )
+            return
+        }
+        disconnecting = true
+        updateDisconnectEnabled()
+        val modalContext = ModalityState.current().asContextElement()
+        scope.launch(modalContext, start = CoroutineStart.UNDISPATCHED) {
+            val output = try {
+                withContext(deviceDispatcher) { deviceManager.disconnectTcp(device.serial) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                LOG.warn("ADB disconnect failed", t)
+                null
+            } finally {
+                disconnecting = false
+                updateDisconnectEnabled()
+                acquisition.release()
+            }
+            if (output == null) {
+                showDisconnectError(MyMessageBundle.message("adb.disconnect.failed"))
+                return@launch
+            }
+            when (val result = AdbDisconnectResult.parse(output)) {
+                is AdbDisconnectResult.Disconnected -> Unit
+                is AdbDisconnectResult.Failed -> showDisconnectError(
+                    result.reason.ifEmpty { MyMessageBundle.message("adb.disconnect.failed") }
+                )
+            }
+        }
+    }
+
+    private fun showDisconnectError(message: String) {
+        Messages.showErrorDialog(project, message, MyMessageBundle.message("adb.disconnect.failed"))
     }
 
     private fun createTabContent(): JComponent {

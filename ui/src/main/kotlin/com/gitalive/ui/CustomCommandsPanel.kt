@@ -14,22 +14,20 @@ import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBPanel
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.components.JBTextField
+import com.intellij.ui.components.labels.LinkLabel
+import com.intellij.ui.components.labels.LinkListener
 import com.intellij.util.ui.JBUI
 import java.awt.BorderLayout
 import java.awt.Dimension
 import java.awt.Font
 import java.awt.FontMetrics
-import java.awt.Graphics
-import java.awt.Graphics2D
 import java.awt.GridBagConstraints
 import java.awt.GridBagLayout
 import javax.swing.BorderFactory
 import javax.swing.JComponent
 import javax.swing.JLabel
 import javax.swing.JPanel
-import javax.swing.JTextArea
 import javax.swing.ScrollPaneConstants
-import javax.swing.UIManager
 
 /**
  * Custom commands view: command input, execution in the IDE terminal,
@@ -49,6 +47,7 @@ class CustomCommandsPanel(private val project: Project) :
 
     override var onExecuteInput: ((remark: String, command: String) -> Unit)? = null
     override var onSaveInput: ((remark: String, command: String) -> Unit)? = null
+    override var onOpenAdbHelp: (() -> Unit)? = null
     override var onExecuteItem: ((CustomCommand) -> Unit)? = null
     override var onDeleteItem: ((CustomCommand) -> Unit)? = null
     override var onDeleteItems: ((List<CustomCommand>) -> Unit)? = null
@@ -61,6 +60,7 @@ class CustomCommandsPanel(private val project: Project) :
         margin = JBUI.insets(4, 6)
     }
     private val commandScroll = JBScrollPane(commandArea).apply {
+        border = BorderFactory.createEmptyBorder()
         horizontalScrollBarPolicy = ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER
         verticalScrollBarPolicy = ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED
         verticalScrollBar.unitIncrement = JBUI.scale(16)
@@ -121,7 +121,7 @@ class CustomCommandsPanel(private val project: Project) :
     }
 
     override fun confirm(title: String, message: String): Boolean =
-        Messages.showYesNoDialog(project, message, title, Messages.getQuestionIcon()) == Messages.YES
+        confirmAction(project, title, message)
 
     override fun showNotice(message: String) {
         Messages.showInfoMessage(project, message, MyMessageBundle.message("adb.custom.noticeTitle"))
@@ -152,18 +152,19 @@ class CustomCommandsPanel(private val project: Project) :
             weightx = 1.0
             insets = JBUI.insetsBottom(rowGap)
         })
-        body.add(PanelStyle.leftLabel(MyMessageBundle.message("adb.custom.remarkLabel")), GridBagConstraints().apply {
-            gridx = 0; gridy = 1
-            anchor = GridBagConstraints.WEST
-            insets = JBUI.insets(0, 0, rowGap, PanelStyle.CONTROL_GAP)
-        })
-        body.add(remarkField, GridBagConstraints().apply {
+        val adbHelpLink = LinkLabel<Unit>(
+            MyMessageBundle.message("adb.custom.adbHelpLink"),
+            AllIcons.Actions.IntentionBulb,
+            LinkListener { _, _ -> onOpenAdbHelp?.invoke() }
+        ).apply {
+            toolTipText = MyMessageBundle.message("adb.custom.adbHelpTooltip")
+        }
+        body.add(adbHelpLink, GridBagConstraints().apply {
             gridx = 1; gridy = 1
-            fill = GridBagConstraints.HORIZONTAL
-            weightx = 1.0
+            anchor = GridBagConstraints.WEST
+            fill = GridBagConstraints.NONE
             insets = JBUI.insetsBottom(rowGap)
         })
-
         val runButton = PrimaryButton(MyMessageBundle.message("adb.custom.run")).apply {
             addActionListener { onExecuteInput?.invoke(remarkField.text, commandArea.text) }
         }
@@ -175,27 +176,35 @@ class CustomCommandsPanel(private val project: Project) :
         val buttonGap = PanelStyle.BUTTON_GAP
         val accentToPrimaryGap = (buttonGap - PrimaryButton.outlineInsetPx())
             .coerceAtLeast(PanelStyle.CONTROL_GAP)
-        val actions = JBPanel<JBPanel<*>>(GridBagLayout())
-        actions.add(JPanel(), GridBagConstraints().apply {
+        val remarkRow = JBPanel<JBPanel<*>>(GridBagLayout())
+        remarkRow.add(remarkField, GridBagConstraints().apply {
             gridx = 0; gridy = 0
             fill = GridBagConstraints.HORIZONTAL
             weightx = 1.0
-        })
-        actions.add(saveButton, GridBagConstraints().apply {
-            gridx = 1; gridy = 0
-            fill = GridBagConstraints.NONE
-            anchor = GridBagConstraints.EAST
-            insets = JBUI.insetsRight(accentToPrimaryGap)
-        })
-        actions.add(runButton, GridBagConstraints().apply {
-            gridx = 2; gridy = 0
-            fill = GridBagConstraints.NONE
-            anchor = GridBagConstraints.EAST
+            anchor = GridBagConstraints.WEST
             insets = JBUI.emptyInsets()
         })
-        body.add(actions, GridBagConstraints().apply {
+        remarkRow.add(saveButton, GridBagConstraints().apply {
+            gridx = 1; gridy = 0
+            fill = GridBagConstraints.NONE
+            weightx = 0.0
+            anchor = GridBagConstraints.EAST
+            insets = JBUI.insetsLeft(buttonGap)
+        })
+        remarkRow.add(runButton, GridBagConstraints().apply {
+            gridx = 2; gridy = 0
+            fill = GridBagConstraints.NONE
+            weightx = 0.0
+            anchor = GridBagConstraints.EAST
+            insets = JBUI.insetsLeft(accentToPrimaryGap)
+        })
+        body.add(PanelStyle.leftLabel(MyMessageBundle.message("adb.custom.remarkLabel")), GridBagConstraints().apply {
             gridx = 0; gridy = 2
-            gridwidth = 2
+            anchor = GridBagConstraints.WEST
+            insets = JBUI.insets(0, 0, 0, PanelStyle.CONTROL_GAP)
+        })
+        body.add(remarkRow, GridBagConstraints().apply {
+            gridx = 1; gridy = 2
             fill = GridBagConstraints.HORIZONTAL
             weightx = 1.0
             insets = JBUI.emptyInsets()
@@ -472,56 +481,4 @@ private fun ellipsize(text: String, metrics: FontMetrics, maxWidth: Int): String
         }
     }
     return text.substring(0, low).trimEnd() + ellipsis
-}
-
-/**
- * Multi-line input area that paints [hintText] while empty, wrapped to the current width.
- */
-private class HintTextArea(rows: Int, columns: Int) : JTextArea(rows, columns) {
-
-    var hintText: String? = null
-
-    override fun paintComponent(g: Graphics) {
-        super.paintComponent(g)
-        val hint = hintText
-        if (text.isNotEmpty() || hint.isNullOrEmpty()) return
-        val left = insets.left + margin.left
-        val availableWidth = width - insets.left - insets.right - margin.left - margin.right
-        if (availableWidth <= 0) return
-        val g2 = g.create() as Graphics2D
-        try {
-            g2.color = UIManager.getColor("Label.disabledForeground") ?: foreground
-            g2.font = font
-            val metrics = g2.fontMetrics
-            var y = insets.top + margin.top + metrics.ascent
-            for (line in wrapHintText(hint, metrics, availableWidth)) {
-                g2.drawString(line, left, y)
-                y += metrics.height
-            }
-        } finally {
-            g2.dispose()
-        }
-    }
-}
-
-private fun wrapHintText(text: String, metrics: FontMetrics, maxWidth: Int): List<String> {
-    val lines = mutableListOf<String>()
-    val line = StringBuilder()
-    for (ch in text) {
-        if (ch == '\n') {
-            lines += line.toString()
-            line.setLength(0)
-            continue
-        }
-        line.append(ch)
-        if (line.length > 1 && metrics.stringWidth(line.toString()) > maxWidth) {
-            val overflow = line.last()
-            line.setLength(line.length - 1)
-            lines += line.toString().trimEnd()
-            line.setLength(0)
-            if (!overflow.isWhitespace()) line.append(overflow)
-        }
-    }
-    if (line.isNotEmpty()) lines += line.toString()
-    return lines
 }

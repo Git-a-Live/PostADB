@@ -2,8 +2,10 @@ package com.gitalive.settings
 
 import com.gitalive.ExternalLanguageRegistry
 import com.gitalive.MyMessageBundle
+import com.gitalive.GlobalLabels
 import com.gitalive.PLUGIN_NAME
 import com.gitalive.PLUGIN_HOMEPAGE_URL
+import com.gitalive.PLUGIN_REPOSITORY_SLUG
 import com.gitalive.refreshToolWindow
 import com.gitalive.systemTemplateLanguageCode
 import com.gitalive.ui.applyWrapContentWidth
@@ -11,6 +13,7 @@ import com.gitalive.ui.installOverflowTooltip
 import com.intellij.ide.BrowserUtil
 import com.intellij.ide.actions.RevealFileAction
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.fileChooser.FileChooser
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
@@ -59,6 +62,7 @@ class AdbToolsConfigurable : SearchableConfigurable {
     private var contentSpinner: JBIntSpinner? = null
     private var permissionSpinner: JBIntSpinner? = null
     private var inputSpinner: JBIntSpinner? = null
+    private var keySpinner: JBIntSpinner? = null
     private var wmSpinner: JBIntSpinner? = null
     private var settingsSpinner: JBIntSpinner? = null
     private var monkeyDefaultCrashesCheck: JBCheckBox? = null
@@ -122,6 +126,12 @@ class AdbToolsConfigurable : SearchableConfigurable {
             AdbToolsSettings.MAX_HISTORY
         )
         inputSpinner = input
+        val key = JBIntSpinner(
+            settings.maxKeyHistory,
+            AdbToolsSettings.MIN_HISTORY,
+            AdbToolsSettings.MAX_HISTORY
+        )
+        keySpinner = key
         val wm = JBIntSpinner(
             settings.maxWmHistory,
             AdbToolsSettings.MIN_HISTORY,
@@ -211,7 +221,7 @@ class AdbToolsConfigurable : SearchableConfigurable {
         }
 
         val projectLink = LinkLabel<Unit>(
-            MyMessageBundle.message("adb.settings.projectHomepageLink"),
+            "GitHub: $PLUGIN_REPOSITORY_SLUG",
             null,
             LinkListener { _, _ -> BrowserUtil.browse(PLUGIN_HOMEPAGE_URL) }
         ).apply {
@@ -235,6 +245,9 @@ class AdbToolsConfigurable : SearchableConfigurable {
             .addComponentToRightColumn(hintLabel(hint))
             .addVerticalGap(JBUI.scale(CONTROL_GAP))
             .addLabeledComponent(MyMessageBundle.message("adb.settings.maxInputRecords"), input)
+            .addComponentToRightColumn(hintLabel(hint))
+            .addVerticalGap(JBUI.scale(CONTROL_GAP))
+            .addLabeledComponent(MyMessageBundle.message("adb.settings.maxKeyRecords"), key)
             .addComponentToRightColumn(hintLabel(hint))
             .addVerticalGap(JBUI.scale(CONTROL_GAP))
             .addLabeledComponent(MyMessageBundle.message("adb.settings.maxWmRecords"), wm)
@@ -268,24 +281,28 @@ class AdbToolsConfigurable : SearchableConfigurable {
             null
         ) ?: return
         val application = ApplicationManager.getApplication()
+        val modalityState = ModalityState.current()
         val backupDir = directory.toNioPath()
         application.executeOnPooledThread {
             val result = runCatching { ConfigBackup.createBackup(backupDir) }
-            application.invokeLater {
+            application.invokeLater({
                 result.fold(
                     onSuccess = { target -> showBackupSuccess(target) },
                     onFailure = { error ->
                         LOG.warn("$PLUGIN_NAME configuration backup failed", error)
-                        showBackupStatus(MyMessageBundle.message("adb.settings.backupFailed", error.message.orEmpty()))
+                        showBackupStatus(
+                            MyMessageBundle.message("adb.settings.backupFailed", error.message.orEmpty()),
+                            isError = true
+                        )
                     }
                 )
-            }
+            }, modalityState)
         }
     }
 
     private fun showBackupSuccess(target: Path) {
         val absolute = target.toAbsolutePath()
-        backupStatusLabel?.text = MyMessageBundle.message("adb.settings.backupSuccess")
+        setBackupStatus(MyMessageBundle.message("adb.settings.backupSuccess"))
         backupLinkLabel?.apply {
             text = absolute.toString()
             setListener({ _, directory -> RevealFileAction.openDirectory(directory.toFile()) }, absolute.parent)
@@ -294,14 +311,32 @@ class AdbToolsConfigurable : SearchableConfigurable {
         backupLinkLabel?.parent?.revalidate()
     }
 
-    private fun showBackupStatus(text: String) {
+    private fun showBackupStatus(text: String, isError: Boolean = false) {
         backupLinkLabel?.apply {
             isVisible = false
             this.text = ""
         }
-        backupStatusLabel?.text = text
+        setBackupStatus(text, isError)
         backupLinkLabel?.parent?.revalidate()
     }
+
+    private fun setBackupStatus(text: String, isError: Boolean = false) {
+        backupStatusLabel?.apply {
+            this.text = text
+            foreground = inlineStatusForeground(isError)
+        }
+    }
+
+    private fun setImportStatus(text: String, isError: Boolean = false) {
+        importStatusLabel?.apply {
+            this.text = text
+            foreground = inlineStatusForeground(isError)
+        }
+    }
+
+    /** Inline error and exception text uses the platform error color; normal text uses the context-help color. */
+    private fun inlineStatusForeground(isError: Boolean): java.awt.Color =
+        if (isError) JBUI.CurrentTheme.Label.errorForeground() else JBUI.CurrentTheme.ContextHelp.FOREGROUND
 
     private fun restoreConfiguration() {
         val descriptor = FileChooserDescriptorFactory.createSingleFileDescriptor("zip")
@@ -320,10 +355,11 @@ class AdbToolsConfigurable : SearchableConfigurable {
         ) == Messages.YES
         if (!confirmed) return
         val application = ApplicationManager.getApplication()
+        val modalityState = ModalityState.current()
         val backupPath = file.toNioPath()
         application.executeOnPooledThread {
             val result = runCatching { ConfigBackup.read(backupPath) }
-            application.invokeLater {
+            application.invokeLater({
                 result.fold(
                     onSuccess = { data ->
                         runCatching { ConfigBackup.applyBackup(data) }.fold(
@@ -336,16 +372,22 @@ class AdbToolsConfigurable : SearchableConfigurable {
                             },
                             onFailure = { error ->
                                 LOG.warn("$PLUGIN_NAME configuration restore failed", error)
-                                showBackupStatus(MyMessageBundle.message("adb.settings.restoreFailed", error.message.orEmpty()))
+                                showBackupStatus(
+                                    MyMessageBundle.message("adb.settings.restoreFailed", error.message.orEmpty()),
+                                    isError = true
+                                )
                             }
                         )
                     },
                     onFailure = { error ->
                         LOG.warn("$PLUGIN_NAME configuration restore failed", error)
-                        showBackupStatus(MyMessageBundle.message("adb.settings.restoreFailed", error.message.orEmpty()))
+                        showBackupStatus(
+                            MyMessageBundle.message("adb.settings.restoreFailed", error.message.orEmpty()),
+                            isError = true
+                        )
                     }
                 )
-            }
+            }, modalityState)
         }
     }
 
@@ -365,13 +407,12 @@ class AdbToolsConfigurable : SearchableConfigurable {
             Files.writeString(target.file.toPath(), content, StandardCharsets.UTF_8)
         }.fold(
             onSuccess = {
-                importStatusLabel?.text = MyMessageBundle.message(
-                    "adb.settings.exportSuccess",
-                    target.file.name
+                setImportStatus(
+                    MyMessageBundle.message("adb.settings.exportSuccess", target.file.name)
                 )
             },
             onFailure = { error ->
-                importStatusLabel?.text = MyMessageBundle.message("adb.settings.importFailed", error.message.orEmpty())
+                setImportStatus(MyMessageBundle.message("adb.settings.importFailed", error.message.orEmpty()), isError = true)
             }
         )
     }
@@ -381,21 +422,22 @@ class AdbToolsConfigurable : SearchableConfigurable {
             .withTitle(MyMessageBundle.message("adb.settings.importLanguage"))
         val file = FileChooser.chooseFile(descriptor, ProjectManager.getInstance().defaultProject, null) ?: return
         val application = ApplicationManager.getApplication()
+        val modalityState = ModalityState.current()
         val source = file.toNioPath()
         application.executeOnPooledThread {
             val result = ExternalLanguageRegistry.importFile(source)
-            application.invokeLater {
+            application.invokeLater({
                 result.fold(
                     onSuccess = { id ->
                         MyMessageBundle.refresh()
                         refreshLanguageOptions(id)
-                        importStatusLabel?.text = MyMessageBundle.message("adb.settings.importSuccess", id)
+                        setImportStatus(MyMessageBundle.message("adb.settings.importSuccess", id))
                     },
                     onFailure = { error ->
-                        importStatusLabel?.text = MyMessageBundle.message("adb.settings.importFailed", error.message.orEmpty())
+                        setImportStatus(MyMessageBundle.message("adb.settings.importFailed", error.message.orEmpty()), isError = true)
                     }
                 )
-            }
+            }, modalityState)
         }
     }
 
@@ -415,6 +457,7 @@ class AdbToolsConfigurable : SearchableConfigurable {
             contentSpinner?.number != settings.maxContentHistory ||
             permissionSpinner?.number != settings.maxPermissionHistory ||
             inputSpinner?.number != settings.maxInputHistory ||
+            keySpinner?.number != settings.maxKeyHistory ||
             wmSpinner?.number != settings.maxWmHistory ||
             settingsSpinner?.number != settings.maxSettingsHistory ||
             monkeyDefaultCrashesCheck?.isSelected != settings.monkeyDefaultIgnoreCrashes ||
@@ -427,7 +470,7 @@ class AdbToolsConfigurable : SearchableConfigurable {
             applySettings()
         } catch (t: Throwable) {
             LOG.warn("$PLUGIN_NAME settings failed to apply", t)
-            importStatusLabel?.text = MyMessageBundle.message("adb.settings.importFailed", t.message.orEmpty())
+            setImportStatus(MyMessageBundle.message("adb.settings.importFailed", t.message.orEmpty()), isError = true)
         }
     }
 
@@ -439,6 +482,7 @@ class AdbToolsConfigurable : SearchableConfigurable {
         contentSpinner?.let { settings.setMaxContentHistory(it.number) }
         permissionSpinner?.let { settings.setMaxPermissionHistory(it.number) }
         inputSpinner?.let { settings.setMaxInputHistory(it.number) }
+        keySpinner?.let { settings.setMaxKeyHistory(it.number) }
         wmSpinner?.let { settings.setMaxWmHistory(it.number) }
         settingsSpinner?.let { settings.setMaxSettingsHistory(it.number) }
         var rebuild = settings.monkeyDefaultIgnoreCrashes != monkeyDefaultCrashesCheck?.isSelected ||
@@ -462,6 +506,7 @@ class AdbToolsConfigurable : SearchableConfigurable {
         contentSpinner?.number = settings.maxContentHistory
         permissionSpinner?.number = settings.maxPermissionHistory
         inputSpinner?.number = settings.maxInputHistory
+        keySpinner?.number = settings.maxKeyHistory
         wmSpinner?.number = settings.maxWmHistory
         settingsSpinner?.number = settings.maxSettingsHistory
         monkeyDefaultCrashesCheck?.isSelected = settings.monkeyDefaultIgnoreCrashes
@@ -477,6 +522,7 @@ class AdbToolsConfigurable : SearchableConfigurable {
         contentSpinner = null
         permissionSpinner = null
         inputSpinner = null
+        keySpinner = null
         wmSpinner = null
         settingsSpinner = null
         monkeyDefaultCrashesCheck = null
@@ -498,25 +544,25 @@ private fun languageOptions(): List<AdbToolsConfigurable.LanguageEntry> = buildL
     add(
         AdbToolsConfigurable.LanguageEntry(
             AdbToolsSettings.LANGUAGE_EN,
-            MyMessageBundle.message("adb.settings.languageEnglish")
+            GlobalLabels.LANGUAGE_ENGLISH
         )
     )
     add(
         AdbToolsConfigurable.LanguageEntry(
             AdbToolsSettings.LANGUAGE_ZH,
-            MyMessageBundle.message("adb.settings.languageChinese")
+            GlobalLabels.LANGUAGE_CHINESE
         )
     )
     add(
         AdbToolsConfigurable.LanguageEntry(
             AdbToolsSettings.LANGUAGE_FR,
-            MyMessageBundle.message("adb.settings.languageFrench")
+            GlobalLabels.LANGUAGE_FRENCH
         )
     )
     add(
         AdbToolsConfigurable.LanguageEntry(
             AdbToolsSettings.LANGUAGE_RU,
-            MyMessageBundle.message("adb.settings.languageRussian")
+            GlobalLabels.LANGUAGE_RUSSIAN
         )
     )
     ExternalLanguageRegistry.listLanguages().forEach { id ->

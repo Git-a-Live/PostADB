@@ -50,6 +50,10 @@ object IntentCommandCodec {
         IntentCommand.START_FOREGROUND_SERVICE -> "adb.intent.type.startForegroundService"
     }
 
+    /**
+     * Label key for extra flags that have a localized description; returns null for flags whose
+     * description is a fixed technical term (e.g. `--eu` / URI) to be resolved by the UI layer.
+     */
     fun extraFlagLabelKey(flag: String): String? = when (flag) {
         "--es" -> "adb.intent.extraFlag.es"
         "--esn" -> "adb.intent.extraFlag.esn"
@@ -58,7 +62,6 @@ object IntentCommandCodec {
         "--el" -> "adb.intent.extraFlag.el"
         "--ef" -> "adb.intent.extraFlag.ef"
         "--ed" -> "adb.intent.extraFlag.ed"
-        "--eu" -> "adb.intent.extraFlag.eu"
         "--ecn" -> "adb.intent.extraFlag.ecn"
         "--eia" -> "adb.intent.extraFlag.eia"
         "--ela" -> "adb.intent.extraFlag.ela"

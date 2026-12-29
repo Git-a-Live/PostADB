@@ -1,6 +1,5 @@
 package com.gitalive.ui
 
-import com.gitalive.MyMessageBundle
 import com.intellij.ide.util.PropertiesComponent
 import com.intellij.openapi.util.text.StringUtil
 import com.intellij.ui.TextFieldWithHistory
@@ -30,6 +29,8 @@ object HistoryFields {
         const val DEEPLINK_SCHEME = "adbTools.history.deeplink.scheme"
         const val DEEPLINK_HOST = "adbTools.history.deeplink.host"
         const val DEEPLINK_PATH = "adbTools.history.deeplink.path"
+        const val DEEPLINK_OPTIONS = "adbTools.history.deeplink.options"
+        /** Legacy single-field deeplink query history, retained so restored backups still cover it. */
         const val DEEPLINK_QUERY = "adbTools.history.deeplink.query"
         const val DEVICE_PUSH_FILE = "adbTools.history.device.push.file"
         const val CONNECT_IP = "adbTools.history.connect.ip"
@@ -37,12 +38,14 @@ object HistoryFields {
         const val MONKEY_COUNT = "adbTools.history.monkey.count"
         const val MONKEY_SEED = "adbTools.history.monkey.seed"
         const val MONKEY_THROTTLE = "adbTools.history.monkey.throttle"
+        /** Legacy single-field monkey options history, retained so restored backups still cover it. */
         const val MONKEY_OPTIONS = "adbTools.history.monkey.options"
         const val INPUT_X = "adbTools.history.input.x"
         const val INPUT_Y = "adbTools.history.input.y"
         const val INPUT_X2 = "adbTools.history.input.x2"
         const val INPUT_Y2 = "adbTools.history.input.y2"
         const val INPUT_DURATION = "adbTools.history.input.duration"
+        /** Legacy gesture-block key/text/options histories, retained so restored backups still cover them. */
         const val INPUT_KEYS = "adbTools.history.input.keys"
         const val INPUT_TEXT = "adbTools.history.input.text"
         const val INPUT_OPTIONS = "adbTools.history.input.options"
@@ -69,6 +72,9 @@ object HistoryFields {
 
         fun intentExtraKey(index: Int): String = "adbTools.history.intent.extraKey.$index"
         fun intentExtraValue(index: Int): String = "adbTools.history.intent.extraValue.$index"
+        fun monkeyOptionValue(index: Int): String = "adbTools.history.monkey.optionValue.$index"
+        fun deeplinkQueryKey(index: Int): String = "adbTools.history.deeplink.queryKey.$index"
+        fun deeplinkQueryValue(index: Int): String = "adbTools.history.deeplink.queryValue.$index"
         fun contentBindColumn(index: Int): String = "adbTools.history.content.bindColumn.$index"
         fun contentBindValue(index: Int): String = "adbTools.history.content.bindValue.$index"
     }
@@ -92,6 +98,7 @@ object HistoryFields {
         Keys.DEEPLINK_SCHEME,
         Keys.DEEPLINK_HOST,
         Keys.DEEPLINK_PATH,
+        Keys.DEEPLINK_OPTIONS,
         Keys.DEEPLINK_QUERY,
         Keys.DEVICE_PUSH_FILE,
         Keys.CONNECT_IP,
@@ -136,6 +143,9 @@ object HistoryFields {
             for (index in 0 until MAX_INDEXED_HISTORY_INDEX) {
                 add(Keys.intentExtraKey(index))
                 add(Keys.intentExtraValue(index))
+                add(Keys.monkeyOptionValue(index))
+                add(Keys.deeplinkQueryKey(index))
+                add(Keys.deeplinkQueryValue(index))
                 add(Keys.contentBindColumn(index))
                 add(Keys.contentBindValue(index))
             }
@@ -146,19 +156,19 @@ object HistoryFields {
         override fun createEditorComponent(): JTextField = JBTextField()
     }
 
-    private fun applyEditor(field: TextFieldWithHistory, hintKey: String?, columns: Int) {
+    private fun applyEditor(field: TextFieldWithHistory, hint: String?, columns: Int) {
         val editor = HintComboBoxEditor()
         (editor.editorComponent as? JBTextField)?.apply {
             this.columns = columns
-            if (hintKey != null) emptyText.text = MyMessageBundle.message(hintKey)
+            if (hint != null) emptyText.text = hint
         }
         field.setEditor(editor)
         field.setHistorySize(HISTORY_SIZE)
     }
 
-    fun stored(historyKey: String, hintKey: String? = null, columns: Int = 20): TextFieldWithStoredHistory =
+    fun stored(historyKey: String, hint: String? = null, columns: Int = 20): TextFieldWithStoredHistory =
         TextFieldWithStoredHistory(historyKey).also { field ->
-            applyEditor(field, hintKey, columns)
+            applyEditor(field, hint, columns)
         }
 
     /**
@@ -168,14 +178,14 @@ object HistoryFields {
     fun configureStoredInPlace(
         field: TextFieldWithHistory,
         historyKey: String,
-        hintKey: String? = null,
+        hint: String? = null,
         columns: Int = 20,
     ) {
         val stored = PropertiesComponent.getInstance().getValue(historyKey)
         if (!stored.isNullOrEmpty()) {
             field.setHistory(stored.split(PROPERTY_SEPARATOR).filter { it.isNotEmpty() })
         }
-        applyEditor(field, hintKey, columns)
+        applyEditor(field, hint, columns)
     }
 
     fun record(field: TextFieldWithHistory, historyKey: String? = null) {
@@ -189,7 +199,7 @@ object HistoryFields {
         }
     }
 
-    /** Returns every field history key managed by the plugin, including indexed Intent Extra and Content bind keys. */
+    /** Returns every field history key managed by the plugin, including indexed Intent Extra, Monkey option and Content bind keys. */
     fun allHistoryKeys(): List<String> = ALL_HISTORY_KEYS
 
     fun collectStoredHistory(): Map<String, String> {
