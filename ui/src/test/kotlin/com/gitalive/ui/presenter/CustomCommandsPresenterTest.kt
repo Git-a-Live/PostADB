@@ -19,6 +19,7 @@ class CustomCommandsPresenterTest {
     private class FakeCustomCommandsView : CustomCommandsView {
         override var onExecuteInput: ((String, String) -> Unit)? = null
         override var onSaveInput: ((String, String) -> Unit)? = null
+        override var onOpenAdbHelp: (() -> Unit)? = null
         override var onExecuteItem: ((CustomCommand) -> Unit)? = null
         override var onDeleteItem: ((CustomCommand) -> Unit)? = null
         override var onDeleteItems: ((List<CustomCommand>) -> Unit)? = null
@@ -103,6 +104,14 @@ class CustomCommandsPresenterTest {
     }
 
     @Test
+    fun adbHelpLinkOpensAdbHelpInTerminal() {
+        val (presenter, view, terminal) = attach()
+        view.onOpenAdbHelp?.invoke()
+        assertEquals(listOf("adb help" to "adb help"), terminal.executions)
+        presenter.detach()
+    }
+
+    @Test
     fun savePersistsClearsInputsAndRejectsDuplicatesAndLimitOverflow() {
         val settings = AdbToolsSettings()
         val (presenter, view, _) = attach(settings)
@@ -170,6 +179,7 @@ class CustomCommandsPresenterTest {
         assertFalse(view.shownCommands.isEmpty())
         assertNull(view.onExecuteInput)
         assertNull(view.onSaveInput)
+        assertNull(view.onOpenAdbHelp)
         assertNull(view.onExecuteItem)
         assertNull(view.onDeleteItem)
         assertNull(view.onDeleteItems)

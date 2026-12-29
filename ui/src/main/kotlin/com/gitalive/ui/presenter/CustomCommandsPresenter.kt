@@ -28,11 +28,16 @@ class CustomCommandsPresenter(
     override val log = logger<CustomCommandsPresenter>()
     private var attached = false
 
+    companion object {
+        private const val ADB_HELP_COMMAND = "adb help"
+    }
+
     fun attach() {
         if (attached) return
         attached = true
         view.onExecuteInput = { remark, command -> executeCommand(remark, command) }
         view.onSaveInput = { remark, command -> saveCommand(remark, command) }
+        view.onOpenAdbHelp = { openAdbHelp() }
         view.onExecuteItem = { command -> executeCommand(command.remark, command.command) }
         view.onDeleteItem = { command -> deleteCommand(command) }
         view.onDeleteItems = { commands -> deleteCommands(commands) }
@@ -45,6 +50,7 @@ class CustomCommandsPresenter(
         attached = false
         view.onExecuteInput = null
         view.onSaveInput = null
+        view.onOpenAdbHelp = null
         view.onExecuteItem = null
         view.onDeleteItem = null
         view.onDeleteItems = null
@@ -63,6 +69,17 @@ class CustomCommandsPresenter(
             val adbPath = withContext(ioDispatcher) { terminal.resolveAdbPath() }?.takeIf { it.isNotBlank() } ?: "adb"
             val terminalCommand = CustomCommandLine.toTerminalCommand(command, adbPath)
             terminal.executeInNewTab(CustomCommandLine.terminalTitle(remark, command), terminalCommand)
+        }
+    }
+
+    private fun openAdbHelp() {
+        launchSafely(
+            "open adb help",
+            onError = { view.showNotice(MyMessageBundle.message("adb.status.failed", it.message.orEmpty())) },
+        ) {
+            val adbPath = withContext(ioDispatcher) { terminal.resolveAdbPath() }?.takeIf { it.isNotBlank() } ?: "adb"
+            val terminalCommand = CustomCommandLine.toTerminalCommand(ADB_HELP_COMMAND, adbPath)
+            terminal.executeInNewTab(CustomCommandLine.terminalTitle("", ADB_HELP_COMMAND), terminalCommand)
         }
     }
 

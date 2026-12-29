@@ -14,6 +14,8 @@ import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBPanel
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.components.JBTextField
+import com.intellij.ui.components.labels.LinkLabel
+import com.intellij.ui.components.labels.LinkListener
 import com.intellij.util.ui.JBUI
 import java.awt.BorderLayout
 import java.awt.Dimension
@@ -49,6 +51,7 @@ class CustomCommandsPanel(private val project: Project) :
 
     override var onExecuteInput: ((remark: String, command: String) -> Unit)? = null
     override var onSaveInput: ((remark: String, command: String) -> Unit)? = null
+    override var onOpenAdbHelp: (() -> Unit)? = null
     override var onExecuteItem: ((CustomCommand) -> Unit)? = null
     override var onDeleteItem: ((CustomCommand) -> Unit)? = null
     override var onDeleteItems: ((List<CustomCommand>) -> Unit)? = null
@@ -152,18 +155,19 @@ class CustomCommandsPanel(private val project: Project) :
             weightx = 1.0
             insets = JBUI.insetsBottom(rowGap)
         })
-        body.add(PanelStyle.leftLabel(MyMessageBundle.message("adb.custom.remarkLabel")), GridBagConstraints().apply {
-            gridx = 0; gridy = 1
-            anchor = GridBagConstraints.WEST
-            insets = JBUI.insets(0, 0, rowGap, PanelStyle.CONTROL_GAP)
-        })
-        body.add(remarkField, GridBagConstraints().apply {
+        val adbHelpLink = LinkLabel<Unit>(
+            MyMessageBundle.message("adb.custom.adbHelpLink"),
+            AllIcons.Actions.IntentionBulb,
+            LinkListener { _, _ -> onOpenAdbHelp?.invoke() }
+        ).apply {
+            toolTipText = MyMessageBundle.message("adb.custom.adbHelpTooltip")
+        }
+        body.add(adbHelpLink, GridBagConstraints().apply {
             gridx = 1; gridy = 1
-            fill = GridBagConstraints.HORIZONTAL
-            weightx = 1.0
+            anchor = GridBagConstraints.WEST
+            fill = GridBagConstraints.NONE
             insets = JBUI.insetsBottom(rowGap)
         })
-
         val runButton = PrimaryButton(MyMessageBundle.message("adb.custom.run")).apply {
             addActionListener { onExecuteInput?.invoke(remarkField.text, commandArea.text) }
         }
@@ -175,27 +179,35 @@ class CustomCommandsPanel(private val project: Project) :
         val buttonGap = PanelStyle.BUTTON_GAP
         val accentToPrimaryGap = (buttonGap - PrimaryButton.outlineInsetPx())
             .coerceAtLeast(PanelStyle.CONTROL_GAP)
-        val actions = JBPanel<JBPanel<*>>(GridBagLayout())
-        actions.add(JPanel(), GridBagConstraints().apply {
+        val remarkRow = JBPanel<JBPanel<*>>(GridBagLayout())
+        remarkRow.add(remarkField, GridBagConstraints().apply {
             gridx = 0; gridy = 0
             fill = GridBagConstraints.HORIZONTAL
             weightx = 1.0
-        })
-        actions.add(saveButton, GridBagConstraints().apply {
-            gridx = 1; gridy = 0
-            fill = GridBagConstraints.NONE
-            anchor = GridBagConstraints.EAST
-            insets = JBUI.insetsRight(accentToPrimaryGap)
-        })
-        actions.add(runButton, GridBagConstraints().apply {
-            gridx = 2; gridy = 0
-            fill = GridBagConstraints.NONE
-            anchor = GridBagConstraints.EAST
+            anchor = GridBagConstraints.WEST
             insets = JBUI.emptyInsets()
         })
-        body.add(actions, GridBagConstraints().apply {
+        remarkRow.add(saveButton, GridBagConstraints().apply {
+            gridx = 1; gridy = 0
+            fill = GridBagConstraints.NONE
+            weightx = 0.0
+            anchor = GridBagConstraints.EAST
+            insets = JBUI.insetsLeft(buttonGap)
+        })
+        remarkRow.add(runButton, GridBagConstraints().apply {
+            gridx = 2; gridy = 0
+            fill = GridBagConstraints.NONE
+            weightx = 0.0
+            anchor = GridBagConstraints.EAST
+            insets = JBUI.insetsLeft(accentToPrimaryGap)
+        })
+        body.add(PanelStyle.leftLabel(MyMessageBundle.message("adb.custom.remarkLabel")), GridBagConstraints().apply {
             gridx = 0; gridy = 2
-            gridwidth = 2
+            anchor = GridBagConstraints.WEST
+            insets = JBUI.insets(0, 0, 0, PanelStyle.CONTROL_GAP)
+        })
+        body.add(remarkRow, GridBagConstraints().apply {
+            gridx = 1; gridy = 2
             fill = GridBagConstraints.HORIZONTAL
             weightx = 1.0
             insets = JBUI.emptyInsets()
