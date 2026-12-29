@@ -1,6 +1,7 @@
 package com.gitalive.services
 
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.application.PathManager
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.project.Project
@@ -62,12 +63,12 @@ object AospPermissionCatalog {
         return permissions
     }
 
-    fun fetchRemoteAsync(onReady: (List<String>) -> Unit) {
+    fun fetchRemoteAsync(modalityState: ModalityState, onReady: (List<String>) -> Unit) {
         fetchScope.launch {
             val permissions = fetchFromOfficialSite().orEmpty()
             if (permissions.isNotEmpty()) {
                 cached = permissions
-                ApplicationManager.getApplication().invokeLater { onReady(permissions) }
+                ApplicationManager.getApplication().invokeLater({ onReady(permissions) }, modalityState)
             }
         }
     }

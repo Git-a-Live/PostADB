@@ -10,6 +10,7 @@ import com.gitalive.domain.PermissionCommandCodec
 import com.gitalive.domain.PermissionFields
 import com.gitalive.services.AospPermissionCatalog
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.ComboBox
 import com.intellij.openapi.ui.popup.JBPopup
@@ -464,21 +465,22 @@ internal class PermissionSection(project: Project) : CommandSection(project) {
 
     private fun loadPermissionsAsync() {
         val application = ApplicationManager.getApplication()
+        val modalityState = ModalityState.current()
         application.executeOnPooledThread {
             val local = AospPermissionCatalog.loadLocal(project)
-            application.invokeLater {
+            application.invokeLater({
                 if (disposed) return@invokeLater
                 if (local.isNotEmpty()) {
                     permissions = local
                     presetsButton.isEnabled = true
                 } else {
-                    AospPermissionCatalog.fetchRemoteAsync { loaded ->
+                    AospPermissionCatalog.fetchRemoteAsync(modalityState) { loaded ->
                         if (disposed) return@fetchRemoteAsync
                         permissions = loaded
                         presetsButton.isEnabled = loaded.isNotEmpty()
                     }
                 }
-            }
+            }, modalityState)
         }
     }
 

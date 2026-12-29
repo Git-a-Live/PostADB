@@ -4,6 +4,8 @@ import com.gitalive.MyMessageBundle
 import com.gitalive.services.AdbCriticalSection
 import com.gitalive.services.DeviceRegistry
 import com.intellij.openapi.application.EDT
+import com.intellij.openapi.application.ModalityState
+import com.intellij.openapi.application.asContextElement
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.DialogWrapper
@@ -96,7 +98,11 @@ class ConnectDeviceDialog(
         HistoryFields.record(ipField)
         connecting = true
         connectButton?.isEnabled = false
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        // Captured while the click runs on the EDT with this dialog open: Dispatchers.EDT defaults
+        // to NON_MODAL, which a modal dialog blocks, while current() resumes while this modal stack
+        // is unchanged and defers if another modal dialog opens above.
+        val modalContext = ModalityState.current().asContextElement()
+        scope.launch(modalContext, start = CoroutineStart.UNDISPATCHED) {
             try {
                 withContext(ioDispatcher) { deviceManager.connectTcp(ip) }
             } catch (e: CancellationException) {
