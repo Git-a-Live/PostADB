@@ -1017,8 +1017,10 @@ class PresenterTest {
         )
         assertEquals(listOf("shell:serial-1:input tap 100 200"), adb.calls)
         assertEquals("input tap 100 200", settings.getInputHistory().first())
-        view.onInputCopy?.invoke(InputFields(gesture = InputGesture.TEXT, text = "hello world"))
-        assertEquals("input text hello%sworld", view.copiedText)
+        view.onInputCopy?.invoke(
+            InputFields(gesture = InputGesture.SWIPE, x = "1", y = "2", x2 = "3", y2 = "4", durationMs = "300")
+        )
+        assertEquals("input swipe 1 2 3 4 300", view.copiedText)
         view.onInputHistory?.invoke()
         view.lastInputPick?.invoke("input tap 100 200")
         assertEquals(InputFields(gesture = InputGesture.TAP, x = "100", y = "200"), view.appliedInputFields)

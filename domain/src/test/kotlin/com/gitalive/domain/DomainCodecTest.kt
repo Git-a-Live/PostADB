@@ -376,8 +376,37 @@ class DomainCodecTest {
         val command = "input touchscreen swipe 100 200 300 400 500"
         assertEquals(command, InputCommandCodec.build(fields))
         assertEquals(fields, InputCommandCodec.parse(command))
-        assertEquals("input text hello%sworld", InputCommandCodec.build(InputFields(gesture = InputGesture.TEXT, text = "hello world")))
         assertTrue(InputCommandCodec.isEmpty(InputFields()))
+    }
+
+    @Test
+    fun inputGestureCatalogContainsOnlyGestures() {
+        assertEquals(
+            listOf("tap", "swipe", "draganddrop", "roll", "motionevent"),
+            InputGesture.entries.map { it.subcommand }
+        )
+    }
+
+    @Test
+    fun inputRollAndMotionEventRoundTrip() {
+        val roll = InputFields(gesture = InputGesture.ROLL, x = "0", y = "-120")
+        assertEquals("input roll 0 -120", InputCommandCodec.build(roll))
+        assertEquals(roll, InputCommandCodec.parse("input roll 0 -120"))
+
+        val motion = InputFields(
+            gesture = InputGesture.MOTIONEVENT,
+            source = InputSource.TOUCHSCREEN,
+            action = "MOVE",
+            x = "120", y = "340",
+            displayId = "2"
+        )
+        val command = "input touchscreen -d 2 motionevent MOVE 120 340"
+        assertEquals(command, InputCommandCodec.build(motion))
+        assertEquals(motion, InputCommandCodec.parse(command))
+        assertEquals(
+            "input motionevent DOWN",
+            InputCommandCodec.build(InputFields(gesture = InputGesture.MOTIONEVENT))
+        )
     }
 
     @Test
@@ -399,11 +428,11 @@ class DomainCodecTest {
     @Test
     fun displayTargetRoundTripsForStructuredCommands() {
         val input = InputFields(
-            gesture = InputGesture.KEYEVENT, source = InputSource.KEYBOARD,
-            keyEvents = "KEYCODE_BACK", options = "--longpress", displayId = "2"
+            gesture = InputGesture.SWIPE, source = InputSource.TOUCHSCREEN,
+            x = "10", y = "20", x2 = "30", y2 = "40", displayId = "2"
         )
-        assertEquals("input keyboard -d 2 keyevent --longpress KEYCODE_BACK", InputCommandCodec.build(input))
-        assertEquals(input, InputCommandCodec.parse("input keyboard -d 2 keyevent --longpress KEYCODE_BACK"))
+        assertEquals("input touchscreen -d 2 swipe 10 20 30 40", InputCommandCodec.build(input))
+        assertEquals(input, InputCommandCodec.parse("input touchscreen -d 2 swipe 10 20 30 40"))
 
         val intent = IntentFields(
             command = IntentCommand.START, action = "com.example.ACTION", displayId = "3"

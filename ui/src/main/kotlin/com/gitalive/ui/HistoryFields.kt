@@ -45,6 +45,7 @@ object HistoryFields {
         const val INPUT_X2 = "adbTools.history.input.x2"
         const val INPUT_Y2 = "adbTools.history.input.y2"
         const val INPUT_DURATION = "adbTools.history.input.duration"
+        /** Legacy gesture-block key/text/options histories, retained so restored backups still cover them. */
         const val INPUT_KEYS = "adbTools.history.input.keys"
         const val INPUT_TEXT = "adbTools.history.input.text"
         const val INPUT_OPTIONS = "adbTools.history.input.options"
@@ -72,7 +73,6 @@ object HistoryFields {
         fun intentExtraKey(index: Int): String = "adbTools.history.intent.extraKey.$index"
         fun intentExtraValue(index: Int): String = "adbTools.history.intent.extraValue.$index"
         fun monkeyOptionValue(index: Int): String = "adbTools.history.monkey.optionValue.$index"
-        fun inputOptionValue(index: Int): String = "adbTools.history.input.optionValue.$index"
         fun deeplinkQueryKey(index: Int): String = "adbTools.history.deeplink.queryKey.$index"
         fun deeplinkQueryValue(index: Int): String = "adbTools.history.deeplink.queryValue.$index"
         fun contentBindColumn(index: Int): String = "adbTools.history.content.bindColumn.$index"
@@ -144,7 +144,6 @@ object HistoryFields {
                 add(Keys.intentExtraKey(index))
                 add(Keys.intentExtraValue(index))
                 add(Keys.monkeyOptionValue(index))
-                add(Keys.inputOptionValue(index))
                 add(Keys.deeplinkQueryKey(index))
                 add(Keys.deeplinkQueryValue(index))
                 add(Keys.contentBindColumn(index))
