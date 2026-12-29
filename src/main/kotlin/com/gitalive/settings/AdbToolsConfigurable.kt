@@ -290,7 +290,10 @@ class AdbToolsConfigurable : SearchableConfigurable {
                     onSuccess = { target -> showBackupSuccess(target) },
                     onFailure = { error ->
                         LOG.warn("$PLUGIN_NAME configuration backup failed", error)
-                        showBackupStatus(MyMessageBundle.message("adb.settings.backupFailed", error.message.orEmpty()))
+                        showBackupStatus(
+                            MyMessageBundle.message("adb.settings.backupFailed", error.message.orEmpty()),
+                            isError = true
+                        )
                     }
                 )
             }, modalityState)
@@ -299,7 +302,7 @@ class AdbToolsConfigurable : SearchableConfigurable {
 
     private fun showBackupSuccess(target: Path) {
         val absolute = target.toAbsolutePath()
-        backupStatusLabel?.text = MyMessageBundle.message("adb.settings.backupSuccess")
+        setBackupStatus(MyMessageBundle.message("adb.settings.backupSuccess"))
         backupLinkLabel?.apply {
             text = absolute.toString()
             setListener({ _, directory -> RevealFileAction.openDirectory(directory.toFile()) }, absolute.parent)
@@ -308,14 +311,32 @@ class AdbToolsConfigurable : SearchableConfigurable {
         backupLinkLabel?.parent?.revalidate()
     }
 
-    private fun showBackupStatus(text: String) {
+    private fun showBackupStatus(text: String, isError: Boolean = false) {
         backupLinkLabel?.apply {
             isVisible = false
             this.text = ""
         }
-        backupStatusLabel?.text = text
+        setBackupStatus(text, isError)
         backupLinkLabel?.parent?.revalidate()
     }
+
+    private fun setBackupStatus(text: String, isError: Boolean = false) {
+        backupStatusLabel?.apply {
+            this.text = text
+            foreground = inlineStatusForeground(isError)
+        }
+    }
+
+    private fun setImportStatus(text: String, isError: Boolean = false) {
+        importStatusLabel?.apply {
+            this.text = text
+            foreground = inlineStatusForeground(isError)
+        }
+    }
+
+    /** Inline error and exception text uses the platform error color; normal text uses the context-help color. */
+    private fun inlineStatusForeground(isError: Boolean): java.awt.Color =
+        if (isError) JBUI.CurrentTheme.Label.errorForeground() else JBUI.CurrentTheme.ContextHelp.FOREGROUND
 
     private fun restoreConfiguration() {
         val descriptor = FileChooserDescriptorFactory.createSingleFileDescriptor("zip")
@@ -351,13 +372,19 @@ class AdbToolsConfigurable : SearchableConfigurable {
                             },
                             onFailure = { error ->
                                 LOG.warn("$PLUGIN_NAME configuration restore failed", error)
-                                showBackupStatus(MyMessageBundle.message("adb.settings.restoreFailed", error.message.orEmpty()))
+                                showBackupStatus(
+                                    MyMessageBundle.message("adb.settings.restoreFailed", error.message.orEmpty()),
+                                    isError = true
+                                )
                             }
                         )
                     },
                     onFailure = { error ->
                         LOG.warn("$PLUGIN_NAME configuration restore failed", error)
-                        showBackupStatus(MyMessageBundle.message("adb.settings.restoreFailed", error.message.orEmpty()))
+                        showBackupStatus(
+                            MyMessageBundle.message("adb.settings.restoreFailed", error.message.orEmpty()),
+                            isError = true
+                        )
                     }
                 )
             }, modalityState)
@@ -380,13 +407,12 @@ class AdbToolsConfigurable : SearchableConfigurable {
             Files.writeString(target.file.toPath(), content, StandardCharsets.UTF_8)
         }.fold(
             onSuccess = {
-                importStatusLabel?.text = MyMessageBundle.message(
-                    "adb.settings.exportSuccess",
-                    target.file.name
+                setImportStatus(
+                    MyMessageBundle.message("adb.settings.exportSuccess", target.file.name)
                 )
             },
             onFailure = { error ->
-                importStatusLabel?.text = MyMessageBundle.message("adb.settings.importFailed", error.message.orEmpty())
+                setImportStatus(MyMessageBundle.message("adb.settings.importFailed", error.message.orEmpty()), isError = true)
             }
         )
     }
@@ -405,10 +431,10 @@ class AdbToolsConfigurable : SearchableConfigurable {
                     onSuccess = { id ->
                         MyMessageBundle.refresh()
                         refreshLanguageOptions(id)
-                        importStatusLabel?.text = MyMessageBundle.message("adb.settings.importSuccess", id)
+                        setImportStatus(MyMessageBundle.message("adb.settings.importSuccess", id))
                     },
                     onFailure = { error ->
-                        importStatusLabel?.text = MyMessageBundle.message("adb.settings.importFailed", error.message.orEmpty())
+                        setImportStatus(MyMessageBundle.message("adb.settings.importFailed", error.message.orEmpty()), isError = true)
                     }
                 )
             }, modalityState)
@@ -444,7 +470,7 @@ class AdbToolsConfigurable : SearchableConfigurable {
             applySettings()
         } catch (t: Throwable) {
             LOG.warn("$PLUGIN_NAME settings failed to apply", t)
-            importStatusLabel?.text = MyMessageBundle.message("adb.settings.importFailed", t.message.orEmpty())
+            setImportStatus(MyMessageBundle.message("adb.settings.importFailed", t.message.orEmpty()), isError = true)
         }
     }
 

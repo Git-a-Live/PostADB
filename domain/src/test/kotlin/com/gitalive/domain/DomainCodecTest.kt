@@ -508,4 +508,13 @@ class DomainCodecTest {
         assertTrue(KeyInputCommandCodec.isEmpty(KeyInputFields(keys = "  ")))
         assertEquals(KeyInputFields(), KeyInputCommandCodec.parse("input"))
     }
+
+    @Test
+    fun keyInputCodecCountsWhitespaceSeparatedKeys() {
+        assertEquals(0, KeyInputCommandCodec.keyCount(KeyInputFields(keys = "  ")))
+        assertEquals(1, KeyInputCommandCodec.keyCount(KeyInputFields(combination = true, keys = "CTRL_LEFT")))
+        assertEquals(2, KeyInputCommandCodec.keyCount(KeyInputFields(combination = true, keys = "CTRL_LEFT A")))
+        assertEquals(2, KeyInputCommandCodec.keyCount(KeyInputFields(combination = true, keys = " CTRL_LEFT\t A ")))
+        assertEquals(2, KeyInputCommandCodec.MIN_COMBINATION_KEYS)
+    }
 }

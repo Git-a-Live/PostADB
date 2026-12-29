@@ -71,6 +71,18 @@ import javax.swing.JList
 import javax.swing.ScrollPaneConstants
 import javax.swing.BorderFactory
 
+/** Start offset of the whitespace-delimited token ending at [caret] in [text]. */
+internal fun trailingKeyTokenStart(text: String, caret: Int): Int {
+    val position = caret.coerceIn(0, text.length)
+    return text.substring(0, position).indexOfLast { it.isWhitespace() } + 1
+}
+
+/** Text of the key token before [caret], used to filter key-combination completion candidates. */
+internal fun keyCombinationQuery(text: String, caret: Int): String {
+    val position = caret.coerceIn(0, text.length)
+    return text.substring(trailingKeyTokenStart(text, position), position).trim()
+}
+
 /**
  * Replaces the whitespace-delimited token ending at [caret] in [text] with [token]
  * and returns the resulting text plus the new caret offset.
@@ -79,7 +91,7 @@ internal fun replaceTrailingKeyToken(text: String, caret: Int, token: String): P
     val position = caret.coerceIn(0, text.length)
     val before = text.substring(0, position)
     val after = text.substring(position)
-    val tokenStart = before.indexOfLast { it.isWhitespace() } + 1
+    val tokenStart = trailingKeyTokenStart(text, caret)
     return (before.substring(0, tokenStart) + token + after) to (tokenStart + token.length)
 }
 
@@ -210,7 +222,7 @@ class CommandsPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLa
             ) {
                 val mode = if (isCombinationMode()) KeyInputMode.COMBINATION else KeyInputMode.SINGLE
                 val query = if (mode == KeyInputMode.COMBINATION) {
-                    text.take(offset.coerceIn(0, text.length)).substringAfterLast(' ').trim()
+                    keyCombinationQuery(text, offset)
                 } else {
                     text.trim()
                 }
@@ -1464,17 +1476,21 @@ class CommandsPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLa
         keyOptionChecks.getValue(KeyEventOption.LONG_PRESS).isSelected &&
             keyDurationField.text.trim().isNotEmpty()
 
-    /** Shows the mutual-exclusion hint when --longpress and --duration are used together. */
+    /**
+     * Shows the mutual-exclusion hint when --longpress and --duration are used together.
+     * In key-combination mode the hint label is set by the presenter.
+     */
     private fun refreshKeyEventHint() {
+        if (isCombinationMode()) return
         setKeyEventHint(
             if (keyEventConflict()) MyMessageBundle.message("adb.remote.keyOption.conflict") else null
         )
     }
 
     override fun setKeyEventHint(message: String?) {
-        val show = message != null && !isCombinationMode()
         keyEventHintLabel.text = message.orEmpty()
-        keyEventHintLabel.isVisible = show
+        keyEventHintLabel.foreground = statusForeground(message != null)
+        keyEventHintLabel.isVisible = message != null
     }
 
     private fun isCombinationMode(): Boolean = keyModeCombo.selectedIndex == 1
@@ -1940,7 +1956,7 @@ class CommandsPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLa
                     MyMessageBundle.message("adb.remote.keyHint")
                 }
             )
-            refreshKeyEventHint()
+            if (combination) setKeyEventHint(null) else refreshKeyEventHint()
             optionsPanel.revalidate()
             optionsPanel.repaint()
         }

@@ -706,6 +706,17 @@ class PresenterTest {
         adb.calls.clear()
         view.onKeySend?.invoke(KeyInputFields(combination = true, keys = "  ", durationMs = "3000"))
         assertTrue(adb.calls.isEmpty())
+        assertNull(view.lastKeyHint)
+
+        adb.calls.clear()
+        view.onKeySend?.invoke(KeyInputFields(combination = true, keys = "CTRL_LEFT", durationMs = "3000"))
+        assertTrue(adb.calls.isEmpty())
+        assertEquals(MyMessageBundle.message("adb.remote.keyOption.minCombinationKeys"), view.lastKeyHint)
+
+        adb.calls.clear()
+        view.onKeySend?.invoke(KeyInputFields(combination = true, keys = "CTRL_LEFT A"))
+        assertEquals(listOf("combo:serial-1:113 29"), adb.calls)
+        assertNull(view.lastKeyHint)
         presenter.detach()
     }
 

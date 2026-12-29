@@ -1095,6 +1095,12 @@ class CommandsPresenter(
 
     private fun sendKeyInput(fields: KeyInputFields) {
         if (KeyInputCommandCodec.isEmpty(fields)) return
+        if (fields.combination &&
+            KeyInputCommandCodec.keyCount(fields) < KeyInputCommandCodec.MIN_COMBINATION_KEYS
+        ) {
+            view.setKeyEventHint(MyMessageBundle.message("adb.remote.keyOption.minCombinationKeys"))
+            return
+        }
         // AOSP rejects `--longpress` combined with `--duration`; block the send and show the hint.
         if (!fields.combination &&
             KeyEventOption.LONG_PRESS in fields.options &&

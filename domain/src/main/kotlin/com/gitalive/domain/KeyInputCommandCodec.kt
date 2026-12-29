@@ -14,7 +14,16 @@ data class KeyInputFields(
  * Converts between the key input block fields and `input [-d display] keyevent|keycombination ...` commands.
  */
 object KeyInputCommandCodec {
+    /** AOSP `input keycombination` rejects fewer than two key codes. */
+    const val MIN_COMBINATION_KEYS = 2
+
+    private val WHITESPACE = Regex("\\s+")
+
     fun isEmpty(fields: KeyInputFields): Boolean = fields.keys.trim().isEmpty()
+
+    /** Number of whitespace-separated key tokens in [KeyInputFields.keys]. */
+    fun keyCount(fields: KeyInputFields): Int =
+        fields.keys.trim().split(WHITESPACE).count { it.isNotEmpty() }
 
     /** Full shell command; [resolveKey] maps each key token to the value passed to adb. */
     fun build(fields: KeyInputFields, resolveKey: (String) -> String = { it }): String {
@@ -122,5 +131,5 @@ object KeyInputCommandCodec {
     }
 
     private fun resolveKeys(raw: String, resolveKey: (String) -> String): List<String> =
-        raw.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.map(resolveKey)
+        raw.trim().split(WHITESPACE).filter { it.isNotEmpty() }.map(resolveKey)
 }

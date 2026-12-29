@@ -338,12 +338,17 @@ class AdbToolPanel(private val project: Project) :
         val current = deviceManager.getCurrentDevice()
         disconnectButton?.isEnabled = !disconnecting &&
             current != null &&
-            current in deviceManager.getDevices()
+            current in deviceManager.getDevices() &&
+            isNetworkSerial(current.serial)
     }
+
+    /** `adb disconnect` targets TCP/IP devices, whose serial is `host:port`; USB and emulator serials have no port. */
+    private fun isNetworkSerial(serial: String): Boolean = serial.contains(':')
 
     private fun disconnectSelectedDevice() {
         if (disconnecting) return
         val device = deviceManager.getCurrentDevice() ?: return
+        if (!isNetworkSerial(device.serial)) return
         val acquisition = when (val result = adbSection.tryAcquireForUserAction()) {
             is AdbCriticalSection.Acquisition.Acquired -> result
             AdbCriticalSection.Acquisition.Busy -> {
