@@ -4,6 +4,7 @@ import com.gitalive.MyMessageBundle
 import com.gitalive.domain.ContentFields
 import com.gitalive.domain.DeeplinkCommandCodec
 import com.gitalive.domain.DeeplinkFields
+import com.gitalive.domain.DeeplinkQueryParam
 import com.gitalive.domain.InputFields
 import com.gitalive.domain.IntentCommand
 import com.gitalive.domain.WmFields
@@ -73,6 +74,7 @@ class CommandsPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLa
 
     companion object {
         private const val EXTRA_FIELD_COLUMNS = 10
+        private const val QUERY_FIELD_COLUMNS = 12
 
         private val INSTALL_EXTENSIONS = arrayOf("apk", "apkm", "apks", "aab")
 
@@ -304,11 +306,15 @@ class CommandsPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLa
         "adb.deeplink.pathHint",
         columns = 12
     )
-    private val queryField = HistoryFields.stored(
-        HistoryFields.Keys.DEEPLINK_QUERY,
-        "adb.deeplink.queryHint",
-        columns = 14
+    private val deeplinkQueryRows = mutableListOf<QueryRow>()
+    private val deeplinkQueryRowsPanel = JBPanel<JBPanel<*>>(GridBagLayout())
+    private var removeDeeplinkQueryButton: AccentButton? = null
+
+    private class QueryRow(
+        val keyField: TextFieldWithStoredHistory,
+        val valueField: TextFieldWithStoredHistory,
     )
+
     private val deeplinkDisplayField = HistoryFields.stored(
         HistoryFields.Keys.DISPLAY_ID,
         "adb.deeplink.displayHint",
@@ -356,6 +362,7 @@ class CommandsPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLa
         keyField.setPlaceholder(MyMessageBundle.message("adb.remote.keyHint"))
 
         addExtraRow()
+        addDeeplinkQueryRow()
         addSectionTab("adb.intent.title") { createIntentSection() }
         addSectionTab("adb.permission.title") { permissionSection.component }
         addSectionTab("adb.monkey.title") { createMonkeySection() }
@@ -593,8 +600,57 @@ class CommandsPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLa
         schemeField.text = fields.scheme
         hostField.text = fields.host
         pathField.text = fields.path
-        queryField.text = fields.query
+        deeplinkQueryRows.clear()
+        fields.queryParams.ifEmpty { listOf(DeeplinkQueryParam()) }
+            .forEachIndexed { index, param -> deeplinkQueryRows += createDeeplinkQueryRow(param, index) }
+        rebuildDeeplinkQueryPanel()
         deeplinkDisplayField.text = fields.displayId
+    }
+
+    private fun createDeeplinkQueryRow(param: DeeplinkQueryParam, index: Int): QueryRow {
+        val keyField = HistoryFields.stored(
+            HistoryFields.Keys.deeplinkQueryKey(index),
+            "adb.deeplink.queryKeyHint",
+            QUERY_FIELD_COLUMNS
+        ).apply { text = param.key }
+        val valueField = HistoryFields.stored(
+            HistoryFields.Keys.deeplinkQueryValue(index),
+            "adb.deeplink.queryValueHint",
+            QUERY_FIELD_COLUMNS
+        ).apply { text = param.value }
+        return QueryRow(keyField, valueField)
+    }
+
+    private fun addDeeplinkQueryRow(param: DeeplinkQueryParam = DeeplinkQueryParam()) {
+        deeplinkQueryRows += createDeeplinkQueryRow(param, deeplinkQueryRows.size)
+        rebuildDeeplinkQueryPanel()
+    }
+
+    private fun removeLastDeeplinkQueryRow() {
+        if (deeplinkQueryRows.size <= 1) return
+        deeplinkQueryRows.removeAt(deeplinkQueryRows.lastIndex)
+        rebuildDeeplinkQueryPanel()
+    }
+
+    private fun rebuildDeeplinkQueryPanel() {
+        deeplinkQueryRowsPanel.removeAll()
+        deeplinkQueryRows.forEachIndexed { index, row ->
+            deeplinkQueryRowsPanel.add(row.keyField, GridBagConstraints().apply {
+                gridx = 0; gridy = index
+                fill = GridBagConstraints.HORIZONTAL
+                weightx = 1.0
+                insets = JBUI.insets(0, 0, PanelStyle.ROW_GAP, PanelStyle.CONTROL_GAP)
+            })
+            deeplinkQueryRowsPanel.add(row.valueField, GridBagConstraints().apply {
+                gridx = 1; gridy = index
+                fill = GridBagConstraints.HORIZONTAL
+                weightx = 1.0
+                insets = JBUI.insetsBottom(PanelStyle.ROW_GAP)
+            })
+        }
+        removeDeeplinkQueryButton?.isEnabled = deeplinkQueryRows.size > 1
+        deeplinkQueryRowsPanel.revalidate()
+        deeplinkQueryRowsPanel.repaint()
     }
 
     override fun copyToClipboard(text: String) {
@@ -616,7 +672,10 @@ class CommandsPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLa
         HistoryFields.record(schemeField)
         HistoryFields.record(hostField)
         HistoryFields.record(pathField)
-        HistoryFields.record(queryField)
+        deeplinkQueryRows.forEach { row ->
+            HistoryFields.record(row.keyField)
+            HistoryFields.record(row.valueField)
+        }
         HistoryFields.record(deeplinkDisplayField)
     }
 
@@ -625,7 +684,9 @@ class CommandsPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLa
         scheme = schemeField.text,
         host = hostField.text,
         path = pathField.text,
-        query = queryField.text,
+        queryParams = deeplinkQueryRows.map { row ->
+            DeeplinkQueryParam(key = row.keyField.text.trim(), value = row.valueField.text.trim())
+        },
         displayId = deeplinkDisplayField.text.trim()
     )
 
@@ -1010,20 +1071,85 @@ class CommandsPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLa
             })
         }
 
+        val outlineInset = PrimaryButton.outlineInsetPx()
+        val buttonGap = JBUI.scale(6)
+        val controlHeight = schemeField.preferredSize.height
+        val fieldVisualInset = schemeField.insets.left.coerceAtLeast(0)
+        val visibleControlHeight = (controlHeight - 2 * fieldVisualInset).coerceAtLeast(JBUI.scale(16))
+
         var rowIndex = 0
         label(MyMessageBundle.message("adb.deeplink.actionLabel"), rowIndex); field(actionField, rowIndex++)
         label(MyMessageBundle.message("adb.deeplink.schemeLabel"), rowIndex); field(schemeField, rowIndex++)
         label(MyMessageBundle.message("adb.deeplink.hostLabel"), rowIndex); field(hostField, rowIndex++)
         label(MyMessageBundle.message("adb.deeplink.pathLabel"), rowIndex); field(pathField, rowIndex++)
-        label(MyMessageBundle.message("adb.deeplink.queryLabel"), rowIndex); field(queryField, rowIndex++)
         label(MyMessageBundle.message("adb.deeplink.displayLabel"), rowIndex); field(deeplinkDisplayField, rowIndex++)
+
+        val queryLabel = PanelStyle.leftLabel(MyMessageBundle.message("adb.deeplink.queryLabel"))
+        val queryLabelTop = ((controlHeight - queryLabel.preferredSize.height) / 2).coerceAtLeast(0)
+        body.add(queryLabel, GridBagConstraints().apply {
+            gridx = 0; gridy = rowIndex; gridwidth = 1
+            anchor = GridBagConstraints.NORTHWEST
+            insets = JBUI.insets(PanelStyle.CONTROL_GAP + queryLabelTop, 0, 0, PanelStyle.CONTROL_GAP)
+        })
+        body.add(deeplinkQueryRowsPanel, GridBagConstraints().apply {
+            gridx = 1; gridy = rowIndex; gridwidth = 1
+            fill = GridBagConstraints.HORIZONTAL
+            weightx = 1.0
+            insets = JBUI.insets(PanelStyle.CONTROL_GAP, PanelStyle.CONTROL_GAP, 0, 0)
+        })
+        rowIndex++
+
+        // Square buttons keep preferredSize equal to minimumSize so narrow layouts do not fall back to the LAF default minimum and stretch the button container.
+        val queryButtonSize = Dimension(visibleControlHeight, visibleControlHeight)
+        val addQueryBtn = AccentButton(MyMessageBundle.message("adb.deeplink.addQuery")).apply {
+            toolTipText = MyMessageBundle.message("adb.deeplink.addQueryTooltip")
+            preferredSize = queryButtonSize
+            minimumSize = queryButtonSize
+            addActionListener { addDeeplinkQueryRow() }
+        }
+        val removeQueryBtn = AccentButton(MyMessageBundle.message("adb.deeplink.removeQuery")).apply {
+            toolTipText = MyMessageBundle.message("adb.deeplink.removeQueryTooltip")
+            preferredSize = queryButtonSize
+            minimumSize = queryButtonSize
+            addActionListener { removeLastDeeplinkQueryRow() }
+            isEnabled = deeplinkQueryRows.size > 1
+        }
+        removeDeeplinkQueryButton = removeQueryBtn
+        val queryButtonsRow = JBPanel<JBPanel<*>>(GridBagLayout()).apply {
+            add(addQueryBtn, GridBagConstraints().apply {
+                gridx = 0; gridy = 0
+                fill = GridBagConstraints.NONE
+                weightx = 0.0
+                insets = JBUI.insetsRight(buttonGap)
+            })
+            add(removeQueryBtn, GridBagConstraints().apply {
+                gridx = 1; gridy = 0
+                fill = GridBagConstraints.NONE
+                weightx = 0.0
+                insets = JBUI.emptyInsets()
+            })
+        }
+        val visibleRowGap = PanelStyle.ROW_GAP + 2 * fieldVisualInset
+        body.add(queryButtonsRow, GridBagConstraints().apply {
+            gridx = 1; gridy = rowIndex
+            anchor = GridBagConstraints.WEST
+            fill = GridBagConstraints.NONE
+            weightx = 0.0
+            insets = JBUI.insets(
+                fieldVisualInset,
+                PanelStyle.CONTROL_GAP + fieldVisualInset,
+                (visibleRowGap - outlineInset).coerceAtLeast(0),
+                0
+            )
+        })
+        rowIndex++
 
         val goBtn = PrimaryButton(MyMessageBundle.message("adb.deeplink.go"))
         goBtn.addActionListener {
             recordDeeplinkHistory()
             onDeeplinkGo?.invoke(currentDeeplinkFields())
         }
-        val accentHeight = (goBtn.preferredSize.height - 2 * PrimaryButton.outlineInsetPx())
+        val accentHeight = (goBtn.preferredSize.height - 2 * outlineInset)
             .coerceAtLeast(JBUI.scale(16))
         val copyBtn = AccentButton(MyMessageBundle.message("adb.deeplink.copy"))
         copyBtn.applyWrapContentSize(accentHeight)

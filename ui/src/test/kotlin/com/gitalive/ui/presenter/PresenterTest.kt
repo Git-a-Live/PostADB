@@ -6,6 +6,7 @@ import com.gitalive.domain.ContentCommand
 import com.gitalive.domain.ContentCommandCodec
 import com.gitalive.domain.ContentFields
 import com.gitalive.domain.DeeplinkFields
+import com.gitalive.domain.DeeplinkQueryParam
 import com.gitalive.domain.DeviceDirectoryListing
 import com.gitalive.domain.InputFields
 import com.gitalive.domain.InputGesture
@@ -212,7 +213,7 @@ class PresenterTest {
             scheme = "demo",
             host = "host",
             path = "p",
-            query = "q=1"
+            queryParams = listOf(DeeplinkQueryParam("q", "1"))
         )
         presenter.attach()
         view.onDeeplinkGo?.invoke(fields)

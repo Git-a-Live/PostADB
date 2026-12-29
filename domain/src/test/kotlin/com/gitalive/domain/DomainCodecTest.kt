@@ -106,7 +106,10 @@ class DomainCodecTest {
             scheme = "demo",
             host = "open.example.com",
             path = "detail/1",
-            query = "id=1&from=test"
+            queryParams = listOf(
+                DeeplinkQueryParam("id", "1"),
+                DeeplinkQueryParam("from", "test"),
+            )
         )
 
         val command = DeeplinkCommandCodec.buildCommand(fields)
@@ -117,9 +120,29 @@ class DomainCodecTest {
     @Test
     fun deeplinkBuildUriToleratesTrailingSchemeAndLeadingSeparators() {
         val uri = DeeplinkCommandCodec.buildUri(
-            DeeplinkFields(scheme = "demo://", host = "host", path = "/path", query = "?q=1")
+            DeeplinkFields(
+                scheme = "demo://",
+                host = "host",
+                path = "/path",
+                queryParams = listOf(DeeplinkQueryParam("q", "1"))
+            )
         )
         assertEquals("demo://host/path?q=1", uri)
+    }
+
+    @Test
+    fun deeplinkQueryParamsSkipBlankKeysAndKeepKeyOnlyValues() {
+        val params = listOf(
+            DeeplinkQueryParam("", "ignored"),
+            DeeplinkQueryParam("flag"),
+            DeeplinkQueryParam("id", "1"),
+        )
+        assertEquals("flag&id=1", DeeplinkCommandCodec.buildQuery(params))
+        assertEquals(
+            listOf(DeeplinkQueryParam("flag"), DeeplinkQueryParam("id", "1")),
+            DeeplinkCommandCodec.parseQuery("?flag&id=1")
+        )
+        assertEquals(emptyList<DeeplinkQueryParam>(), DeeplinkCommandCodec.parseQuery("?"))
     }
 
     @Test
@@ -309,7 +332,8 @@ class DomainCodecTest {
         )
 
         val deeplink = DeeplinkFields(
-            action = "android.intent.action.VIEW", scheme = "demo", host = "host", path = "p", query = "q=1", displayId = "4"
+            action = "android.intent.action.VIEW", scheme = "demo", host = "host", path = "p",
+            queryParams = listOf(DeeplinkQueryParam("q", "1")), displayId = "4"
         )
         assertEquals(
             "am start -a android.intent.action.VIEW --display 4 -d \"demo://host/p?q=1\"",

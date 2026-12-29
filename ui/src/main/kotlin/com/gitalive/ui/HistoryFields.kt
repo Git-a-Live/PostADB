@@ -30,6 +30,7 @@ object HistoryFields {
         const val DEEPLINK_SCHEME = "adbTools.history.deeplink.scheme"
         const val DEEPLINK_HOST = "adbTools.history.deeplink.host"
         const val DEEPLINK_PATH = "adbTools.history.deeplink.path"
+        /** Legacy single-field deeplink query history, retained so restored backups still cover it. */
         const val DEEPLINK_QUERY = "adbTools.history.deeplink.query"
         const val DEVICE_PUSH_FILE = "adbTools.history.device.push.file"
         const val CONNECT_IP = "adbTools.history.connect.ip"
@@ -37,6 +38,7 @@ object HistoryFields {
         const val MONKEY_COUNT = "adbTools.history.monkey.count"
         const val MONKEY_SEED = "adbTools.history.monkey.seed"
         const val MONKEY_THROTTLE = "adbTools.history.monkey.throttle"
+        /** Legacy single-field monkey options history, retained so restored backups still cover it. */
         const val MONKEY_OPTIONS = "adbTools.history.monkey.options"
         const val INPUT_X = "adbTools.history.input.x"
         const val INPUT_Y = "adbTools.history.input.y"
@@ -69,6 +71,9 @@ object HistoryFields {
 
         fun intentExtraKey(index: Int): String = "adbTools.history.intent.extraKey.$index"
         fun intentExtraValue(index: Int): String = "adbTools.history.intent.extraValue.$index"
+        fun monkeyOptionValue(index: Int): String = "adbTools.history.monkey.optionValue.$index"
+        fun deeplinkQueryKey(index: Int): String = "adbTools.history.deeplink.queryKey.$index"
+        fun deeplinkQueryValue(index: Int): String = "adbTools.history.deeplink.queryValue.$index"
         fun contentBindColumn(index: Int): String = "adbTools.history.content.bindColumn.$index"
         fun contentBindValue(index: Int): String = "adbTools.history.content.bindValue.$index"
     }
@@ -136,6 +141,9 @@ object HistoryFields {
             for (index in 0 until MAX_INDEXED_HISTORY_INDEX) {
                 add(Keys.intentExtraKey(index))
                 add(Keys.intentExtraValue(index))
+                add(Keys.monkeyOptionValue(index))
+                add(Keys.deeplinkQueryKey(index))
+                add(Keys.deeplinkQueryValue(index))
                 add(Keys.contentBindColumn(index))
                 add(Keys.contentBindValue(index))
             }
@@ -189,7 +197,7 @@ object HistoryFields {
         }
     }
 
-    /** Returns every field history key managed by the plugin, including indexed Intent Extra and Content bind keys. */
+    /** Returns every field history key managed by the plugin, including indexed Intent Extra, Monkey option and Content bind keys. */
     fun allHistoryKeys(): List<String> = ALL_HISTORY_KEYS
 
     fun collectStoredHistory(): Map<String, String> {
