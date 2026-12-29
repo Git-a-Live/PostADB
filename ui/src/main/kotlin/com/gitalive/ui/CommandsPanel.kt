@@ -21,6 +21,7 @@ import com.gitalive.domain.SettingsEntry
 import com.gitalive.domain.SettingsFields
 import com.gitalive.domain.SettingsNamespace
 import com.gitalive.ui.view.CommandsView
+import com.gitalive.ui.view.KeyInputMode
 import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.ComboBox
@@ -69,6 +70,18 @@ import javax.swing.plaf.basic.BasicComboBoxEditor
 import javax.swing.BorderFactory
 
 /**
+ * Replaces the whitespace-delimited token ending at [caret] in [text] with [token]
+ * and returns the resulting text plus the new caret offset.
+ */
+internal fun replaceTrailingKeyToken(text: String, caret: Int, token: String): Pair<String, Int> {
+    val position = caret.coerceIn(0, text.length)
+    val before = text.substring(0, position)
+    val after = text.substring(position)
+    val tokenStart = before.indexOfLast { it.isWhitespace() } + 1
+    return (before.substring(0, tokenStart) + token + after) to (tokenStart + token.length)
+}
+
+/**
  * Structured commands view: secondary tabs for Intent, Permission, Monkey, Deeplink,
  * Input (gestures, key events and text), Wm, Content, plus Install, Operations and
  * File Transfer moved from the former common operations tab.
@@ -102,8 +115,9 @@ class CommandsPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLa
     override var onListDirectories: ((String, (DeviceDirectoryListing) -> Unit) -> Unit)? = null
     override var onCancelDirectoryListings: (() -> Unit)? = null
     override var onManualKeySend: ((String, String, String) -> Unit)? = null
+    override var onKeyCombinationSend: ((String, String, String) -> Unit)? = null
     override var onTextSend: ((String, String) -> Unit)? = null
-    override var onKeyCompletionQuery: ((String) -> List<String>)? = null
+    override var onKeyCompletionQuery: ((KeyInputMode, String) -> List<String>)? = null
 
     private val packageCombo = ComboBox<String>(DefaultComboBoxModel())
     private val actionCombo = ComboBox(PackageAction.entries.map { it.label() }.toTypedArray()).applyWrapContentWidth()
@@ -130,6 +144,12 @@ class CommandsPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLa
         selectedIndex = -1
         applyWrapContentWidth()
     }
+    private val keyModeCombo = ComboBox(
+        DefaultComboBoxModel(arrayOf(
+            MyMessageBundle.message("adb.remote.keyModeSingle"),
+            MyMessageBundle.message("adb.remote.keyModeCombination")
+        ))
+    ).applyWrapContentWidth()
     private val keyDelayField = HistoryFields.stored(
         HistoryFields.Keys.KEY_EVENT_DELAY, FieldHints.KEY_EVENT_DELAY, 6
     )
@@ -171,16 +191,31 @@ class CommandsPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLa
             override fun addCompletionVariants(
                 text: String, offset: Int, prefix: String, result: CompletionResultSet
             ) {
-                val query = text.trim()
+                val mode = if (isCombinationMode()) KeyInputMode.COMBINATION else KeyInputMode.SINGLE
+                val query = if (mode == KeyInputMode.COMBINATION) {
+                    text.take(offset.coerceIn(0, text.length)).substringAfterLast(' ').trim()
+                } else {
+                    text.trim()
+                }
                 val allMatcher = result.withPrefixMatcher(PlainPrefixMatcher(""))
-                onKeyCompletionQuery?.invoke(query).orEmpty()
+                onKeyCompletionQuery?.invoke(mode, query).orEmpty()
                     .forEach { variant ->
                         allMatcher.addElement(
                             LookupElementBuilder.create(variant).withInsertHandler { context, item ->
                                 val replacement = item.lookupString
                                 val document = context.document
-                                document.replaceString(0, document.textLength, replacement)
-                                context.editor.caretModel.moveToOffset(replacement.length)
+                                if (isCombinationMode()) {
+                                    val insertedStart = context.startOffset.coerceIn(0, document.textLength)
+                                    val insertedEnd = context.tailOffset.coerceIn(insertedStart, document.textLength)
+                                    val original = document.text.substring(0, insertedStart) +
+                                        document.text.substring(insertedEnd)
+                                    val (newText, caret) = replaceTrailingKeyToken(original, insertedStart, replacement)
+                                    document.replaceString(0, document.textLength, newText)
+                                    context.editor.caretModel.moveToOffset(caret)
+                                } else {
+                                    document.replaceString(0, document.textLength, replacement)
+                                    context.editor.caretModel.moveToOffset(replacement.length)
+                                }
                                 context.commitDocument()
                             }
                         )
@@ -1403,9 +1438,12 @@ class CommandsPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLa
     }
 
     override fun setKeyEventHint(message: String?) {
+        val show = message != null && !isCombinationMode()
         keyEventHintLabel.text = message.orEmpty()
-        keyEventHintLabel.isVisible = message != null
+        keyEventHintLabel.isVisible = show
     }
+
+    private fun isCombinationMode(): Boolean = keyModeCombo.selectedIndex == 1
 
     /** Checked toggle flags plus `--delay <ms>` and `--duration <ms>` from their dedicated inputs. */
     private fun currentKeyEventArgs(): String {
@@ -1418,6 +1456,12 @@ class CommandsPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLa
         val duration = keyDurationField.text.trim()
         if (duration.isNotEmpty()) parts += "--duration $duration"
         return parts.joinToString(" ")
+    }
+
+    /** `-t <ms>` hold duration for `input keycombination`; empty when the field is blank. */
+    private fun currentKeyCombinationArgs(): String {
+        val duration = keyDurationField.text.trim()
+        return if (duration.isEmpty()) "" else "-t $duration"
     }
 
     private fun currentPackageText(): String {
@@ -1774,24 +1818,37 @@ class CommandsPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLa
             PanelStyle.sectionBorder(MyMessageBundle.message("adb.remote.keyEvents")),
             JBUI.Borders.empty(PanelStyle.SECTION_PADDING)
         )
-        section.add(createManualKeyRow(), GridBagConstraints().apply {
-            gridx = 0
-            gridy = 0
-            fill = GridBagConstraints.HORIZONTAL
-            weightx = 1.0
-            insets = JBUI.emptyInsets()
-        })
 
-        // Key event options mirror the install tab: value inputs first, then one checkbox per row
-        // aligned to the left edge of the key label.
-        val optionsPanel = JBPanel<JBPanel<*>>(GridBagLayout())
         fun optionRow(labelText: String, control: JComponent): JBPanel<JBPanel<*>> =
             JBPanel<JBPanel<*>>(BorderLayout(PanelStyle.CONTROL_GAP, 0)).apply {
                 add(PanelStyle.leftLabel(labelText), BorderLayout.WEST)
                 add(control, BorderLayout.CENTER)
             }
+
+        section.add(
+            optionRow(MyMessageBundle.message("adb.remote.keyModeLabel"), keyModeCombo),
+            GridBagConstraints().apply {
+                gridx = 0
+                gridy = 0
+                fill = GridBagConstraints.HORIZONTAL
+                weightx = 1.0
+                insets = JBUI.emptyInsets()
+            }
+        )
+        section.add(createManualKeyRow(), GridBagConstraints().apply {
+            gridx = 0
+            gridy = 1
+            fill = GridBagConstraints.HORIZONTAL
+            weightx = 1.0
+            insets = JBUI.insetsTop(PanelStyle.CONTROL_GAP)
+        })
+
+        // Key event options mirror the install tab: value inputs first, then one checkbox per row
+        // aligned to the left edge of the key label.
+        val optionsPanel = JBPanel<JBPanel<*>>(GridBagLayout())
+        val delayOption = optionRow(MyMessageBundle.message("adb.remote.keyDelayLabel"), keyDelayField)
         optionsPanel.add(
-            optionRow(MyMessageBundle.message("adb.remote.keyDelayLabel"), keyDelayField),
+            delayOption,
             GridBagConstraints().apply {
                 gridx = 0; gridy = 0
                 fill = GridBagConstraints.HORIZONTAL
@@ -1840,9 +1897,28 @@ class CommandsPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLa
             override fun removeUpdate(e: javax.swing.event.DocumentEvent) = refreshKeyEventHint()
             override fun changedUpdate(e: javax.swing.event.DocumentEvent) = refreshKeyEventHint()
         })
+
+        fun refreshKeyMode() {
+            val combination = isCombinationMode()
+            delayOption.isVisible = !combination
+            keyOptionChecks.values.forEach { it.isVisible = !combination }
+            keyField.setPlaceholder(
+                if (combination) {
+                    MyMessageBundle.message("adb.remote.keyCombinationHint")
+                } else {
+                    MyMessageBundle.message("adb.remote.keyHint")
+                }
+            )
+            refreshKeyEventHint()
+            optionsPanel.revalidate()
+            optionsPanel.repaint()
+        }
+        keyModeCombo.addActionListener { refreshKeyMode() }
+        refreshKeyMode()
+
         section.add(optionsPanel, GridBagConstraints().apply {
             gridx = 0
-            gridy = 1
+            gridy = 2
             fill = GridBagConstraints.HORIZONTAL
             weightx = 1.0
             insets = JBUI.insetsTop(PanelStyle.CONTROL_GAP)
@@ -1904,10 +1980,17 @@ class CommandsPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLa
         row.add(keyField, BorderLayout.CENTER)
         val sendBtn = PrimaryButton(MyMessageBundle.message("adb.remote.keySend"))
         sendBtn.addActionListener {
-            HistoryFields.record(keyDelayField)
+            val combination = isCombinationMode()
+            if (!combination) HistoryFields.record(keyDelayField)
             HistoryFields.record(keyDurationField)
             refreshKeyEventHint()
-            onManualKeySend?.invoke(keyField.text, currentKeyEventArgs(), keyDisplayField.text.trim())
+            if (combination) {
+                onKeyCombinationSend?.invoke(
+                    keyField.text, currentKeyCombinationArgs(), keyDisplayField.text.trim()
+                )
+            } else {
+                onManualKeySend?.invoke(keyField.text, currentKeyEventArgs(), keyDisplayField.text.trim())
+            }
         }
         row.add(sendBtn, BorderLayout.EAST)
         return row

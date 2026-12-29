@@ -37,6 +37,7 @@ import com.gitalive.settings.AdbToolsSettings
 import com.gitalive.ui.view.AdbToolView
 import com.gitalive.ui.view.CommandsView
 import com.gitalive.ui.view.DeviceView
+import com.gitalive.ui.view.KeyInputMode
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -162,7 +163,8 @@ class PresenterTest {
         )
 
         presenter.attach()
-        assertEquals(listOf("KEYCODE_BACK (4)"), view.onKeyCompletionQuery?.invoke("back"))
+        assertEquals(listOf("KEYCODE_BACK (4)"), view.onKeyCompletionQuery?.invoke(KeyInputMode.SINGLE, "back"))
+        assertEquals(listOf("KEYCODE_BACK"), view.onKeyCompletionQuery?.invoke(KeyInputMode.COMBINATION, "back"))
         view.onManualKeySend?.invoke("KEYCODE_BACK (4)", "", "")
 
         assertEquals(listOf("key:serial-1:4"), adb.calls)
@@ -635,6 +637,31 @@ class PresenterTest {
     }
 
     @Test
+    fun keyCombinationResolvesKeysAndPassesDurationAndDisplay() {
+        val devices = FakeDeviceRegistry(device).apply { selectDevice(device) }
+        val adb = FakeAdb()
+        val view = FakeCommandsView()
+        val presenter = legacyCommandsPresenter(
+            view, devices, adb, AdbToolsSettings(), InputHistoryState(),
+            { listOf(KeyEventItem("KEYCODE_CTRL_LEFT", 113), KeyEventItem("KEYCODE_A", 29)) },
+            testScope(), Dispatchers.Unconfined
+        )
+
+        presenter.attach()
+        view.onKeyCombinationSend?.invoke("CTRL_LEFT A", "-t 3000", "")
+        assertEquals(listOf("combo:serial-1:-t 3000 113 29"), adb.calls)
+
+        adb.calls.clear()
+        view.onKeyCombinationSend?.invoke("KEYCODE_CTRL_LEFT KEYCODE_A", "", "2")
+        assertEquals(listOf("combo:serial-1:-d 2 113 29"), adb.calls)
+
+        adb.calls.clear()
+        view.onKeyCombinationSend?.invoke("  ", "-t 3000", "")
+        assertTrue(adb.calls.isEmpty())
+        presenter.detach()
+    }
+
+    @Test
     fun installOptionLabelsContainDescriptionButOnlyFlagIsPassed() {
         assertEquals(
             "-r -d -g -t --instant --force-sdk --streaming",
@@ -956,6 +983,11 @@ class PresenterTest {
                 }
                 ""
             }
+        }
+
+        override suspend fun sendKeyCombination(device: DeviceInfo, keys: String, displayId: String): String {
+            calls += "combo:${device.serial}:${if (displayId.isBlank()) "" else "-d $displayId "}$keys"
+            return ""
         }
 
         override suspend fun sendText(device: DeviceInfo, text: String, displayId: String): String {

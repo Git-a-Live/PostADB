@@ -17,6 +17,7 @@ interface AdbCommands {
         executeShell(device, command)
 
     suspend fun sendKeyEvent(device: DeviceInfo, key: String, displayId: String = ""): String
+    suspend fun sendKeyCombination(device: DeviceInfo, keys: String, displayId: String = ""): String
     suspend fun sendText(device: DeviceInfo, text: String, displayId: String = ""): String
     suspend fun startIntent(device: DeviceInfo, uri: String, action: String = DeeplinkCommandCodec.ACTION_VIEW): String
     suspend fun uninstallApp(device: DeviceInfo, packageName: String): String

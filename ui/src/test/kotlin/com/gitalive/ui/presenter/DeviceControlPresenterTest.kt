@@ -912,6 +912,7 @@ class DeviceControlPresenterTest {
             keyEntered?.countDown()
             return ""
         }
+        override suspend fun sendKeyCombination(device: DeviceInfo, keys: String, displayId: String): String = ""
         override suspend fun sendText(device: DeviceInfo, text: String, displayId: String): String = ""
         override suspend fun startIntent(device: DeviceInfo, uri: String, action: String): String = ""
         override suspend fun uninstallApp(device: DeviceInfo, packageName: String): String = ""

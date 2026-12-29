@@ -28,6 +28,7 @@ import com.gitalive.services.DeviceRegistry
 import com.gitalive.services.TerminalLauncher
 import com.gitalive.settings.AdbToolsSettings
 import com.gitalive.ui.view.CommandsView
+import com.gitalive.ui.view.KeyInputMode
 import com.intellij.openapi.diagnostic.logger
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -159,9 +160,20 @@ class CommandsPresenter(
                 }
             }
         }
+        view.onKeyCombinationSend = { keys, args, displayId ->
+            val rawKeys = keys.trim()
+            if (rawKeys.isNotEmpty()) {
+                view.setKeyEventHint(null)
+                sendKeyCombination(rawKeys, args.trim(), displayId.trim())
+            }
+        }
         view.onTextSend = { raw, displayId -> sendText(raw, displayId.trim()) }
-        view.onKeyCompletionQuery = { query ->
-            keyEvents.map { it.label }.filter { it.contains(query.trim(), ignoreCase = true) }
+        view.onKeyCompletionQuery = { mode, query ->
+            val matched = keyEvents.filter { it.label.contains(query.trim(), ignoreCase = true) }
+            when (mode) {
+                KeyInputMode.SINGLE -> matched.map { it.label }
+                KeyInputMode.COMBINATION -> matched.map { it.name }
+            }
         }
         view.setPackageHistory(settings.getPackageHistory())
         view.showHistory(history.getRecords())
@@ -206,6 +218,7 @@ class CommandsPresenter(
         view.onListDirectories = null
         view.onCancelDirectoryListings = null
         view.onManualKeySend = null
+        view.onKeyCombinationSend = null
         view.onTextSend = null
         view.onKeyCompletionQuery = null
     }
@@ -1110,6 +1123,33 @@ class CommandsPresenter(
             try {
                 val output = adbCall { adb.sendKeyEvent(device, keyArg, displayId) }
                 reportKeyEventAdbFailure(title, "key", keyArg, output)
+            } finally {
+                releaseAction(acquisition)
+            }
+        }
+    }
+
+    private fun sendKeyCombination(rawKeys: String, args: String, displayId: String) {
+        val keys = rawKeys.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ") { resolveKeyCode(it) }
+        if (keys.isEmpty()) return
+        val title = MyMessageBundle.message("adb.remote.keyEvents")
+        val device = devices.getCurrentDevice() ?: run {
+            showResult(title, MyMessageBundle.message("adb.status.noDevice"), isError = true)
+            return
+        }
+        val keyArg = if (args.isEmpty()) keys else "$args $keys"
+        val acquisition = admitUserAction(title) ?: return
+        launchSafely(
+            "send key combination",
+            onError = {
+                logKeyEventFailure("keycombination", keyArg, it)
+                releaseAction(acquisition)
+                showResult(title, MyMessageBundle.message("adb.status.failed", it.message.orEmpty()), isError = true)
+            },
+        ) {
+            try {
+                val output = adbCall { adb.sendKeyCombination(device, keyArg, displayId) }
+                reportKeyEventAdbFailure(title, "keycombination", keyArg, output)
             } finally {
                 releaseAction(acquisition)
             }

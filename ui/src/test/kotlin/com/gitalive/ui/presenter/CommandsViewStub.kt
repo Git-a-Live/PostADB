@@ -13,6 +13,7 @@ import com.gitalive.domain.SettingsFields
 import com.gitalive.domain.SettingsNamespace
 import com.gitalive.domain.WmFields
 import com.gitalive.ui.view.CommandsView
+import com.gitalive.ui.view.KeyInputMode
 
 /** Open no-op implementation of [CommandsView] shared by presenter test doubles. */
 internal open class CommandsViewStub : CommandsView {
@@ -49,8 +50,9 @@ internal open class CommandsViewStub : CommandsView {
     override var onListDirectories: ((String, (DeviceDirectoryListing) -> Unit) -> Unit)? = null
     override var onCancelDirectoryListings: (() -> Unit)? = null
     override var onManualKeySend: ((String, String, String) -> Unit)? = null
+    override var onKeyCombinationSend: ((String, String, String) -> Unit)? = null
     override var onTextSend: ((String, String) -> Unit)? = null
-    override var onKeyCompletionQuery: ((String) -> List<String>)? = null
+    override var onKeyCompletionQuery: ((KeyInputMode, String) -> List<String>)? = null
 
     override fun setIntentFields(fields: IntentFields) = Unit
     override fun showIntentHistory(history: List<String>, onPick: (String) -> Unit) = Unit

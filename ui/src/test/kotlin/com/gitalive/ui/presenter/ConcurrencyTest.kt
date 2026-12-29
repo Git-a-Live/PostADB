@@ -14,6 +14,7 @@ import com.gitalive.services.InputHistoryState
 import com.gitalive.settings.AdbToolsSettings
 import com.gitalive.ui.view.DeviceView
 import com.gitalive.ui.view.CommandsView
+import com.gitalive.ui.view.KeyInputMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -141,6 +142,7 @@ class ConcurrencyTest {
         }
 
         override suspend fun sendKeyEvent(device: DeviceInfo, key: String, displayId: String): String = ""
+        override suspend fun sendKeyCombination(device: DeviceInfo, keys: String, displayId: String): String = ""
         override suspend fun sendText(device: DeviceInfo, text: String, displayId: String): String = ""
         override suspend fun startIntent(device: DeviceInfo, uri: String, action: String) = ""
         override suspend fun uninstallApp(device: DeviceInfo, packageName: String): String = "Success"
@@ -197,6 +199,7 @@ class ConcurrencyTest {
             record("key:${device.serial}:$key")
             return ""
         }
+        override suspend fun sendKeyCombination(device: DeviceInfo, keys: String, displayId: String): String = ""
         override suspend fun sendText(device: DeviceInfo, text: String, displayId: String): String = ""
         override suspend fun startIntent(device: DeviceInfo, uri: String, action: String) = ""
         override suspend fun uninstallApp(device: DeviceInfo, packageName: String): String = "Success"
@@ -220,7 +223,7 @@ class ConcurrencyTest {
         override var onCancelDirectoryListings: (() -> Unit)? = null
         override var onManualKeySend: ((String, String, String) -> Unit)? = null
             override var onTextSend: ((String, String) -> Unit)? = null
-        override var onKeyCompletionQuery: ((String) -> List<String>)? = null
+        override var onKeyCompletionQuery: ((KeyInputMode, String) -> List<String>)? = null
 
         val loadedPackages = mutableListOf<String>()
         var lastStatus = ""

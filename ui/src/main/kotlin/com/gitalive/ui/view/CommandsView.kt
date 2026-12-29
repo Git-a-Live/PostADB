@@ -13,6 +13,9 @@ import com.gitalive.domain.SettingsFields
 import com.gitalive.domain.SettingsNamespace
 import com.gitalive.domain.WmFields
 
+/** Input mode of the key input block; each mode consumes its own key completion list. */
+enum class KeyInputMode { SINGLE, COMBINATION }
+
 interface CommandsView {
     var onIntentSend: ((IntentFields) -> Unit)?
     var onIntentCopy: ((IntentFields) -> Unit)?
@@ -47,8 +50,9 @@ interface CommandsView {
     var onListDirectories: ((String, (DeviceDirectoryListing) -> Unit) -> Unit)?
     var onCancelDirectoryListings: (() -> Unit)?
     var onManualKeySend: ((String, String, String) -> Unit)?
+    var onKeyCombinationSend: ((String, String, String) -> Unit)?
     var onTextSend: ((String, String) -> Unit)?
-    var onKeyCompletionQuery: ((String) -> List<String>)?
+    var onKeyCompletionQuery: ((KeyInputMode, String) -> List<String>)?
 
     fun setIntentFields(fields: IntentFields)
     fun showIntentHistory(history: List<String>, onPick: (String) -> Unit)
