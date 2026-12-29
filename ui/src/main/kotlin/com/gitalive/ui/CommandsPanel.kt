@@ -54,19 +54,20 @@ import com.intellij.openapi.ui.popup.JBPopup
 import com.intellij.openapi.ui.popup.PopupChooserBuilder
 import com.intellij.ui.TextFieldWithHistoryWithBrowseButton
 import com.intellij.ui.components.JBList
-import com.intellij.ui.components.JBTextField
+import com.intellij.ui.components.JBScrollPane
 import com.intellij.util.Consumer
 import com.intellij.util.Function
 import com.intellij.util.TextFieldCompletionProvider
 import com.intellij.util.textCompletion.TextFieldWithCompletion
 import java.awt.Component
+import java.awt.Font
 import java.io.File
 import java.util.Locale
 import javax.swing.DefaultListCellRenderer
 import javax.swing.DefaultListModel
 import javax.swing.JLabel
 import javax.swing.JList
-import javax.swing.plaf.basic.BasicComboBoxEditor
+import javax.swing.ScrollPaneConstants
 import javax.swing.BorderFactory
 
 /**
@@ -92,6 +93,7 @@ class CommandsPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLa
         private const val EXTRA_FIELD_COLUMNS = 10
         private const val QUERY_FIELD_COLUMNS = 12
         private const val MONKEY_OPTION_FIELD_COLUMNS = 10
+        private const val TEXT_AREA_ROWS = 5
 
         private val INSTALL_EXTENSIONS = arrayOf("apk", "apkm", "apks", "aab")
 
@@ -182,7 +184,18 @@ class CommandsPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLa
     private val pushFileField = TextFieldWithHistoryWithBrowseButton()
     private val pushDirCombo = ComboBox<String>(DefaultComboBoxModel(PUSH_DIR_PRESETS)).applyWrapContentWidth()
     private val transferStatusLabel = JLabel(" ")
-    private val inputCombo = ComboBox<String>(DefaultComboBoxModel())
+    private val textArea = HintTextArea(TEXT_AREA_ROWS, 20).apply {
+        font = Font(Font.MONOSPACED, Font.PLAIN, JBUI.Fonts.label().size)
+        lineWrap = true
+        wrapStyleWord = false
+        margin = JBUI.insets(4, 6)
+    }
+    private val textScroll = JBScrollPane(textArea).apply {
+        horizontalScrollBarPolicy = ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER
+        verticalScrollBarPolicy = ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED
+        verticalScrollBar.unitIncrement = JBUI.scale(16)
+    }
+    private var textHistory: List<String> = emptyList()
     private lateinit var loadButton: PrimaryButton
     private lateinit var actionButton: PrimaryButton
     private val keyField = TextFieldWithCompletion(
@@ -232,9 +245,6 @@ class CommandsPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLa
         false
     )
     private var dirTreePopup: DeviceDirectoryTreePopup? = null
-    private class HintComboBoxEditor : BasicComboBoxEditor() {
-        override fun createEditorComponent(): JBTextField = JBTextField()
-    }
 
     private fun hint(key: String): String = MyMessageBundle.message(key)
 
@@ -1393,13 +1403,11 @@ class CommandsPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLa
     }
 
     override fun showHistory(records: List<String>) {
-        val model = DefaultComboBoxModel<String>()
-        records.forEach { model.addElement(it) }
-        inputCombo.model = model
+        textHistory = records.toList()
     }
 
     override fun clearTextInput() {
-        inputCombo.editor.item = ""
+        textArea.text = ""
     }
 
     /** Checked toggle flags plus `--user <id>` and `--abi <value>` from their dedicated inputs. */
@@ -1933,31 +1941,20 @@ class CommandsPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLa
             PanelStyle.sectionBorder(MyMessageBundle.message("adb.remote.textTitle")),
             JBUI.Borders.empty(PanelStyle.SECTION_PADDING)
         )
+        textArea.hintText = MyMessageBundle.message("adb.remote.textHint")
 
-        val row = JBPanel<JBPanel<*>>(BorderLayout(JBUI.scale(6), 0))
-        row.add(PanelStyle.leftLabel(MyMessageBundle.message("adb.text.label")), BorderLayout.WEST)
-
-        val textEditor = HintComboBoxEditor()
-        (textEditor.editorComponent as? JBTextField)?.emptyText?.text =
-            MyMessageBundle.message("adb.remote.textHint")
-        inputCombo.setEditor(textEditor)
-        inputCombo.isEditable = true
-        row.add(inputCombo, BorderLayout.CENTER)
-
-        val sendBtn = PrimaryButton(MyMessageBundle.message("adb.text.send"))
-        sendBtn.addActionListener {
-            HistoryFields.record(textDisplayField)
-            onTextSend?.invoke(inputCombo.editor.item?.toString() ?: "", textDisplayField.text.trim())
-        }
-        row.add(sendBtn, BorderLayout.EAST)
-
-        section.add(row, GridBagConstraints().apply {
-            gridx = 0
-            gridy = 0
+        section.add(PanelStyle.leftLabel(MyMessageBundle.message("adb.text.label")), GridBagConstraints().apply {
+            gridx = 0; gridy = 0
+            anchor = GridBagConstraints.NORTHWEST
+            insets = JBUI.insets(JBUI.scale(4), 0, PanelStyle.CONTROL_GAP, PanelStyle.CONTROL_GAP)
+        })
+        section.add(textScroll, GridBagConstraints().apply {
+            gridx = 1; gridy = 0
             fill = GridBagConstraints.HORIZONTAL
             weightx = 1.0
-            insets = JBUI.emptyInsets()
+            insets = JBUI.insetsBottom(PanelStyle.CONTROL_GAP)
         })
+
         val displayRow = JBPanel<JBPanel<*>>(BorderLayout(PanelStyle.CONTROL_GAP, 0)).apply {
             add(PanelStyle.leftLabel(MyMessageBundle.message("adb.remote.displayLabel")), BorderLayout.WEST)
             add(textDisplayField, BorderLayout.CENTER)
@@ -1965,8 +1962,66 @@ class CommandsPanel(private val project: Project) : JBPanel<JBPanel<*>>(BorderLa
         section.add(displayRow, GridBagConstraints().apply {
             gridx = 0
             gridy = 1
+            gridwidth = 2
             fill = GridBagConstraints.HORIZONTAL
             weightx = 1.0
+            insets = JBUI.emptyInsets()
+        })
+
+        val sendBtn = PrimaryButton(MyMessageBundle.message("adb.text.send"))
+        sendBtn.addActionListener {
+            HistoryFields.record(textDisplayField)
+            onTextSend?.invoke(textArea.text, textDisplayField.text.trim())
+        }
+        val accentHeight = (sendBtn.preferredSize.height - 2 * PrimaryButton.outlineInsetPx())
+            .coerceAtLeast(JBUI.scale(16))
+        val historyBtn = AccentButton(MyMessageBundle.message("adb.text.history")).apply {
+            applyWrapContentSize(accentHeight)
+            addActionListener {
+                CommandHistoryDialog(
+                    project,
+                    MyMessageBundle.message("adb.text.historyTitle"),
+                    MyMessageBundle.message("adb.text.historyEmpty"),
+                    textHistory
+                ) { picked ->
+                    textArea.text = picked
+                    textArea.caretPosition = textArea.text.length
+                }.show()
+            }
+        }
+        val clearBtn = AccentButton(MyMessageBundle.message("adb.text.clear")).apply {
+            applyWrapContentSize(accentHeight)
+            addActionListener { textArea.text = "" }
+        }
+        val buttonGap = PanelStyle.BUTTON_GAP
+        val accentToPrimaryGap = (buttonGap - PrimaryButton.outlineInsetPx())
+            .coerceAtLeast(PanelStyle.CONTROL_GAP)
+        val textButtons = JBPanel<JBPanel<*>>(GridBagLayout())
+        textButtons.add(clearBtn, GridBagConstraints().apply {
+            gridx = 0; gridy = 0
+            fill = GridBagConstraints.NONE
+            weightx = 0.0
+            insets = JBUI.emptyInsets()
+        })
+        textButtons.add(historyBtn, GridBagConstraints().apply {
+            gridx = 1; gridy = 0
+            fill = GridBagConstraints.NONE
+            weightx = 0.0
+            insets = JBUI.insetsLeft(buttonGap)
+        })
+        textButtons.add(sendBtn, GridBagConstraints().apply {
+            gridx = 2; gridy = 0
+            fill = GridBagConstraints.NONE
+            weightx = 0.0
+            insets = JBUI.insetsLeft(accentToPrimaryGap)
+        })
+        section.add(textButtons, GridBagConstraints().apply {
+            gridx = 0
+            gridy = 2
+            gridwidth = 2
+            fill = GridBagConstraints.NONE
+            weightx = 1.0
+            anchor = GridBagConstraints.EAST
             insets = JBUI.insetsTop(PanelStyle.CONTROL_GAP)
         })
         return section
