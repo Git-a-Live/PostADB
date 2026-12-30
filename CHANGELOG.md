@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [2.2026.1230] - 2026-12-30
+
 ### Added
 
 - Device selection bar: a **Disconnect** action for the selected TCP/IP device (`host:port`) with
