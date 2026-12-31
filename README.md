@@ -2,6 +2,8 @@
 
 [![English](https://img.shields.io/badge/README-English-lightgrey.svg)](#) [![简体中文](https://img.shields.io/badge/README-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-blue.svg)](README.zh-CN.md)
 
+[![JetBrains Marketplace](https://img.shields.io/badge/JetBrains_Marketplace-PostADB-orange)](https://plugins.jetbrains.com/plugin/37844-postadb) [![Version](https://img.shields.io/jetbrains/plugin/v/37844?label=version)](https://plugins.jetbrains.com/plugin/37844-postadb/versions) [![Downloads](https://img.shields.io/jetbrains/plugin/d/37844?label=downloads)](https://plugins.jetbrains.com/plugin/37844-postadb)
+
 PostADB brings a visual ADB control panel into Android Studio. It lets you control connected
 devices and emulators, toggle device settings, run debug actions, build and launch structured
 ADB commands, manage installed applications and files, and keep reusable custom commands without

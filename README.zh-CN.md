@@ -2,6 +2,8 @@
 
 [![English](https://img.shields.io/badge/README-English-lightgrey.svg)](README.md) [![简体中文](https://img.shields.io/badge/README-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-blue.svg)](#)
 
+[![JetBrains Marketplace](https://img.shields.io/badge/JetBrains_Marketplace-PostADB-orange)](https://plugins.jetbrains.com/plugin/37844-postadb) [![Version](https://img.shields.io/jetbrains/plugin/v/37844?label=version)](https://plugins.jetbrains.com/plugin/37844-postadb/versions) [![Downloads](https://img.shields.io/jetbrains/plugin/d/37844?label=downloads)](https://plugins.jetbrains.com/plugin/37844-postadb)
+
 PostADB 为 Android Studio 提供可视化的 ADB 控制面板。无需离开 IDE 或在终端中手动输入命令，即可控制已连接的设备与模拟器、切换设备开关、运行调试操作、构建并执行结构化 ADB 命令、管理已安装应用与文件，并保存可复用的自定义指令。
 
 ## 功能
